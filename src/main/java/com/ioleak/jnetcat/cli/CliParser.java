@@ -1,36 +1,146 @@
 package com.ioleak.jnetcat.cli;
 
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
+import com.ioleak.jnetcat.config.AddressFamily;
+import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.util.DurationParser;
 
 /**
- * Parses {@code jnc [options] [host] [port]} (client) and {@code jnc -l [options] <port>} (server).
+ * Parses Ncat compatible command lines: {@code jnc [options] [host] [port...]}
+ * and {@code jnc -l [options] <port>}. Options may be grouped ({@code -zv}) or carry
+ * an attached or equals value ({@code -w5}, {@code -p=8080}, {@code --wait=5}).
  */
 public final class CliParser {
 
-  public CliOptions parse(String[] args) {
-    boolean help = false;
-    boolean version = false;
-    Mode mode = null;
-    Protocol protocol = null;
-    String host = null;
-    Integer port = null;
-    ServerKind serverKind = null;
-    OutputFormat output = null;
-    Integer soTimeoutMs = null;
-    Boolean keepListening = null;
-    Boolean interactive = null;
-    String quotesFile = null;
-    String profile = null;
-    List<String> positionals = new ArrayList<>();
+  private static final Map<String, String> FLAGS = new HashMap<>();
+  private static final Map<String, String> VALUE_OPTIONS = new HashMap<>();
+  private static final Map<String, String> UNSUPPORTED = new HashMap<>();
+  private static final List<String> UNSUPPORTED_PREFIXES = List.of(
+          "--ssl", "--proxy", "--lua-exec", "--allow", "--deny", "--broker", "--chat",
+          "--xml", "--sctp", "--unixsock", "--max-conns");
 
+  static {
+    flag("-4", "ipv4");
+    flag("-6", "ipv6");
+    flag("-l", "listen");
+    flag("--listen", "listen");
+    flag("-k", "keep-open");
+    flag("--keep-open", "keep-open");
+    flag("--keep", "keep-open");
+    flag("-u", "udp");
+    flag("--udp", "udp");
+    flag("-n", "nodns");
+    flag("--nodns", "nodns");
+    flag("-v", "verbose");
+    flag("--verbose", "verbose");
+    flag("-C", "crlf");
+    flag("--crlf", "crlf");
+    flag("-z", "scan");
+    flag("-N", "legacy-shutdown");
+    flag("--no-shutdown", "no-shutdown");
+    flag("--recv-only", "recv-only");
+    flag("--send-only", "send-only");
+    flag("--append-output", "append-output");
+    flag("-h", "help");
+    flag("--help", "help");
+    flag("--version", "version");
+
+    value("-p", "source-port");
+    value("--source-port", "source-port");
+    value("-s", "source");
+    value("--source", "source");
+    value("-w", "wait");
+    value("--wait", "wait");
+    value("-i", "idle");
+    value("--idle-timeout", "idle");
+    value("-d", "delay");
+    value("--delay", "delay");
+    value("-q", "quit-after-eof");
+    value("-e", "exec");
+    value("--exec", "exec");
+    value("-c", "sh-exec");
+    value("--sh-exec", "sh-exec");
+    value("-o", "output-file");
+    value("--output", "output-file");
+    value("-x", "hex-dump");
+    value("--hex-dump", "hex-dump");
+    value("--jn-format", "jn-format");
+    value("--jn-handler", "jn-handler");
+    value("--jn-quotes", "jn-quotes");
+    value("--jn-profile", "jn-profile");
+    value("-f", "jn-profile");
+    value("--jn-bind", "jn-bind");
+
+    unsupported("-t", "telnet negotiation");
+    unsupported("--telnet", "telnet negotiation");
+    unsupported("-U", "Unix domain sockets");
+    unsupported("-m", "maximum simultaneous connections");
+    unsupported("-g", "source routing");
+    unsupported("-G", "source routing");
+    unsupported("-I", "TCP receive buffer size");
+    unsupported("-O", "TCP send buffer size");
+    unsupported("-M", "TTL");
+    unsupported("-T", "TOS");
+  }
+
+  private static void flag(String name, String key) {
+    FLAGS.put(name, key);
+  }
+
+  private static void value(String name, String key) {
+    VALUE_OPTIONS.put(name, key);
+  }
+
+  private static void unsupported(String name, String feature) {
+    UNSUPPORTED.put(name, feature);
+  }
+
+  private static final class State {
+    boolean help;
+    boolean version;
+    Mode mode;
+    Protocol protocol;
+    AddressFamily family;
+    Boolean nodns;
+    Boolean keepOpen;
+    Boolean noShutdown;
+    Boolean recvOnly;
+    Boolean sendOnly;
+    Boolean crlf;
+    Boolean appendOutput;
+    Integer verbosity;
+    String source;
+    Integer sourcePort;
+    Duration connectTimeout;
+    Duration idleTimeout;
+    Duration delay;
+    Duration quitAfterEof;
+    ExecMode execMode;
+    String execCommand;
+    String outputFile;
+    String hexDumpFile;
+    OutputFormat outputFormat;
+    ServerKind handlerKind;
+    String quotesFile;
+    String bindHost;
+    String profile;
+  }
+
+  public CliOptions parse(String[] args) {
+    State state = new State();
+    List<String> positionals = new ArrayList<>();
     String[] arguments = args == null ? new String[0] : args;
+    boolean endOfOptions = false;
 
     for (int i = 0; i < arguments.length; i++) {
       String arg = arguments[i];
@@ -38,168 +148,242 @@ public final class CliParser {
       if (arg == null || arg.isEmpty()) {
         throw new CliException("Empty argument is not allowed");
       }
-
-      if (!arg.startsWith("-") || arg.equals("-")) {
+      if (endOfOptions || !arg.startsWith("-") || arg.equals("-")) {
         positionals.add(arg);
         continue;
       }
-
-      String name = arg;
-      String inlineValue = null;
-      int equalsIndex = arg.indexOf('=');
-      if (equalsIndex > 1) {
-        name = arg.substring(0, equalsIndex);
-        inlineValue = arg.substring(equalsIndex + 1);
+      if (arg.equals("--")) {
+        endOfOptions = true;
+        continue;
       }
 
-      if (name.equals("-h") || name.equals("--help")) {
-        help = true;
-      } else if (name.equals("-V") || name.equals("--version")) {
-        version = true;
-      } else if (name.equals("-l") || name.equals("--listen")) {
-        mode = Mode.SERVER;
-      } else if (name.equals("-u") || name.equals("--udp")) {
-        protocol = Protocol.UDP;
-      } else if (name.equals("-k") || name.equals("--keep")) {
-        keepListening = true;
-      } else if (name.equals("-i") || name.equals("--interactive")) {
-        interactive = true;
-      } else if (name.equals("-t") || name.equals("--timeout")) {
-        String value = inlineValue != null ? inlineValue : nextValue(name, arguments, i);
-        if (inlineValue == null) {
-          i++;
+      if (arg.startsWith("--")) {
+        String name = arg;
+        String inline = null;
+        int equals = arg.indexOf('=');
+        if (equals > 0) {
+          name = arg.substring(0, equals);
+          inline = arg.substring(equals + 1);
         }
-        soTimeoutMs = parseTimeout(value);
-      } else if (name.equals("-o") || name.equals("--output")) {
-        String value = inlineValue != null ? inlineValue : nextValue(name, arguments, i);
-        if (inlineValue == null) {
-          i++;
+        String flagKey = FLAGS.get(name);
+        if (flagKey != null) {
+          if (inline != null) {
+            throw new CliException("Option " + name + " does not take a value");
+          }
+          applyFlag(state, flagKey);
+          continue;
         }
-        output = parseOutput(value);
-      } else if (name.equals("--host")) {
-        String value = inlineValue != null ? inlineValue : nextValue(name, arguments, i);
-        if (inlineValue == null) {
-          i++;
+        String valueKey = VALUE_OPTIONS.get(name);
+        if (valueKey != null) {
+          String value = inline != null ? inline : nextValue(name, arguments, i);
+          if (inline == null) {
+            i++;
+          }
+          applyValue(state, valueKey, value);
+          continue;
         }
-        if (value.isBlank()) {
-          throw new CliException("Option " + name + " requires a non-empty value");
-        }
-        host = value;
-      } else if (name.equals("--server")) {
-        String value = inlineValue != null ? inlineValue : nextValue(name, arguments, i);
-        if (inlineValue == null) {
-          i++;
-        }
-        serverKind = parseServerKind(value);
-      } else if (name.equals("--quotes")) {
-        String value = inlineValue != null ? inlineValue : nextValue(name, arguments, i);
-        if (inlineValue == null) {
-          i++;
-        }
-        quotesFile = value;
-      } else if (name.equals("-f") || name.equals("--profile")) {
-        String value = inlineValue != null ? inlineValue : nextValue(name, arguments, i);
-        if (inlineValue == null) {
-          i++;
-        }
-        profile = value;
-      } else {
-        throw new CliException("Unknown option: " + name);
+        throw unsupportedOrUnknown(name);
       }
+
+      String body = arg.substring(1);
+      int equals = body.indexOf('=');
+      String exact = "-" + (equals > 0 ? body.substring(0, equals) : body);
+
+      if (VALUE_OPTIONS.containsKey(exact)) {
+        String value;
+        if (equals > 0) {
+          value = body.substring(equals + 1);
+        } else if (body.length() > 1) {
+          value = body.substring(1);
+        } else {
+          value = nextValue(exact, arguments, i);
+          i++;
+        }
+        applyValue(state, VALUE_OPTIONS.get(exact), value);
+        continue;
+      }
+      if (FLAGS.containsKey(exact)) {
+        if (equals > 0) {
+          throw new CliException("Option " + exact + " does not take a value");
+        }
+        applyFlag(state, FLAGS.get(exact));
+        continue;
+      }
+
+      String firstAsValue = "-" + body.charAt(0);
+      if (equals < 0 && body.length() > 1 && VALUE_OPTIONS.containsKey(firstAsValue)) {
+        applyValue(state, VALUE_OPTIONS.get(firstAsValue), body.substring(1));
+        continue;
+      }
+      if (equals < 0 && body.length() > 1 && isBundleOfFlags(body)) {
+        for (int index = 0; index < body.length(); index++) {
+          applyFlag(state, FLAGS.get("-" + body.charAt(index)));
+        }
+        continue;
+      }
+
+      throw unsupportedOrUnknown(exact);
     }
 
-    if (positionals.size() > 2) {
-      throw new CliException("Too many arguments: " + String.join(" ", positionals));
-    }
+    return new CliOptions(state.help, state.version, state.mode, state.protocol, state.family,
+            state.nodns, state.keepOpen, state.noShutdown, state.recvOnly, state.sendOnly,
+            state.crlf, state.appendOutput, state.verbosity, state.source, state.sourcePort,
+            state.connectTimeout, state.idleTimeout, state.delay, state.quitAfterEof,
+            state.execMode, state.execCommand, state.outputFile, state.hexDumpFile,
+            state.outputFormat, state.handlerKind, state.quotesFile, state.bindHost,
+            state.profile, positionals);
+  }
 
-    if (mode == Mode.SERVER) {
-      if (positionals.size() > 1) {
-        throw new CliException("Server mode accepts a single port argument (got: "
-                + String.join(" ", positionals) + ")");
-      }
-      if (positionals.size() == 1) {
-        port = parsePort(positionals.get(0));
-      }
-    } else if (positionals.size() == 2) {
-      if (host == null) {
-        host = positionals.get(0);
-      }
-      port = parsePort(positionals.get(1));
-    } else if (positionals.size() == 1) {
-      String positional = positionals.get(0);
-      if (isInteger(positional)) {
-        port = parsePort(positional);
-      } else if (host == null) {
-        host = positional;
+  private static boolean isBundleOfFlags(String body) {
+    for (int index = 0; index < body.length(); index++) {
+      if (!FLAGS.containsKey("-" + body.charAt(index))) {
+        return false;
       }
     }
+    return true;
+  }
 
-    return new CliOptions(help, version, mode, protocol, host, port, serverKind, output,
-                          soTimeoutMs, keepListening, interactive, quotesFile, profile);
+  private static void applyFlag(State state, String key) {
+    switch (key) {
+      case "ipv4" -> setFamily(state, AddressFamily.IPV4);
+      case "ipv6" -> setFamily(state, AddressFamily.IPV6);
+      case "listen" -> {
+        requireModeNot(state, Mode.SCAN, "-l and -z are mutually exclusive");
+        state.mode = Mode.SERVER;
+      }
+      case "scan" -> {
+        requireModeNot(state, Mode.SERVER, "-l and -z are mutually exclusive");
+        state.mode = Mode.SCAN;
+      }
+      case "keep-open" -> state.keepOpen = true;
+      case "udp" -> state.protocol = Protocol.UDP;
+      case "nodns" -> state.nodns = true;
+      case "verbose" -> state.verbosity = (state.verbosity == null ? 0 : state.verbosity) + 1;
+      case "crlf" -> state.crlf = true;
+      case "legacy-shutdown" -> {
+        // -N: shutting down on EOF is already the default (as in Ncat)
+      }
+      case "no-shutdown" -> state.noShutdown = true;
+      case "recv-only" -> state.recvOnly = true;
+      case "send-only" -> state.sendOnly = true;
+      case "append-output" -> state.appendOutput = true;
+      case "help" -> state.help = true;
+      case "version" -> state.version = true;
+      default -> throw new IllegalStateException("Unhandled flag " + key);
+    }
+  }
+
+  private static void setFamily(State state, AddressFamily family) {
+    if (state.family != null && state.family != family) {
+      throw new CliException("Options -4 and -6 are mutually exclusive");
+    }
+    state.family = family;
+  }
+
+  private static void requireModeNot(State state, Mode forbidden, String message) {
+    if (state.mode == forbidden) {
+      throw new CliException("Options " + message);
+    }
+  }
+
+  private static void applyValue(State state, String key, String value) {
+    switch (key) {
+      case "source-port" -> state.sourcePort = parseInt(value, "-p/--source-port", 0, 65535);
+      case "source" -> state.source = requireText(value, "-s/--source");
+      case "wait" -> state.connectTimeout = duration(value, "-w/--wait");
+      case "idle" -> state.idleTimeout = duration(value, "-i/--idle-timeout");
+      case "delay" -> state.delay = duration(value, "-d/--delay");
+      case "quit-after-eof" -> state.quitAfterEof = duration(value, "-q");
+      case "exec" -> setExec(state, ExecMode.EXEC, value, "-e/--exec");
+      case "sh-exec" -> setExec(state, ExecMode.SH_EXEC, value, "-c/--sh-exec");
+      case "output-file" -> state.outputFile = requireText(value, "-o/--output");
+      case "hex-dump" -> state.hexDumpFile = requireText(value, "-x/--hex-dump");
+      case "jn-format" -> state.outputFormat = parseFormat(value);
+      case "jn-handler" -> state.handlerKind = parseHandler(value);
+      case "jn-quotes" -> state.quotesFile = requireText(value, "--jn-quotes");
+      case "jn-profile" -> state.profile = requireText(value, "-f/--jn-profile");
+      case "jn-bind" -> state.bindHost = requireText(value, "--jn-bind");
+      default -> throw new IllegalStateException("Unhandled option " + key);
+    }
+  }
+
+  private static void setExec(State state, ExecMode mode, String command, String option) {
+    if (command == null || command.isBlank()) {
+      throw new CliException("Option " + option + " requires a non-empty command");
+    }
+    if (state.execMode != null && state.execMode != mode) {
+      throw new CliException("Options -e/--exec and -c/--sh-exec are mutually exclusive");
+    }
+    state.execMode = mode;
+    state.execCommand = command;
+  }
+
+  private static String requireText(String value, String option) {
+    if (value == null || value.isBlank()) {
+      throw new CliException("Option " + option + " requires a non-empty value");
+    }
+    return value.trim();
+  }
+
+  private static int parseInt(String value, String option, int min, int max) {
+    int parsed;
+    try {
+      parsed = Integer.parseInt(value.trim());
+    } catch (NumberFormatException ex) {
+      throw new CliException("Invalid value for " + option + ": '" + value
+              + "' (expected a number between " + min + " and " + max + ")");
+    }
+    if (parsed < min || parsed > max) {
+      throw new CliException("Invalid value for " + option + ": " + parsed
+              + " (expected a number between " + min + " and " + max + ")");
+    }
+    return parsed;
+  }
+
+  private static Duration duration(String value, String option) {
+    try {
+      return DurationParser.parse(value, option);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException(ex.getMessage());
+    }
+  }
+
+  private static OutputFormat parseFormat(String value) {
+    try {
+      return OutputFormat.valueOf(value.trim().toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException ex) {
+      throw new CliException("Invalid format for --jn-format: '" + value + "' (expected raw, hex or silent)");
+    }
+  }
+
+  private static ServerKind parseHandler(String value) {
+    return switch (value.trim().toLowerCase(Locale.ROOT)) {
+      case "basic" -> ServerKind.BASIC;
+      case "echo" -> ServerKind.ECHO;
+      case "quote" -> ServerKind.QUOTE;
+      case "shell", "exec" -> ServerKind.SHELL;
+      default -> throw new CliException("Invalid handler for --jn-handler: '" + value
+              + "' (expected basic, echo, quote or shell)");
+    };
+  }
+
+  private static CliException unsupportedOrUnknown(String name) {
+    String feature = UNSUPPORTED.get(name);
+    if (feature != null) {
+      return new CliException("Option " + name + " (" + feature + ") is not supported by JNetcat");
+    }
+    for (String prefix : UNSUPPORTED_PREFIXES) {
+      if (name.startsWith(prefix)) {
+        return new CliException("Option " + name + " is not supported by JNetcat");
+      }
+    }
+    return new CliException("Unknown option: " + name);
   }
 
   private static String nextValue(String option, String[] arguments, int index) {
     if (index + 1 >= arguments.length) {
       throw new CliException("Option " + option + " requires a value");
     }
-
     return arguments[index + 1];
-  }
-
-  private static boolean isInteger(String value) {
-    try {
-      Integer.parseInt(value.trim());
-      return true;
-    } catch (NumberFormatException ex) {
-      return false;
-    }
-  }
-
-  private static int parsePort(String value) {
-    int port;
-    try {
-      port = Integer.parseInt(value.trim());
-    } catch (NumberFormatException ex) {
-      throw new CliException("Invalid port: '" + value + "' (expected a number between 1 and 65535)");
-    }
-
-    if (port < 0 || port > 65535) {
-      throw new CliException("Invalid port: " + port + " (expected between 0 and 65535)");
-    }
-
-    return port;
-  }
-
-  private static int parseTimeout(String value) {
-    int timeout;
-    try {
-      timeout = Integer.parseInt(value.trim());
-    } catch (NumberFormatException ex) {
-      throw new CliException("Invalid timeout: '" + value + "' (expected milliseconds >= 0)");
-    }
-
-    if (timeout < 0) {
-      throw new CliException("Invalid timeout: " + timeout + " (expected milliseconds >= 0)");
-    }
-
-    return timeout;
-  }
-
-  private static OutputFormat parseOutput(String value) {
-    try {
-      return OutputFormat.valueOf(value.trim().toUpperCase(Locale.ROOT));
-    } catch (IllegalArgumentException ex) {
-      throw new CliException("Invalid output format: '" + value + "' (expected raw, hex or silent)");
-    }
-  }
-
-  private static ServerKind parseServerKind(String value) {
-    return switch (value.trim().toLowerCase(Locale.ROOT)) {
-      case "basic" -> ServerKind.BASIC;
-      case "echo" -> ServerKind.ECHO;
-      case "quote" -> ServerKind.QUOTE;
-      case "exec", "shell" -> ServerKind.EXEC;
-      default -> throw new CliException("Invalid server kind: '" + value + "' (expected basic, echo, quote or exec)");
-    };
   }
 }

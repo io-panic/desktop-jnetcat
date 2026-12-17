@@ -10,4 +10,8 @@ public interface OutputSink {
   void onData(Direction direction, byte[] data, int offset, int length);
 
   void flush();
+
+  /** Releases the underlying resources (file dumps). Default: nothing to do. */
+  default void close() {
+  }
 }

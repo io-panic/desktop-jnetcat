@@ -7,33 +7,56 @@ public final class Help {
 
   public static String usage(String version) {
     return """
-        JNetcat %s - network debugging tool (TCP/UDP client and server)
+        JNetcat %s - network debugging tool (TCP/UDP client and server), Ncat compatible
 
         Usage:
-          jnc [options] [host] [port]   connect as a client
-          jnc -l [options] <port>       listen as a server
+          jnc [options] [host] [port]     connect as a client (-z: port scan, ranges and lists allowed)
+          jnc -l [options] <port>         listen as a server
 
-        Client positionals:
-          host port   connect to host:port
-          port        connect to 127.0.0.1:port
+        Options (netcat / Ncat compatible):
+          -4, --ipv4                  IPv4 addresses only
+          -6, --ipv6                  IPv6 addresses only
+          -l, --listen                bind and listen for incoming connections
+          -k, --keep-open             listen mode: accept multiple connections (default: one)
+          -u, --udp                   use UDP instead of TCP
+          -p, --source-port <port>    source port to use (listen port when -l is used)
+          -s, --source <addr>         source address to use (does not affect -l)
+          -w, --wait <time>           connect timeout (default 10s, 0 = no timeout)
+          -i, --idle-timeout <time>   idle read/write timeout (0 = none)
+          -d, --delay <time>          wait between read/writes
+          -q <time>                   after EOF on stdin, wait <time> then quit
+          -N                          accepted for compatibility (shutdown on EOF is the default)
+              --no-shutdown           do not close the sending side on EOF of stdin
+              --recv-only             only receive data, never send anything
+              --send-only             only send data, ignore replies, quit on EOF
+          -n, --nodns                 do not resolve hostnames via DNS
+          -C, --crlf                  use CRLF for end-of-line sequence
+          -e, --exec <command>        run a program connected to the socket
+          -c, --sh-exec <command>     run a shell command connected to the socket
+          -o, --output <file>         dump session data (in and out) to a file
+          -x, --hex-dump <file>       dump session data (in and out) as hex to a file
+              --append-output         append to -o/-x files instead of truncating them
+          -z                          zero-I/O mode: report open ports only
+          -v, --verbose               increase log verbosity (may be repeated)
+          -h, --help                  show this help
+              --version               show the version
 
-        Options:
-          -l, --listen            run as a server (default: client)
-          -u, --udp               use UDP (default: TCP)
-          -k, --keep              server: keep listening after a connection ends
-          -i, --interactive       client: read lines from stdin and send them
-          -t, --timeout <ms>      client: connect and read idle timeout (0 = forever)
-          -o, --output <format>   raw | hex | silent (default: raw)
-              --host <address>    host to connect to (client) or bind to (server)
-              --server <kind>     server handler: basic | echo | quote | exec
-              --quotes <file>     quotes file for the quote server (UDP only)
-          -f, --profile <file>    load defaults from a JSON profile
-          -h, --help              show this help
-          -V, --version           show the version
+        JNetcat extensions:
+              --jn-format <format>    stdout format: raw | hex | silent (default: raw)
+              --jn-handler <kind>     listen handler: basic | echo | quote | shell (default: basic)
+              --jn-quotes <file>      quotes file for the quote server (default: conf/quotes.txt)
+              --jn-bind <address>     address to bind to in listen mode (default: all interfaces)
+          -f, --jn-profile <file>     load defaults from a JSON profile
 
+        Time values are in seconds; append ms, s, m or h (e.g. 500ms, 2m).
+
+        Options may be grouped (-zv) and values attached (-w5, -p8080, --wait=5).
         Precedence: built-in defaults < profile file < command line.
 
-        Exit codes: 0 success, 1 network error, 2 usage/config error.
+        Not supported: -t/--telnet, -m/--max-conns, -U/--unixsock, --sctp, --ssl*, --proxy*,
+        source routing (-g/-G), buffer sizes (-I/-O), -M/-T.
+
+        Exit codes: 0 success, 1 network error (bind, connect, scan with no open port), 2 usage/config error.
         """.formatted(version);
   }
 }

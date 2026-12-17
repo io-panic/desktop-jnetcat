@@ -3,8 +3,10 @@ package com.ioleak.jnetcat.core.udp;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketException;
+import java.net.UnknownHostException;
 import java.util.Arrays;
 
 import org.apache.logging.log4j.LogManager;
@@ -16,6 +18,7 @@ import com.ioleak.jnetcat.core.handler.DatagramHandler;
 import com.ioleak.jnetcat.core.handler.Handlers;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
+import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
 
 /**
@@ -46,13 +49,23 @@ public final class UdpServer implements NetworkTool {
     }
 
     DatagramHandler handler = Handlers.datagramHandler(config);
-    DatagramSocket socket = new DatagramSocket(null);
 
+    InetAddress bindAddress;
     try {
-      socket.bind(new InetSocketAddress(config.host(), config.port()));
+      bindAddress = AddressResolver.resolveLocal(config.endpoint().host(),
+                                                config.endpoint().family(),
+                                                config.endpoint().resolveDns());
+    } catch (UnknownHostException ex) {
+      throw new IOException("Cannot resolve bind address '" + config.endpoint().host()
+              + "' (" + ex.getMessage() + ")", ex);
+    }
+
+    DatagramSocket socket = new DatagramSocket(null);
+    try {
+      socket.bind(new InetSocketAddress(bindAddress, config.port()));
     } catch (IOException ex) {
       Io.closeQuietly(socket);
-      throw new IOException("Cannot bind UDP server on " + config.host() + ":" + config.port()
+      throw new IOException("Cannot bind UDP server on " + bindAddress.getHostAddress() + ":" + config.port()
               + " (" + ex.getMessage() + ")", ex);
     }
 
@@ -64,7 +77,7 @@ public final class UdpServer implements NetworkTool {
     byte[] buffer = new byte[MAX_PACKET_SIZE];
 
     try {
-      LOG.info("UDP server listening on {}:{} ({})", config.host(), localPort(), config.serverKind());
+      LOG.info("UDP server listening on {}:{} ({})", config.endpoint().host(), localPort(), config.handler().kind());
 
       while (!closed) {
         DatagramPacket request = new DatagramPacket(buffer, buffer.length);

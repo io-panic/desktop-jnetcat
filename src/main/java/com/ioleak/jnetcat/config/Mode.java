@@ -2,5 +2,6 @@ package com.ioleak.jnetcat.config;
 
 public enum Mode {
   CLIENT,
-  SERVER
+  SERVER,
+  SCAN
 }

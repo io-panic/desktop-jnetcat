@@ -3,6 +3,7 @@ package com.ioleak.jnetcat;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
@@ -26,12 +27,19 @@ class JNetcatTest {
     }
   }
 
+  private static int freePort() throws Exception {
+    try (ServerSocket probe = new ServerSocket(0)) {
+      return probe.getLocalPort();
+    }
+  }
+
   @Test
   void run_help_printsUsageAndReturnsZero() {
     Result result = run("-h");
 
     assertEquals(0, result.code());
-    assertTrue(result.out().contains("Usage:"));
+    assertTrue(result.out().contains("Usage:"), result.out());
+    assertTrue(result.out().contains("--jn-format"), result.out());
     assertEquals("", result.err());
   }
 
@@ -40,7 +48,7 @@ class JNetcatTest {
     Result result = run("--version");
 
     assertEquals(0, result.code());
-    assertTrue(result.out().startsWith("jnetcat "));
+    assertTrue(result.out().startsWith("jnetcat "), result.out());
   }
 
   @Test
@@ -48,8 +56,16 @@ class JNetcatTest {
     Result result = run("--nope");
 
     assertEquals(2, result.code());
-    assertTrue(result.err().contains("Unknown option: --nope"));
-    assertTrue(result.err().contains("Usage:"));
+    assertTrue(result.err().contains("Unknown option: --nope"), result.err());
+    assertTrue(result.err().contains("Usage:"), result.err());
+  }
+
+  @Test
+  void run_unsupportedOption_returnsUsageError() {
+    Result result = run("-t", "127.0.0.1", "80");
+
+    assertEquals(2, result.code());
+    assertTrue(result.err().contains("not supported"), result.err());
   }
 
   @Test
@@ -57,38 +73,76 @@ class JNetcatTest {
     Result result = run();
 
     assertEquals(2, result.code());
-    assertTrue(result.err().contains("port is required"));
+    assertTrue(result.err().contains("port is required"), result.err());
   }
 
   @Test
   void run_missingProfile_returnsConfigError() {
-    Result result = run("-f", "does-not-exist.json", "8080");
+    Result result = run("-f", "does-not-exist.json", "127.0.0.1", "80");
 
     assertEquals(2, result.code());
-    assertTrue(result.err().contains("Profile file not found"));
+    assertTrue(result.err().contains("Profile file not found"), result.err());
   }
 
   @Test
   void run_quoteServerWithoutQuotesFile_returnsConfigError() {
-    Result result = run("-l", "-u", "--server", "quote", "--quotes", "nope/missing.txt", "9100");
+    Result result = run("-l", "-u", "--jn-handler", "quote", "--jn-quotes", "nope/missing.txt", "9100");
 
     assertEquals(2, result.code());
-    assertTrue(result.err().contains("Quotes file not found"));
+    assertTrue(result.err().contains("Quotes file not found"), result.err());
   }
 
   @Test
   void run_quoteServerOverTcp_returnsConfigError() {
-    Result result = run("-l", "--server", "quote", "9100");
+    Result result = run("-l", "--jn-handler", "quote", "9100");
 
     assertEquals(2, result.code());
-    assertTrue(result.err().contains("UDP"));
+    assertTrue(result.err().contains("UDP"), result.err());
+  }
+
+  @Test
+  void run_execOverUdp_returnsConfigError() {
+    Result result = run("-l", "-u", "-c", "echo hi", "9100");
+
+    assertEquals(2, result.code());
+    assertTrue(result.err().contains("TCP"), result.err());
   }
 
   @Test
   void run_unbindableAddress_returnsNetworkError() {
-    Result result = run("-l", "--host", "203.0.113.1", "9100");
+    Result result = run("-l", "--jn-bind", "203.0.113.1", "9100");
 
     assertEquals(1, result.code());
     assertTrue(result.err().contains("Cannot bind"), result.err());
+  }
+
+  @Test
+  void run_scanClosedPort_returnsOneWithVerboseFailure() throws Exception {
+    int closedPort = freePort();
+
+    Result result = run("-zv", "127.0.0.1", String.valueOf(closedPort));
+
+    assertEquals(1, result.code());
+    assertTrue(result.out().contains("127.0.0.1 " + closedPort + " failed"), result.out());
+  }
+
+  @Test
+  void run_scanOpenPort_returnsZeroWithSuccessLine() throws Exception {
+    try (ServerSocket openServer = new ServerSocket(0)) {
+      int openPort = openServer.getLocalPort();
+
+      Result result = run("-z", "127.0.0.1", String.valueOf(openPort));
+
+      assertEquals(0, result.code());
+      assertTrue(result.out().contains("127.0.0.1 " + openPort + " succeeded"), result.out());
+    }
+  }
+
+  @Test
+  void run_listenAndScan_returnsConfigError() {
+    Result result = run("-l", "-z", "9000");
+
+    assertEquals(2, result.code());
+    assertTrue(result.err().contains("mutually exclusive"), result.err());
   }
 }

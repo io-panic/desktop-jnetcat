@@ -6,10 +6,14 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -18,11 +22,13 @@ import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
+import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
 
 /**
- * UDP client on an ephemeral local port. UDP having no connection end, {@link #start()} returns
- * when the socket is closed or when the idle timeout expires.
+ * UDP client on an ephemeral (or {@code -p}/{@code -s}) local port. UDP having no connection end,
+ * {@link #start()} returns when the socket is closed, on {@code -q} after stdin EOF, or when the
+ * idle timeout expires.
  */
 public final class UdpClient implements NetworkTool {
 
@@ -35,6 +41,7 @@ public final class UdpClient implements NetworkTool {
   private final DatagramSocket socket;
   private final InetSocketAddress target;
   private final Object sendLock = new Object();
+  private final CountDownLatch stdinEof = new CountDownLatch(1);
 
   private volatile boolean closed;
   private Thread stdinPump;
@@ -53,24 +60,34 @@ public final class UdpClient implements NetworkTool {
   }
 
   public static UdpClient open(RunConfig config, OutputSink sink, InputStream stdin) throws IOException {
-    if (config.isServer()) {
+    if (config.isServer() || config.isScan()) {
       throw new IllegalArgumentException("UdpClient requires a client configuration");
     }
 
-    InetSocketAddress target = new InetSocketAddress(config.host(), config.port());
-    if (target.isUnresolved()) {
-      throw new IOException("Cannot resolve host " + config.host());
-    }
-
-    DatagramSocket socket = new DatagramSocket();
+    InetAddress destination;
     try {
-      socket.setSoTimeout(config.soTimeoutMs());
-    } catch (SocketException ex) {
-      Io.closeQuietly(socket);
-      throw new IOException("Cannot configure UDP socket (" + ex.getMessage() + ")", ex);
+      destination = AddressResolver.resolveDestination(config.endpoint().host(),
+                                                      config.endpoint().family(),
+                                                      config.endpoint().resolveDns());
+    } catch (UnknownHostException ex) {
+      throw new IOException("Cannot resolve host " + config.endpoint().host() + " (" + ex.getMessage() + ")", ex);
     }
 
-    return new UdpClient(config, sink, stdin, socket, target);
+    DatagramSocket socket = new DatagramSocket(null);
+    try {
+      String sourceAddress = config.io().sourceAddress();
+      InetAddress local = sourceAddress != null
+              ? AddressResolver.resolveLocal(sourceAddress, config.endpoint().family(), config.endpoint().resolveDns())
+              : AddressResolver.wildcard(config.endpoint().family());
+      Integer sourcePort = config.io().sourcePort();
+      socket.bind(new InetSocketAddress(local, sourcePort == null ? 0 : sourcePort));
+      socket.setSoTimeout(config.timing().idleTimeoutMs());
+    } catch (IOException ex) {
+      Io.closeQuietly(socket);
+      throw new IOException("Cannot open UDP socket (" + ex.getMessage() + ")", ex);
+    }
+
+    return new UdpClient(config, sink, stdin, socket, new InetSocketAddress(destination, config.port()));
   }
 
   @Override
@@ -79,11 +96,16 @@ public final class UdpClient implements NetworkTool {
       return;
     }
 
-    LOG.info("UDP client sending to {}:{} (local port {})", config.host(), config.port(), socket.getLocalPort());
+    LOG.info("UDP client sending to {}:{} (local port {})",
+             config.endpoint().host(), config.port(), socket.getLocalPort());
 
     try {
-      if (config.interactive()) {
+      if (config.io().readStdin()) {
         startStdinPump();
+      }
+      if (!config.io().readSocket()) {
+        awaitStdinEof();
+        return;
       }
       readLoop();
     } finally {
@@ -100,7 +122,7 @@ public final class UdpClient implements NetworkTool {
       try {
         socket.receive(packet);
       } catch (SocketTimeoutException ex) {
-        LOG.info("Idle timeout ({} ms) reached, closing UDP client", config.soTimeoutMs());
+        LOG.info("Idle timeout ({} ms) reached, closing UDP client", config.timing().idleTimeoutMs());
         return;
       } catch (SocketException ex) {
         if (!closed) {
@@ -115,35 +137,53 @@ public final class UdpClient implements NetworkTool {
       }
 
       sink.onData(Direction.IN, packet.getData(), packet.getOffset(), packet.getLength());
+      pause(config.timing().delay());
     }
   }
 
   private void startStdinPump() {
-    stdinPump = new Thread(() -> {
-      BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
-
-      try {
-        String line;
-        while (!closed && (line = reader.readLine()) != null) {
-          sendLine(line);
-        }
-
-        if (!closed) {
-          LOG.debug("End of stdin: UDP has no connection end, still waiting for datagrams");
-        }
-      } catch (IOException ex) {
-        if (!closed) {
-          LOG.debug("stdin read stopped: {}", ex.getMessage());
-        }
-      }
-    }, "stdin-pump");
-
+    stdinPump = new Thread(this::pumpStdin, "stdin-pump");
     stdinPump.setDaemon(true);
     stdinPump.start();
   }
 
+  private void pumpStdin() {
+    BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+
+    try {
+      String line;
+      while (!closed && (line = reader.readLine()) != null) {
+        sendLine(line);
+      }
+    } catch (IOException ex) {
+      if (!closed) {
+        LOG.debug("stdin read stopped: {}", ex.getMessage());
+      }
+    }
+
+    if (!closed) {
+      handleEof();
+    }
+    stdinEof.countDown();
+  }
+
+  private void handleEof() {
+    Duration quitAfterEof = config.io().quitAfterEof();
+    if (quitAfterEof != null) {
+      LOG.debug("End of stdin, quitting in {} ms", quitAfterEof.toMillis());
+      pause(quitAfterEof);
+      close();
+    } else if (!config.io().readSocket()) {
+      close();
+    } else {
+      LOG.debug("End of stdin: UDP has no connection end, still waiting for datagrams");
+    }
+  }
+
   private void sendLine(String line) throws IOException {
-    byte[] payload = (line + "\n").getBytes(StandardCharsets.UTF_8);
+    pause(config.timing().delay());
+    String ending = config.io().crlf() ? "\r\n" : "\n";
+    byte[] payload = (line + ending).getBytes(StandardCharsets.UTF_8);
 
     synchronized (sendLock) {
       socket.send(new DatagramPacket(payload, payload.length, target));
@@ -152,10 +192,30 @@ public final class UdpClient implements NetworkTool {
     sink.onData(Direction.OUT, payload, 0, payload.length);
   }
 
+  private void awaitStdinEof() {
+    try {
+      stdinEof.await();
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static void pause(Duration duration) {
+    if (duration == null || duration.isZero() || duration.isNegative()) {
+      return;
+    }
+    try {
+      Thread.sleep(duration.toMillis());
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
   @Override
   public void close() {
     closed = true;
     Io.closeQuietly(socket);
+    stdinEof.countDown();
 
     Thread pump = stdinPump;
     if (pump != null) {

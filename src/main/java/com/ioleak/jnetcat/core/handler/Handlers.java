@@ -8,20 +8,20 @@ public final class Handlers {
   }
 
   public static SocketHandler socketHandler(RunConfig config) {
-    return switch (config.serverKind()) {
+    return switch (config.handler().kind()) {
       case BASIC -> new BasicHandler();
       case ECHO -> new EchoHandler();
-      case EXEC -> new ExecHandler();
+      case SHELL -> new ExecHandler();
       case QUOTE -> throw new IllegalArgumentException("The quote server is only available over UDP");
     };
   }
 
   public static DatagramHandler datagramHandler(RunConfig config) {
-    return switch (config.serverKind()) {
+    return switch (config.handler().kind()) {
       case BASIC -> new BasicHandler();
       case ECHO -> new EchoHandler();
       case QUOTE -> new QuoteHandler(config.effectiveQuotesFile());
-      case EXEC -> new ExecHandler();
+      case SHELL -> new ExecHandler();
     };
   }
 }

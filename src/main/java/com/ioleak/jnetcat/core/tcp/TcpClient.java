@@ -4,38 +4,43 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.process.ProcessBridge;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
+import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
 
 /**
- * TCP client. In interactive mode, lines read from stdin are sent to the server;
- * closing stdin half-closes the connection so the server can finish its reply.
- * With {@code soTimeoutMs} &gt; 0, the connect and every read are bounded by that timeout
- * (an idle connection is closed when the timeout expires).
+ * TCP client. Like netcat/Ncat, stdin is connected to the socket by default: lines read from
+ * stdin are sent, received data is written to the output sink. EOF on stdin half-closes the
+ * connection (unless {@code --no-shutdown}) and {@code -q} delays the final close.
  */
 public final class TcpClient implements NetworkTool {
 
   private static final Logger LOG = LogManager.getLogger(TcpClient.class);
   private static final int BUFFER_SIZE = 8192;
-  private static final int DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 
   private final RunConfig config;
   private final OutputSink sink;
   private final InputStream stdin;
   private final Socket socket = new Socket();
   private final Object sendLock = new Object();
+  private final CountDownLatch stdinEof = new CountDownLatch(1);
 
   private volatile boolean closed;
   private volatile boolean connected;
@@ -46,7 +51,7 @@ public final class TcpClient implements NetworkTool {
   }
 
   public TcpClient(RunConfig config, OutputSink sink, InputStream stdin) {
-    if (config.isServer()) {
+    if (config.isServer() || config.isScan()) {
       throw new IllegalArgumentException("TcpClient requires a client configuration");
     }
 
@@ -61,28 +66,70 @@ public final class TcpClient implements NetworkTool {
       return;
     }
 
-    int connectTimeoutMs = config.soTimeoutMs() > 0 ? config.soTimeoutMs() : DEFAULT_CONNECT_TIMEOUT_MS;
+    InetAddress destination;
+    try {
+      destination = AddressResolver.resolveDestination(config.endpoint().host(),
+                                                      config.endpoint().family(),
+                                                      config.endpoint().resolveDns());
+    } catch (UnknownHostException ex) {
+      throw new IOException("Cannot resolve host " + config.endpoint().host() + " (" + ex.getMessage() + ")", ex);
+    }
 
     try {
-      socket.setSoTimeout(config.soTimeoutMs());
-      socket.connect(new InetSocketAddress(config.host(), config.port()), connectTimeoutMs);
+      socket.setSoTimeout(config.timing().idleTimeoutMs());
+      bindLocal();
+
+      InetSocketAddress target = new InetSocketAddress(destination, config.port());
+      int connectTimeoutMs = config.timing().connectTimeoutMs();
+      if (connectTimeoutMs > 0) {
+        socket.connect(target, connectTimeoutMs);
+      } else {
+        socket.connect(target);
+      }
     } catch (IOException ex) {
       Io.closeQuietly(socket);
-      throw new IOException("Cannot connect to " + config.host() + ":" + config.port()
+      throw new IOException("Cannot connect to " + config.endpoint().host() + ":" + config.port()
               + " (" + ex.getMessage() + ")", ex);
     }
 
     connected = true;
-    LOG.info("Connected to {}:{} (local port {})", config.host(), config.port(), socket.getLocalPort());
+    LOG.info("Connected to {}:{} (local port {})", config.endpoint().host(), config.port(), socket.getLocalPort());
 
     try {
-      if (config.interactive()) {
+      if (config.handler().hasExec()) {
+        ProcessBridge.run(socket, config, sink);
+        return;
+      }
+      if (config.io().readStdin()) {
         startStdinPump();
+      }
+      if (!config.io().readSocket()) {
+        awaitStdinEof();
+        return;
       }
       readLoop();
     } finally {
       close();
     }
+  }
+
+  private void bindLocal() throws IOException {
+    String sourceAddress = config.io().sourceAddress();
+    Integer sourcePort = config.io().sourcePort();
+    if (sourceAddress == null && sourcePort == null) {
+      return;
+    }
+
+    InetAddress local;
+    try {
+      local = sourceAddress != null
+              ? AddressResolver.resolveLocal(sourceAddress, config.endpoint().family(), config.endpoint().resolveDns())
+              : AddressResolver.wildcard(config.endpoint().family());
+    } catch (UnknownHostException ex) {
+      throw new IOException("Cannot resolve source address '" + sourceAddress + "' (" + ex.getMessage() + ")", ex);
+    }
+
+    socket.bind(new InetSocketAddress(local, sourcePort == null ? 0 : sourcePort));
   }
 
   private void readLoop() {
@@ -92,9 +139,10 @@ public final class TcpClient implements NetworkTool {
       int read;
       while (!closed && (read = socket.getInputStream().read(buffer)) != -1) {
         sink.onData(Direction.IN, buffer, 0, read);
+        pause(config.timing().delay());
       }
     } catch (SocketTimeoutException ex) {
-      LOG.info("Idle timeout ({} ms) reached, closing connection", config.soTimeoutMs());
+      LOG.info("Idle timeout ({} ms) reached, closing connection", config.timing().idleTimeoutMs());
     } catch (SocketException ex) {
       if (!closed) {
         LOG.warn("Connection lost: {}", ex.getMessage());
@@ -107,32 +155,55 @@ public final class TcpClient implements NetworkTool {
   }
 
   private void startStdinPump() {
-    stdinPump = new Thread(() -> {
-      BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
-
-      try {
-        String line;
-        while (!closed && (line = reader.readLine()) != null) {
-          sendLine(line);
-        }
-
-        if (!closed) {
-          LOG.debug("End of stdin, half-closing connection output");
-          socket.shutdownOutput();
-        }
-      } catch (IOException ex) {
-        if (!closed) {
-          LOG.debug("stdin read stopped: {}", ex.getMessage());
-        }
-      }
-    }, "stdin-pump");
-
+    stdinPump = new Thread(this::pumpStdin, "stdin-pump");
     stdinPump.setDaemon(true);
     stdinPump.start();
   }
 
+  private void pumpStdin() {
+    BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+
+    try {
+      String line;
+      while (!closed && (line = reader.readLine()) != null) {
+        sendLine(line);
+      }
+    } catch (IOException ex) {
+      if (!closed) {
+        LOG.debug("stdin read stopped: {}", ex.getMessage());
+      }
+    }
+
+    if (!closed) {
+      handleEof();
+    }
+    stdinEof.countDown();
+  }
+
+  private void handleEof() {
+    if (config.io().shutdownOnEof()) {
+      try {
+        LOG.debug("End of stdin, half-closing connection output");
+        socket.shutdownOutput();
+      } catch (IOException ex) {
+        LOG.debug("Cannot half-close connection: {}", ex.getMessage());
+      }
+    }
+
+    Duration quitAfterEof = config.io().quitAfterEof();
+    if (quitAfterEof != null) {
+      LOG.debug("End of stdin, quitting in {} ms", quitAfterEof.toMillis());
+      pause(quitAfterEof);
+      close();
+    } else if (!config.io().readSocket()) {
+      close();
+    }
+  }
+
   private void sendLine(String line) throws IOException {
-    byte[] payload = (line + "\n").getBytes(StandardCharsets.UTF_8);
+    pause(config.timing().delay());
+    String ending = config.io().crlf() ? "\r\n" : "\n";
+    byte[] payload = (line + ending).getBytes(StandardCharsets.UTF_8);
 
     synchronized (sendLock) {
       socket.getOutputStream().write(payload);
@@ -142,10 +213,30 @@ public final class TcpClient implements NetworkTool {
     sink.onData(Direction.OUT, payload, 0, payload.length);
   }
 
+  private void awaitStdinEof() {
+    try {
+      stdinEof.await();
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static void pause(Duration duration) {
+    if (duration == null || duration.isZero() || duration.isNegative()) {
+      return;
+    }
+    try {
+      Thread.sleep(duration.toMillis());
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
   @Override
   public void close() {
     closed = true;
     Io.closeQuietly(socket);
+    stdinEof.countDown();
 
     Thread pump = stdinPump;
     if (pump != null) {

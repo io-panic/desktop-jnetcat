@@ -1,6 +1,8 @@
 package com.ioleak.jnetcat.config;
 
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 
 import com.ioleak.jnetcat.format.OutputFormat;
 
@@ -11,57 +13,105 @@ import com.ioleak.jnetcat.format.OutputFormat;
 public record RunConfig(
         Mode mode,
         Protocol protocol,
-        String host,
-        int port,
-        ServerKind serverKind,
-        OutputFormat output,
-        int soTimeoutMs,
-        boolean keepListening,
-        boolean interactive,
-        Path quotesFile) {
+        Endpoint endpoint,
+        HandlerConfig handler,
+        IoOptions io,
+        Timing timing,
+        OutputOptions output) {
 
-  public static final String DEFAULT_CLIENT_HOST = "127.0.0.1";
-  public static final String DEFAULT_SERVER_HOST = "0.0.0.0";
-  public static final int DEFAULT_SO_TIMEOUT_MS = 0;
+  public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
 
   public RunConfig {
     if (mode == null) {
-      throw new IllegalArgumentException("mode is required (client or server)");
+      throw new IllegalArgumentException("mode is required (client, server or scan)");
     }
     if (protocol == null) {
       throw new IllegalArgumentException("protocol is required (tcp or udp)");
     }
-    if (serverKind == null) {
-      throw new IllegalArgumentException("server kind is required (basic, echo, quote or exec)");
+    if (endpoint == null || handler == null || io == null || timing == null || output == null) {
+      throw new IllegalArgumentException("endpoint, handler, io, timing and output configurations are required");
     }
-    if (output == null) {
-      throw new IllegalArgumentException("output format is required (raw, hex or silent)");
+    if (endpoint.ports().isEmpty()) {
+      throw new IllegalArgumentException("port is required");
     }
-    if (host == null || host.isBlank()) {
-      throw new IllegalArgumentException("host is required");
+
+    switch (mode) {
+      case SERVER -> {
+        if (endpoint.ports().size() != 1 || endpoint.ports().get(0).isRange()) {
+          throw new IllegalArgumentException("listen mode accepts a single port");
+        }
+      }
+      case CLIENT -> {
+        if (endpoint.host() == null || endpoint.host().isBlank()) {
+          throw new IllegalArgumentException("host is required in client mode");
+        }
+        validateSingleConcretePort("client", endpoint.ports());
+      }
+      case SCAN -> {
+        if (endpoint.host() == null || endpoint.host().isBlank()) {
+          throw new IllegalArgumentException("host is required in scan mode");
+        }
+        for (PortRange range : endpoint.ports()) {
+          if (range.low() < 1) {
+            throw new IllegalArgumentException("port must be between 1 and 65535 in scan mode (got " + range.low() + ")");
+          }
+        }
+      }
     }
-    if (port < 0 || port > 65535) {
-      throw new IllegalArgumentException("port must be between 0 and 65535 (got " + port + ")");
+
+    if (mode != Mode.SERVER && handler.kind() != ServerKind.BASIC) {
+      throw new IllegalArgumentException(handler.kind().name().toLowerCase()
+              + " handler is only available in listen mode (-l)");
     }
-    if (mode == Mode.CLIENT && port == 0) {
-      throw new IllegalArgumentException("port is required in client mode (1-65535)");
-    }
-    if (soTimeoutMs < 0) {
-      throw new IllegalArgumentException("timeout must be >= 0 (got " + soTimeoutMs + ")");
-    }
-    if (mode == Mode.SERVER && protocol == Protocol.TCP && serverKind == ServerKind.QUOTE) {
+    if (handler.kind() == ServerKind.QUOTE && protocol != Protocol.UDP) {
       throw new IllegalArgumentException("the quote server is only available over UDP");
     }
-    host = host.trim();
+    if (handler.hasExec() && (handler.execCommand() == null || handler.execCommand().isBlank())) {
+      throw new IllegalArgumentException("-e/-c requires a non-empty command");
+    }
+    if (handler.hasExec() && protocol != Protocol.TCP) {
+      throw new IllegalArgumentException("exec (-e/-c) is only supported over TCP");
+    }
+    if (!io.readStdin() && !io.readSocket()) {
+      throw new IllegalArgumentException("options --recv-only and --send-only are mutually exclusive");
+    }
+    if (io.sourcePort() != null && (io.sourcePort() < 0 || io.sourcePort() > 65535)) {
+      throw new IllegalArgumentException("source port must be between 0 and 65535 (got " + io.sourcePort() + ")");
+    }
+
+    String host = endpoint.host() == null || endpoint.host().isBlank() ? null : endpoint.host().trim();
+    endpoint = new Endpoint(host, endpoint.ports(), endpoint.family(), endpoint.resolveDns());
+
+    String source = io.sourceAddress() == null || io.sourceAddress().isBlank() ? null : io.sourceAddress().trim();
+    io = new IoOptions(io.keepListening(), source, io.sourcePort(), io.readStdin(),
+                       io.readSocket(), io.shutdownOnEof(), io.crlf(), io.quitAfterEof());
+  }
+
+  private static void validateSingleConcretePort(String label, List<PortRange> ports) {
+    if (ports.size() != 1 || ports.get(0).isRange()) {
+      throw new IllegalArgumentException("multiple ports or ranges are only supported with -z (scan mode)");
+    }
+    if (ports.get(0).low() < 1) {
+      throw new IllegalArgumentException("port is required in " + label + " mode (1-65535)");
+    }
   }
 
   public boolean isServer() {
     return mode == Mode.SERVER;
   }
 
+  public boolean isScan() {
+    return mode == Mode.SCAN;
+  }
+
+  /** Single destination or listen port (client and server modes). */
+  public int port() {
+    return endpoint.ports().get(0).low();
+  }
+
   public Path effectiveQuotesFile() {
-    return quotesFile != null ? quotesFile : DEFAULT_QUOTES_FILE;
+    return handler.quotesFile() != null ? handler.quotesFile() : DEFAULT_QUOTES_FILE;
   }
 
   public static Builder builder() {
@@ -73,77 +123,105 @@ public record RunConfig(
     private Mode mode = Mode.CLIENT;
     private Protocol protocol = Protocol.TCP;
     private String host;
-    private Integer port;
-    private ServerKind serverKind = ServerKind.BASIC;
-    private OutputFormat output = OutputFormat.RAW;
-    private int soTimeoutMs = DEFAULT_SO_TIMEOUT_MS;
+    private List<PortRange> ports;
+    private AddressFamily family = AddressFamily.ANY;
+    private boolean resolveDns = true;
     private boolean keepListening;
-    private boolean interactive;
+    private String sourceAddress;
+    private Integer sourcePort;
+    private boolean readStdin = true;
+    private boolean readSocket = true;
+    private boolean shutdownOnEof = true;
+    private boolean crlf;
+    private Duration quitAfterEof;
+    private ServerKind serverKind = ServerKind.BASIC;
+    private ExecMode execMode = ExecMode.NONE;
+    private String execCommand;
     private Path quotesFile;
+    private Duration connectTimeout = DEFAULT_CONNECT_TIMEOUT;
+    private Duration idleTimeout = Duration.ZERO;
+    private Duration delay = Duration.ZERO;
+    private OutputFormat outputFormat = OutputFormat.RAW;
+    private Path outputFile;
+    private Path hexDumpFile;
+    private boolean appendOutput;
+    private int verbosity;
 
     private Builder() {
     }
 
-    public Builder mode(Mode mode) {
-      this.mode = mode;
-      return this;
+    public Mode mode() {
+      return mode;
     }
 
-    public Builder protocol(Protocol protocol) {
-      this.protocol = protocol;
-      return this;
+    public Protocol protocol() {
+      return protocol;
     }
 
-    public Builder host(String host) {
-      this.host = host;
-      return this;
-    }
+    public Builder mode(Mode v) { this.mode = v; return this; }
 
-    public Builder port(Integer port) {
-      this.port = port;
-      return this;
-    }
+    public Builder protocol(Protocol v) { this.protocol = v; return this; }
 
-    public Builder serverKind(ServerKind serverKind) {
-      this.serverKind = serverKind;
-      return this;
-    }
+    public Builder host(String v) { this.host = v; return this; }
 
-    public Builder output(OutputFormat output) {
-      this.output = output;
-      return this;
-    }
+    public Builder port(int v) { this.ports = List.of(PortRange.of(v)); return this; }
 
-    public Builder soTimeoutMs(int soTimeoutMs) {
-      this.soTimeoutMs = soTimeoutMs;
-      return this;
-    }
+    public Builder ports(List<PortRange> v) { this.ports = v == null ? null : List.copyOf(v); return this; }
 
-    public Builder keepListening(boolean keepListening) {
-      this.keepListening = keepListening;
-      return this;
-    }
+    public Builder family(AddressFamily v) { this.family = v; return this; }
 
-    public Builder interactive(boolean interactive) {
-      this.interactive = interactive;
-      return this;
-    }
+    public Builder resolveDns(boolean v) { this.resolveDns = v; return this; }
 
-    public Builder quotesFile(Path quotesFile) {
-      this.quotesFile = quotesFile;
-      return this;
-    }
+    public Builder keepListening(boolean v) { this.keepListening = v; return this; }
+
+    public Builder sourceAddress(String v) { this.sourceAddress = v; return this; }
+
+    public Builder sourcePort(Integer v) { this.sourcePort = v; return this; }
+
+    public Builder readStdin(boolean v) { this.readStdin = v; return this; }
+
+    public Builder readSocket(boolean v) { this.readSocket = v; return this; }
+
+    public Builder shutdownOnEof(boolean v) { this.shutdownOnEof = v; return this; }
+
+    public Builder crlf(boolean v) { this.crlf = v; return this; }
+
+    public Builder quitAfterEof(Duration v) { this.quitAfterEof = v; return this; }
+
+    public Builder serverKind(ServerKind v) { this.serverKind = v; return this; }
+
+    public Builder execMode(ExecMode v) { this.execMode = v; return this; }
+
+    public Builder execCommand(String v) { this.execCommand = v; return this; }
+
+    public Builder quotesFile(Path v) { this.quotesFile = v; return this; }
+
+    public Builder connectTimeout(Duration v) { this.connectTimeout = v; return this; }
+
+    public Builder idleTimeout(Duration v) { this.idleTimeout = v; return this; }
+
+    public Builder delay(Duration v) { this.delay = v; return this; }
+
+    public Builder outputFormat(OutputFormat v) { this.outputFormat = v; return this; }
+
+    public Builder outputFile(Path v) { this.outputFile = v; return this; }
+
+    public Builder hexDumpFile(Path v) { this.hexDumpFile = v; return this; }
+
+    public Builder appendOutput(boolean v) { this.appendOutput = v; return this; }
+
+    public Builder verbosity(int v) { this.verbosity = v; return this; }
 
     public RunConfig build() {
-      if (port == null) {
-        throw new IllegalArgumentException("port is required");
-      }
-
-      String defaultHost = mode == Mode.SERVER ? DEFAULT_SERVER_HOST : DEFAULT_CLIENT_HOST;
-      String effectiveHost = host != null && !host.isBlank() ? host : defaultHost;
-
-      return new RunConfig(mode, protocol, effectiveHost, port, serverKind, output,
-                           soTimeoutMs, keepListening, interactive, quotesFile);
+      return new RunConfig(
+              mode,
+              protocol,
+              new Endpoint(host, ports, family, resolveDns),
+              new HandlerConfig(serverKind, execMode, execCommand, quotesFile),
+              new IoOptions(keepListening, sourceAddress, sourcePort, readStdin, readSocket,
+                            shutdownOnEof, crlf, quitAfterEof),
+              new Timing(connectTimeout, idleTimeout, delay),
+              new OutputOptions(outputFormat, outputFile, hexDumpFile, appendOutput, verbosity));
     }
   }
 }

@@ -4,16 +4,21 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
 
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.util.DurationParser;
+import com.ioleak.jnetcat.util.PortRanges;
 
 /**
- * Loads an optional, flat JSON profile. Every field is optional; missing fields
- * keep their default value, and the command line still has the last word.
+ * Loads an optional, flat JSON profile. Every field is optional; missing fields keep
+ * their default value, and the command line still has the last word.
  */
 public final class ProfileLoader {
 
@@ -34,16 +39,13 @@ public final class ProfileLoader {
   }
 
   public record Profile(
-          Mode mode,
-          Protocol protocol,
-          String host,
-          Integer port,
-          ServerKind serverKind,
-          OutputFormat output,
-          Integer soTimeoutMs,
-          Boolean keepListening,
-          Boolean interactive,
-          String quotesFile) {
+          Mode mode, Protocol protocol, String host, List<String> ports,
+          AddressFamily addressFamily, Boolean nodns, String handler, String exec, String shExec,
+          String quotesFile, Boolean keepOpen, String sourceAddress, Integer sourcePort,
+          Boolean readStdin, Boolean readSocket, Boolean shutdownOnEof, Boolean crlf,
+          String quitAfterEof, String connectTimeout, String idleTimeout, String delay,
+          String format, String outputFile, String hexDumpFile, Boolean appendOutput,
+          Integer verbosity) {
   }
 
   public static void apply(Path profileFile, RunConfig.Builder builder) {
@@ -56,35 +58,83 @@ public final class ProfileLoader {
 
     Profile profile = read(profileFile);
 
-    if (profile.mode() != null) {
-      builder.mode(profile.mode());
+    if (profile.mode() != null) { builder.mode(profile.mode()); }
+    if (profile.protocol() != null) { builder.protocol(profile.protocol()); }
+    if (profile.host() != null) { builder.host(profile.host()); }
+    if (profile.ports() != null) { builder.ports(ports(profile.ports(), profileFile)); }
+    if (profile.addressFamily() != null) { builder.family(profile.addressFamily()); }
+    if (profile.nodns() != null) { builder.resolveDns(!profile.nodns()); }
+    if (profile.handler() != null) { builder.serverKind(handler(profile.handler(), profileFile)); }
+    applyExec(profile, builder, profileFile);
+    if (profile.quotesFile() != null) { builder.quotesFile(Path.of(profile.quotesFile())); }
+    if (profile.keepOpen() != null) { builder.keepListening(profile.keepOpen()); }
+    if (profile.sourceAddress() != null) { builder.sourceAddress(profile.sourceAddress()); }
+    if (profile.sourcePort() != null) { builder.sourcePort(profile.sourcePort()); }
+    if (profile.readStdin() != null) { builder.readStdin(profile.readStdin()); }
+    if (profile.readSocket() != null) { builder.readSocket(profile.readSocket()); }
+    if (profile.shutdownOnEof() != null) { builder.shutdownOnEof(profile.shutdownOnEof()); }
+    if (profile.crlf() != null) { builder.crlf(profile.crlf()); }
+    if (profile.quitAfterEof() != null) {
+      builder.quitAfterEof(duration(profile.quitAfterEof(), "quitAfterEof", profileFile));
     }
-    if (profile.protocol() != null) {
-      builder.protocol(profile.protocol());
+    if (profile.connectTimeout() != null) {
+      builder.connectTimeout(duration(profile.connectTimeout(), "connectTimeout", profileFile));
     }
-    if (profile.host() != null) {
-      builder.host(profile.host());
+    if (profile.idleTimeout() != null) {
+      builder.idleTimeout(duration(profile.idleTimeout(), "idleTimeout", profileFile));
     }
-    if (profile.port() != null) {
-      builder.port(profile.port());
+    if (profile.delay() != null) { builder.delay(duration(profile.delay(), "delay", profileFile)); }
+    if (profile.format() != null) { builder.outputFormat(format(profile.format(), profileFile)); }
+    if (profile.outputFile() != null) { builder.outputFile(Path.of(profile.outputFile())); }
+    if (profile.hexDumpFile() != null) { builder.hexDumpFile(Path.of(profile.hexDumpFile())); }
+    if (profile.appendOutput() != null) { builder.appendOutput(profile.appendOutput()); }
+    if (profile.verbosity() != null) { builder.verbosity(profile.verbosity()); }
+  }
+
+  private static void applyExec(Profile profile, RunConfig.Builder builder, Path profileFile) {
+    if (profile.exec() != null && profile.shExec() != null) {
+      throw new ProfileException("Profile " + profileFile + " cannot define both 'exec' and 'shExec'");
     }
-    if (profile.serverKind() != null) {
-      builder.serverKind(profile.serverKind());
+    if (profile.exec() != null) {
+      builder.execMode(ExecMode.EXEC).execCommand(profile.exec());
+    } else if (profile.shExec() != null) {
+      builder.execMode(ExecMode.SH_EXEC).execCommand(profile.shExec());
     }
-    if (profile.output() != null) {
-      builder.output(profile.output());
+  }
+
+  private static List<PortRange> ports(List<String> tokens, Path profileFile) {
+    try {
+      return PortRanges.parseAll(tokens);
+    } catch (IllegalArgumentException ex) {
+      throw new ProfileException("Invalid 'ports' in profile " + profileFile + ": " + ex.getMessage());
     }
-    if (profile.soTimeoutMs() != null) {
-      builder.soTimeoutMs(profile.soTimeoutMs());
+  }
+
+  private static Duration duration(String value, String field, Path profileFile) {
+    try {
+      return DurationParser.parse(value, field);
+    } catch (IllegalArgumentException ex) {
+      throw new ProfileException("Invalid '" + field + "' in profile " + profileFile + ": " + ex.getMessage());
     }
-    if (profile.keepListening() != null) {
-      builder.keepListening(profile.keepListening());
-    }
-    if (profile.interactive() != null) {
-      builder.interactive(profile.interactive());
-    }
-    if (profile.quotesFile() != null) {
-      builder.quotesFile(Path.of(profile.quotesFile()));
+  }
+
+  private static ServerKind handler(String value, Path profileFile) {
+    return switch (value.trim().toLowerCase(Locale.ROOT)) {
+      case "basic" -> ServerKind.BASIC;
+      case "echo" -> ServerKind.ECHO;
+      case "quote" -> ServerKind.QUOTE;
+      case "shell", "exec" -> ServerKind.SHELL;
+      default -> throw new ProfileException("Invalid 'handler' in profile " + profileFile
+              + ": '" + value + "' (expected basic, echo, quote or shell)");
+    };
+  }
+
+  private static OutputFormat format(String value, Path profileFile) {
+    try {
+      return OutputFormat.valueOf(value.trim().toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException ex) {
+      throw new ProfileException("Invalid 'format' in profile " + profileFile
+              + ": '" + value + "' (expected raw, hex or silent)");
     }
   }
 

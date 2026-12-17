@@ -4,5 +4,6 @@ public enum ServerKind {
   BASIC,
   ECHO,
   QUOTE,
-  EXEC
+  /** Executes each received line as a command and returns its output (JNetcat extension). */
+  SHELL
 }

@@ -19,6 +19,8 @@
     <jackson.version>2.23.1</jackson.version>
     <junit.version>5.14.5</junit.version>
     <dist.dir>${project.build.directory}/dist</dist.dir>
+    <!-- Minimal JDK module set for the bundled runtime (validated by SelfTest at build time) -->
+    <jnetcat.jre.modules>java.base,java.desktop,java.xml,java.logging,java.management,java.naming</jnetcat.jre.modules>
   </properties>
 
   <dependencies>
@@ -126,6 +128,90 @@
           </execution>
         </executions>
       </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.2.0</version>
+        <executions>
+          <execution>
+            <id>jlink-runtime</id>
+            <phase>package</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <target>
+                <delete dir="${dist.dir}/jre"/>
+                <exec executable="${jre.jlink}" failonerror="true">
+                  <arg value="--add-modules"/>
+                  <arg value="${jnetcat.jre.modules}"/>
+                  <arg value="--module-path"/>
+                  <arg value="${java.home}/jmods"/>
+                  <arg value="--output"/>
+                  <arg value="${dist.dir}/jre"/>
+                  <arg value="--strip-debug"/>
+                  <arg value="--no-header-files"/>
+                  <arg value="--no-man-pages"/>
+                  <arg value="--compress"/>
+                  <arg value="zip-6"/>
+                </exec>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.8.0</version>
+        <executions>
+          <execution>
+            <id>jre-self-test</id>
+            <phase>package</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <executable>${jre.java}</executable>
+              <workingDirectory>${dist.dir}</workingDirectory>
+              <arguments>
+                <argument>-cp</argument>
+                <argument>lib/*</argument>
+                <argument>com.ioleak.jnetcat.SelfTest</argument>
+              </arguments>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <profile>
+      <id>windows</id>
+      <activation>
+        <os>
+          <family>windows</family>
+        </os>
+      </activation>
+      <properties>
+        <jre.java>${dist.dir}/jre/bin/java.exe</jre.java>
+        <jre.jlink>${java.home}/bin/jlink.exe</jre.jlink>
+      </properties>
+    </profile>
+    <profile>
+      <id>unix</id>
+      <activation>
+        <os>
+          <family>unix</family>
+        </os>
+      </activation>
+      <properties>
+        <jre.java>${dist.dir}/jre/bin/java</jre.java>
+        <jre.jlink>${java.home}/bin/jlink</jre.jlink>
+      </properties>
+    </profile>
+  </profiles>
 </project>

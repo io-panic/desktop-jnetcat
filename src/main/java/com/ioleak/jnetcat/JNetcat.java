@@ -6,8 +6,10 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.core.config.Configurator;
 
 import com.ioleak.jnetcat.cli.CliException;
 import com.ioleak.jnetcat.cli.CliOptions;
@@ -18,6 +20,8 @@ import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.scan.PortScanner;
+import com.ioleak.jnetcat.core.scan.ScanResult;
 import com.ioleak.jnetcat.core.tcp.TcpClient;
 import com.ioleak.jnetcat.core.tcp.TcpServer;
 import com.ioleak.jnetcat.core.udp.UdpClient;
@@ -29,6 +33,7 @@ public final class JNetcat {
 
   private static final Logger LOG = LogManager.getLogger(JNetcat.class);
   private static final String DEV_VERSION = "2.0.0-dev";
+  private static final String LOGGER_NAME = "com.ioleak.jnetcat";
 
   private JNetcat() {
   }
@@ -73,14 +78,26 @@ public final class JNetcat {
       cli.applyTo(builder);
       config = builder.build();
       validateForRun(config);
-    } catch (ProfileLoader.ProfileException | IllegalArgumentException ex) {
+    } catch (CliException | ProfileLoader.ProfileException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
       return 2;
     }
 
-    OutputSink sink = OutputSinks.create(config.output(), out);
-    NetworkTool tool;
+    applyVerbosity(config.output().verbosity());
 
+    if (config.isScan()) {
+      return runScan(config, out, err);
+    }
+
+    OutputSink sink;
+    try {
+      sink = OutputSinks.create(config.output(), out);
+    } catch (IOException ex) {
+      err.println("error: cannot open output file (" + ex.getMessage() + ")");
+      return 1;
+    }
+
+    NetworkTool tool;
     try {
       tool = switch (config.mode()) {
         case SERVER -> config.protocol() == Protocol.TCP
@@ -89,10 +106,12 @@ public final class JNetcat {
         case CLIENT -> config.protocol() == Protocol.TCP
                 ? new TcpClient(config, sink, stdin)
                 : UdpClient.open(config, sink, stdin);
+        case SCAN -> throw new IllegalStateException("Scan mode is handled before creating a tool");
       };
-    } catch (IOException ex) {
+    } catch (IOException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
       LOG.debug("Cannot start network tool", ex);
+      closeSink(sink);
       return 1;
     }
 
@@ -107,6 +126,7 @@ public final class JNetcat {
       return 1;
     } finally {
       tool.close();
+      closeSink(sink);
       try {
         Runtime.getRuntime().removeShutdownHook(shutdownHook);
       } catch (IllegalStateException ignored) {
@@ -115,11 +135,55 @@ public final class JNetcat {
     }
   }
 
+  private static int runScan(RunConfig config, PrintStream out, PrintStream err) {
+    PortScanner scanner = new PortScanner(config);
+    try {
+      scanner.start();
+    } catch (IOException ex) {
+      err.println("error: " + ex.getMessage());
+      return 1;
+    } finally {
+      scanner.close();
+    }
+
+    boolean verbose = config.output().verbosity() > 0;
+    for (ScanResult result : scanner.results()) {
+      switch (result.status()) {
+        case SUCCEEDED -> out.println(result.host() + " " + result.port() + " succeeded");
+        case FAILED -> {
+          if (verbose) {
+            out.println(result.host() + " " + result.port() + " failed");
+          }
+        }
+        case TIMED_OUT -> {
+          if (verbose) {
+            out.println(result.host() + " " + result.port() + " timed out");
+          }
+        }
+      }
+    }
+
+    return scanner.anySucceeded() ? 0 : 1;
+  }
+
+  private static void applyVerbosity(int verbosity) {
+    Level level = verbosity <= 0 ? Level.INFO : (verbosity == 1 ? Level.DEBUG : Level.TRACE);
+    Configurator.setLevel(LOGGER_NAME, level);
+  }
+
+  private static void closeSink(OutputSink sink) {
+    try {
+      sink.close();
+    } catch (RuntimeException ex) {
+      LOG.debug("Cannot close output: {}", ex.getMessage());
+    }
+  }
+
   private static void validateForRun(RunConfig config) {
-    if (config.isServer() && config.serverKind() == ServerKind.QUOTE) {
+    if (config.isServer() && config.handler().kind() == ServerKind.QUOTE) {
       Path quotesFile = config.effectiveQuotesFile();
       if (!Files.isRegularFile(quotesFile)) {
-        throw new IllegalArgumentException("Quotes file not found: " + quotesFile + " (use --quotes <file>)");
+        throw new IllegalArgumentException("Quotes file not found: " + quotesFile + " (use --jn-quotes <file>)");
       }
     }
   }
