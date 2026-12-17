@@ -1,0 +1,27 @@
+package com.ioleak.jnetcat.core.handler;
+
+import com.ioleak.jnetcat.config.RunConfig;
+
+public final class Handlers {
+
+  private Handlers() {
+  }
+
+  public static SocketHandler socketHandler(RunConfig config) {
+    return switch (config.serverKind()) {
+      case BASIC -> new BasicHandler();
+      case ECHO -> new EchoHandler();
+      case EXEC -> new ExecHandler();
+      case QUOTE -> throw new IllegalArgumentException("The quote server is only available over UDP");
+    };
+  }
+
+  public static DatagramHandler datagramHandler(RunConfig config) {
+    return switch (config.serverKind()) {
+      case BASIC -> new BasicHandler();
+      case ECHO -> new EchoHandler();
+      case QUOTE -> new QuoteHandler(config.effectiveQuotesFile());
+      case EXEC -> new ExecHandler();
+    };
+  }
+}

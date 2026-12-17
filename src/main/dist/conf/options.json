@@ -1,0 +1,11 @@
+{
+  "mode": "server",
+  "protocol": "tcp",
+  "host": "127.0.0.1",
+  "port": 10080,
+  "serverKind": "echo",
+  "output": "hex",
+  "soTimeoutMs": 0,
+  "keepListening": true,
+  "interactive": false
+}

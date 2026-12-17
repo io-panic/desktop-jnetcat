@@ -1,39 +1,94 @@
-/*
- * Copyright (c) 2021, crashdump (<xxxx>@ioleak.com)
- * All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
- *
- * * Redistributions of source code must retain the above copyright notice, this
- *   list of conditions and the following disclaimer.
- * * Redistributions in binary form must reproduce the above copyright notice,
- *   this list of conditions and the following disclaimer in the documentation
- *   and/or other materials provided with the distribution.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
- * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
- * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
- * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
- * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
- * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
- * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
- * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
- */
 package com.ioleak.jnetcat;
 
-import org.junit.jupiter.api.Disabled;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+
 import org.junit.jupiter.api.Test;
 
-public class JNetcatTest {
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class JNetcatTest {
+
+  private record Result(int code, String out, String err) {
+  }
+
+  private static Result run(String... args) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+    try (PrintStream outStream = new PrintStream(out, true, StandardCharsets.UTF_8);
+         PrintStream errStream = new PrintStream(err, true, StandardCharsets.UTF_8)) {
+      int code = JNetcat.run(args, outStream, errStream, InputStream.nullInputStream());
+      return new Result(code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
+    }
+  }
 
   @Test
-  @Disabled("TODO")
-  public void startJNetcatMain() {
-    String[] args = null;
-    JNetcat.main(args);
+  void run_help_printsUsageAndReturnsZero() {
+    Result result = run("-h");
+
+    assertEquals(0, result.code());
+    assertTrue(result.out().contains("Usage:"));
+    assertEquals("", result.err());
+  }
+
+  @Test
+  void run_version_printsVersionAndReturnsZero() {
+    Result result = run("--version");
+
+    assertEquals(0, result.code());
+    assertTrue(result.out().startsWith("jnetcat "));
+  }
+
+  @Test
+  void run_unknownOption_returnsUsageError() {
+    Result result = run("--nope");
+
+    assertEquals(2, result.code());
+    assertTrue(result.err().contains("Unknown option: --nope"));
+    assertTrue(result.err().contains("Usage:"));
+  }
+
+  @Test
+  void run_noArgument_returnsConfigError() {
+    Result result = run();
+
+    assertEquals(2, result.code());
+    assertTrue(result.err().contains("port is required"));
+  }
+
+  @Test
+  void run_missingProfile_returnsConfigError() {
+    Result result = run("-f", "does-not-exist.json", "8080");
+
+    assertEquals(2, result.code());
+    assertTrue(result.err().contains("Profile file not found"));
+  }
+
+  @Test
+  void run_quoteServerWithoutQuotesFile_returnsConfigError() {
+    Result result = run("-l", "-u", "--server", "quote", "--quotes", "nope/missing.txt", "9100");
+
+    assertEquals(2, result.code());
+    assertTrue(result.err().contains("Quotes file not found"));
+  }
+
+  @Test
+  void run_quoteServerOverTcp_returnsConfigError() {
+    Result result = run("-l", "--server", "quote", "9100");
+
+    assertEquals(2, result.code());
+    assertTrue(result.err().contains("UDP"));
+  }
+
+  @Test
+  void run_unbindableAddress_returnsNetworkError() {
+    Result result = run("-l", "--host", "203.0.113.1", "9100");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("Cannot bind"), result.err());
   }
 }

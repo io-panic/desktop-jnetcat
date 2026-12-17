@@ -1,5 +1,9 @@
-nbactions.xml
-nb-configuration.xml
 target/
 logs/
+test/
+/src/main/resources/external/
+.idea/
+*.iml
+nbactions.xml
+nb-configuration.xml
 /nbproject/

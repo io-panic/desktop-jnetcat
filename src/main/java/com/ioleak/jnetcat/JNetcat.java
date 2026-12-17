@@ -1,186 +1,131 @@
-/*
- * Copyright (c) 2021, crashdump (<xxxx>@ioleak.com)
- * All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
- *
- * * Redistributions of source code must retain the above copyright notice, this
- *   list of conditions and the following disclaimer.
- * * Redistributions in binary form must reproduce the above copyright notice,
- *   this list of conditions and the following disclaimer in the documentation
- *   and/or other materials provided with the distribution.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
- * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
- * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
- * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
- * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
- * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
- * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
- * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
- */
 package com.ioleak.jnetcat;
 
-import java.io.File;
-import java.net.URISyntaxException;
-import java.net.URL;
-import java.nio.file.Paths;
-import java.util.Date;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Timer;
-import java.util.concurrent.CountDownLatch;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
-import com.ioleak.jnetcat.common.FileWatcher;
-import com.ioleak.jnetcat.common.Logging;
-import com.ioleak.jnetcat.common.parsers.ArgumentsParser;
-import com.ioleak.jnetcat.common.parsers.exception.UnknownArgumentParserException;
-import com.ioleak.jnetcat.common.utils.JsonUtils;
-import com.ioleak.jnetcat.options.JNetcatParameters;
-import com.ioleak.jnetcat.server.console.KeyCharReader;
-import com.ioleak.jnetcat.service.JNetcatProcess;
-import com.ioleak.jnetcat.service.JNetcatProcessResult;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
-public class JNetcat {
+import com.ioleak.jnetcat.cli.CliException;
+import com.ioleak.jnetcat.cli.CliOptions;
+import com.ioleak.jnetcat.cli.CliParser;
+import com.ioleak.jnetcat.cli.Help;
+import com.ioleak.jnetcat.config.ProfileLoader;
+import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.config.ServerKind;
+import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.tcp.TcpClient;
+import com.ioleak.jnetcat.core.tcp.TcpServer;
+import com.ioleak.jnetcat.core.udp.UdpClient;
+import com.ioleak.jnetcat.core.udp.UdpServer;
+import com.ioleak.jnetcat.format.OutputSink;
+import com.ioleak.jnetcat.format.OutputSinks;
 
-  public static final String DESCRIPTION = "A useful network tool to debug for client/server";
-  public static final String DEFAULT_CONFIG = Paths.get("external", "conf", "options.json").toString();
+public final class JNetcat {
 
-  private static Thread jnetcatThread;
-  private static JNetcatProcess jnetcatRun;
-  private static KeyCharReader keyCharReader;
+  private static final Logger LOG = LogManager.getLogger(JNetcat.class);
+  private static final String DEV_VERSION = "2.0.0-dev";
 
-  public static void main(String... args) {
-    String version = JNetcat.class.getPackage().getImplementationVersion();
-    ArgumentsParser argumentsParser = new ArgumentsParser(version, DESCRIPTION, getParametersMapping());
-    int returnCode = 0;
+  private JNetcat() {
+  }
 
+  public static void main(String[] args) {
+    System.exit(run(args, System.out, System.err, System.in));
+  }
+
+  /**
+   * Runs one JNetcat session without touching {@code System.out}/{@code System.err}/{@code System.in}
+   * and without calling {@code System.exit}, so it can be tested.
+   *
+   * @return the process exit code: 0 success, 1 network error, 2 usage/config error
+   */
+  public static int run(String[] args, PrintStream out, PrintStream err, InputStream stdin) {
+    CliOptions cli;
     try {
-      argumentsParser.setArguments(args);
+      cli = new CliParser().parse(args);
+    } catch (CliException ex) {
+      err.println("error: " + ex.getMessage());
+      err.println();
+      err.println(Help.usage(version()));
+      return 2;
+    }
 
-      if (argumentsParser.switchPresent("-h")) {
-        System.out.println(argumentsParser.getHelpMessage());
+    if (cli.help()) {
+      out.println(Help.usage(version()));
+      return 0;
+    }
 
-        exitWithSuccess();
+    if (cli.version()) {
+      out.println("jnetcat " + version());
+      return 0;
+    }
+
+    RunConfig config;
+    try {
+      RunConfig.Builder builder = RunConfig.builder();
+      if (cli.profile() != null) {
+        ProfileLoader.apply(Path.of(cli.profile()), builder);
       }
-    } catch (UnknownArgumentParserException ex) {
-      System.out.println(ex.getMessage());
-      System.out.println();
-      System.out.println(argumentsParser.getHelpMessage());
-
-      exitWithSuccess();
+      cli.applyTo(builder);
+      config = builder.build();
+      validateForRun(config);
+    } catch (ProfileLoader.ProfileException | IllegalArgumentException ex) {
+      err.println("error: " + ex.getMessage());
+      return 2;
     }
 
-    String jsonParameters = argumentsParser.switchValue("-f", DEFAULT_CONFIG);
-    Logging.getLogger().info(String.format("Using parameter file: %s", jsonParameters));
-    URL url = JsonUtils.getAbsolutePathTo(jsonParameters);
-        
-    try {
-      File jsonFile = new File(url.toURI());
-      Logging.getLogger().info(String.format("Parameter file absolute path: %s", jsonFile.getAbsolutePath()));
-
-      if (!jsonFile.exists()) {
-        throw new IllegalArgumentException("Path of the parameter file is not valid");
-      }
-      
-      initJNetcatProcessRun(jsonFile, argumentsParser);
-
-      startThreadFileWatcher(jsonFile, 2500);
-      startKeyboardCharConsole();
-
-      keepRunningIndefinitely();
-    } catch (URISyntaxException ex) {
-      Logging.getLogger().error("Cannot start execution, invalid URI", ex);
-    }
-
-    System.exit(returnCode);
-  }
-
-  private static void startThreadFileWatcher(File jsonFile, int delayMs) {
-    FileWatcher fileWatcher = new FileWatcher(jsonFile, JNetcat::paramsHotReload);
-    Timer timer = new Timer();
-    timer.schedule(fileWatcher, new Date(), delayMs);
-  }
-
-  private static void initJNetcatProcessRun(File jsonFile, ArgumentsParser argumentsParser) {
-    jnetcatRun = JNetcatProcess.JNETCATPROCESS;
-    jnetcatRun.setJsonParamsFile(jsonFile);
-    jnetcatRun.setParametersOverride(argumentsParser);
-    jnetcatRun.setExitMethod(JNetcat::exit);
-
-    keyCharReader = new KeyCharReader(jnetcatRun::stopActiveExecution, () -> {
-                                boolean executionStopped = jnetcatRun.stopExecutions();
-                                if (executionStopped) {
-                                  exitWithSuccess();
-                                }
-
-                                return executionStopped;
-                              });
-
-    jnetcatRun.setKeyListener(keyCharReader);
-  }
-
-  private static void startKeyboardCharConsole() {
-    keyCharReader.run();
-  }
-
-  private static void keepRunningIndefinitely() {
-    final CountDownLatch latch = new CountDownLatch(1);
+    OutputSink sink = OutputSinks.create(config.output(), out);
+    NetworkTool tool;
 
     try {
-      latch.await();
-    } catch (InterruptedException ex) {
-      Logging.getLogger().error("Execution interrupted. Program will exit.", ex);
+      tool = switch (config.mode()) {
+        case SERVER -> config.protocol() == Protocol.TCP
+                ? TcpServer.bind(config, sink)
+                : UdpServer.bind(config, sink);
+        case CLIENT -> config.protocol() == Protocol.TCP
+                ? new TcpClient(config, sink, stdin)
+                : UdpClient.open(config, sink, stdin);
+      };
+    } catch (IOException ex) {
+      err.println("error: " + ex.getMessage());
+      LOG.debug("Cannot start network tool", ex);
+      return 1;
     }
-  }
 
-  private static void paramsHotReload(File jsonParamsFile) {
-    Logging.getLogger().info(String.format("File (%s) modified since last check - reloading", jsonParamsFile.getAbsolutePath()));
+    Thread shutdownHook = new Thread(tool::close, "jnetcat-shutdown");
+    Runtime.getRuntime().addShutdownHook(shutdownHook);
 
-    if (jnetcatThread != null) {
-      jnetcatRun.stopExecutions();
-      jnetcatThread.interrupt();
-
+    try {
+      tool.start();
+      return 0;
+    } catch (IOException ex) {
+      err.println("error: " + ex.getMessage());
+      return 1;
+    } finally {
+      tool.close();
       try {
-        jnetcatThread.join();
-      } catch (InterruptedException ex) {
-        Logging.getLogger().warn("A running thread was interrupted (and it was expected to stop: this message is informative only)");
+        Runtime.getRuntime().removeShutdownHook(shutdownHook);
+      } catch (IllegalStateException ignored) {
+        // The JVM is already shutting down (Ctrl+C)
       }
-
-      Logging.getLogger().warn(String.format("Existing thread stopped with return code: %s", jnetcatRun.getResultExecution()));
-    }
-
-    jnetcatThread = new Thread(jnetcatRun);
-    jnetcatThread.start();
-  }
-
-  private static Map<String, String> getParametersMapping() {
-    Map<String, String> parameters = new LinkedHashMap<>();
-    parameters.put("-f", "Configuration file to use for default parameters");
-    parameters.put("-i", "Override IP parameter");
-    parameters.put("-p", "Override Port parameter");
-    parameters.put("-t", "<c|s> Act as: c-> client [default], s-> server");
-    parameters.put("-c", "<t|u> Connect using: t-> TCP [default], u-> UDP");
-    parameters.put("-ci", "interactive mode");
-
-    return parameters;
-  }
-
-  private static void exit(JNetcatProcessResult resultExecution, JNetcatParameters params) {
-    boolean doNotExit = (params.isStartAsServer() && !params.isUseProtocolTCP() && params.getServerParametersUDP().isDaemon()) || 
-                         (params.isStartAsServer() && params.isUseProtocolTCP() && params.getServerParametersTCP().isDaemon());
-    
-    if (!doNotExit) {
-      Logging.getLogger().debug("Not executing as a daemon, exiting...");
-      System.exit(resultExecution.getCode());
     }
   }
-  
-  private static void exitWithSuccess() {
-    System.exit(0);
+
+  private static void validateForRun(RunConfig config) {
+    if (config.isServer() && config.serverKind() == ServerKind.QUOTE) {
+      Path quotesFile = config.effectiveQuotesFile();
+      if (!Files.isRegularFile(quotesFile)) {
+        throw new IllegalArgumentException("Quotes file not found: " + quotesFile + " (use --quotes <file>)");
+      }
+    }
+  }
+
+  public static String version() {
+    String version = JNetcat.class.getPackage().getImplementationVersion();
+    return version == null ? DEV_VERSION : version;
   }
 }
