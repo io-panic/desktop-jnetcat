@@ -21,7 +21,10 @@ jnc -o session.bin -x session.hex example.com 80
 jnc -w 3 -q 1 example.com 80            3s connect timeout, quit 1s after stdin EOF
 
 jnc -l 9000                             TCP listener, exits after one connection
-jnc -l -k --jn-handler echo 9000        TCP echo server, keeps listening
+jnc -l -k --jn-handler echo 9000        TCP echo server, keeps listening (concurrent clients)
+jnc -l -k -m 5 --jn-handler echo 9000   same, at most 5 simultaneous clients
+echo "HTTP/1.0 200 OK" | jnc -l 8080    one-shot server: stdin lines are sent to the client
+jnc -l --allow 10.0.0.0/8 9000          listen mode: only accept peers from 10.0.0.0/8
 jnc -l -c "cmd /c dir" 9000             run a shell command connected to each connection
 jnc -l -e C:\tools\app.exe 9000         run a program connected to each connection
 jnc -l -u --jn-handler quote 9000       UDP quote server (reads conf/quotes.txt)
@@ -37,14 +40,18 @@ jnc -u -i 800ms host 53                 UDP client with an 800 ms idle timeout
 |---|---|
 | `-4`, `--ipv4` / `-6`, `--ipv6` | IPv4 / IPv6 addresses only |
 | `-l`, `--listen` | bind and listen for incoming connections |
-| `-k`, `--keep-open` | listen mode: accept multiple connections (alias `--keep`) |
+| `-k`, `--keep-open` | listen mode: accept multiple connections concurrently (alias `--keep`) |
+| `-m`, `--max-conns <n>` | listen mode: maximum simultaneous connections (requires `-k`, default 100, TCP only) |
 | `-u`, `--udp` | use UDP instead of TCP |
 | `-p`, `--source-port <port>` | source port (listen port when `-l` is used) |
 | `-s`, `--source <addr>` | source address (does not affect `-l`) |
 | `-w`, `--wait <time>` | connect timeout (default 10s, `0` = no timeout) |
 | `-i`, `--idle-timeout <time>` | idle read/write timeout (`0` = none); closes the connection when it expires |
 | `-d`, `--delay <time>` | wait between read/writes |
-| `-q <time>` | after EOF on stdin, wait `<time>` then quit |
+| `-I`, `--receive-buffer <n>` | TCP receive buffer size in bytes |
+| `-O`, `--send-buffer <n>` | TCP send buffer size in bytes |
+| `-b` | UDP: enable broadcast |
+| `-q <time>` | after EOF on stdin, wait `<time>` then quit (in listen mode: stops the server) |
 | `-N` | accepted for compatibility (shutdown on EOF is the default, like Ncat) |
 | `--no-shutdown` | do not close the sending side on EOF of stdin |
 | `--recv-only` | only receive data, never send anything |
@@ -56,6 +63,9 @@ jnc -u -i 800ms host 53                 UDP client with an 800 ms idle timeout
 | `-o`, `--output <file>` | dump session data (sent and received) to a file |
 | `-x`, `--hex-dump <file>` | dump session data (sent and received) as hex to a file |
 | `--append-output` | append to `-o`/`-x` files instead of truncating them |
+| `--allow <list>` | listen mode: comma separated allowed hosts/CIDR (`*` for all) |
+| `--allowfile <file>` | listen mode: read allowed hosts from a file (one per line, `#` comments) |
+| `--deny <list>` / `--denyfile <file>` | listen mode: denied hosts/CIDR (mutually exclusive with `--allow*`) |
 | `-z` | zero-I/O mode: report open ports only (TCP connect; UDP datagram sent) |
 | `-v`, `--verbose` | increase log verbosity (repeatable: `-v` debug, `-vv` trace) |
 | `-h`, `--help` | show help |
@@ -129,7 +139,8 @@ Precedence: built-in defaults < profile file < command line.
 ```
 
 Other accepted fields: `exec`, `shExec`, `quotesFile`, `sourceAddress`, `sourcePort`, `quitAfterEof`,
-`outputFile`, `hexDumpFile`, `appendOutput`. `ports` accepts numbers and ranges (`[80, "8000-8002"]`).
+`outputFile`, `hexDumpFile`, `appendOutput`, `maxConnections`, `allow`, `deny`, `allowFile`, `denyFile`,
+`receiveBufferSize`, `sendBufferSize`, `broadcast`. `ports` accepts numbers and ranges (`[80, "8000-8002"]`).
 Enum values are case insensitive; an unknown field is a configuration error.
 
 ```
@@ -141,21 +152,23 @@ jnc -f conf/options.json -w 2 127.0.0.1 10081     # CLI overrides the profile
 
 | Feature | Status |
 |---|---|
-| `-4 -6 -l -k -u -p -s -w -i -d -q -n -C -v -z`, `-e -c`, `-o -x`, `--append-output` | identical semantics |
+| `-4 -6 -l -k -m -u -p -s -w -i -d -I -O -q -n -C -v -z`, `-e -c`, `-o -x`, `--append-output` | identical semantics |
 | stdin connected to the socket by default, shutdown on stdin EOF | identical (Ncat default) |
 | `--no-shutdown`, `--recv-only`, `--send-only` | identical |
+| Listen mode reads stdin and sends its lines to connected clients (all of them with `-k`) | identical; ⚠️ lines read while no client is connected are dropped |
+| Concurrent listen mode with `-k`, limited by `-m` (one process per connection with `-e/-c`) | identical |
+| `--allow`, `--allowfile`, `--deny`, `--denyfile` (host, CIDR, `*`) | identical (host names resolved at startup, refused with `-n`) |
 | Time values (`5`, `500ms`, `2m`, `1h`) | identical |
 | Grouped flags (`-zv`) and attached values (`-w5`) | identical |
 | `-p <port>` together with `-l` | accepted as listen port (GNU/busybox-style convenience) |
 | `-N` | accepted, no-op (already the default) |
+| `-b` | GNU netcat flag: UDP broadcast (not an Ncat option) |
 | UDP scan (`-z -u`) | ⚠️ reports success unless sending failed (same caveat as `nc -uz`) |
 | Scan output | ⚠️ `<host> <port> succeeded` on stdout; failures only with `-v` |
 | `-e`/`-c` over UDP | ⚠️ rejected (TCP only) |
-| Listen mode stdin broadcast to clients | ⚠️ not supported (server ignores stdin) |
-| Server concurrency | ⚠️ one connection at a time (`-m/--max-conns` not supported) |
-| Exit codes | ⚠️ `0` success, `1` network error / scan with no open port, `2` usage/config error (Ncat uses 1 for usage too) |
-| `-t/--telnet`, `-m/--max-conns`, `-U/--unixsock`, `--sctp` | ❌ not supported (explicit error message) |
-| `--ssl*`, `--proxy*`, `-g/-G`, `-I/-O`, `-M/-T`, `--allow/--deny`, `--broker`, `--chat`, `--lua-exec` | ❌ not supported |
+| Exit codes | identical: `0` success, `1` error (network, usage, configuration, scan with no open port) |
+| `-t/--telnet`, `-U/--unixsock`, `--sctp` | ❌ not supported (explicit error message) |
+| `--ssl*`, `--proxy*`, `-g/-G`, `-M/-T`, `--broker`, `--chat`, `--lua-exec` | ❌ not supported |
 
 ## Build and distribution
 
@@ -181,10 +194,16 @@ The `jlink` runtime is platform specific (building on Windows produces a Windows
 
 ## Limits / design notes
 
-* TCP server handles one connection at a time; `-k` makes it accept the next one after the current one ends.
+* TCP server: without `-k` it handles one connection then stops; with `-k` it accepts clients concurrently
+  (one virtual thread per connection), limited by `-m` (default 100). `-m` requires `-k` and TCP.
+* Listen mode starts reading stdin only when the first client connects; stdin lines read while no client is
+  connected are dropped. With `-e`/`-c` the process is wired to the socket and stdin is not read.
+* `--send-only` in listen mode reads and discards what clients send.
 * TCP is a stream: chunks are displayed as they are read, there is no message framing.
 * UDP has no connection end: a UDP client stops on `-q` after stdin EOF, on `-i` idle timeout, on Ctrl+C or on close().
+  UDP listen mode sends stdin lines to the last peer a datagram was received from; no UDP concurrency limit.
 * Interactive stdin is line based, sent UTF-8 encoded (`\n`, or `\r\n` with `-C`).
+* Buffer sizes (`-I`/`-O`) are requests to the operating system, which may round or clamp them.
 * No configuration hot reload.
 
 ## Project layout

@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -14,6 +15,7 @@ import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.util.DurationParser;
+import com.ioleak.jnetcat.util.ListFiles;
 import com.ioleak.jnetcat.util.PortRanges;
 
 /**
@@ -41,9 +43,12 @@ public final class ProfileLoader {
   public record Profile(
           Mode mode, Protocol protocol, String host, List<String> ports,
           AddressFamily addressFamily, Boolean nodns, String handler, String exec, String shExec,
-          String quotesFile, Boolean keepOpen, String sourceAddress, Integer sourcePort,
+          String quotesFile, Boolean keepOpen, Integer maxConnections,
+          List<String> allow, List<String> deny, String allowFile, String denyFile,
+          String sourceAddress, Integer sourcePort,
           Boolean readStdin, Boolean readSocket, Boolean shutdownOnEof, Boolean crlf,
           String quitAfterEof, String connectTimeout, String idleTimeout, String delay,
+          Integer receiveBufferSize, Integer sendBufferSize, Boolean broadcast,
           String format, String outputFile, String hexDumpFile, Boolean appendOutput,
           Integer verbosity) {
   }
@@ -68,6 +73,8 @@ public final class ProfileLoader {
     applyExec(profile, builder, profileFile);
     if (profile.quotesFile() != null) { builder.quotesFile(Path.of(profile.quotesFile())); }
     if (profile.keepOpen() != null) { builder.keepListening(profile.keepOpen()); }
+    if (profile.maxConnections() != null) { builder.maxConnections(profile.maxConnections()); }
+    applyAccess(profile, builder, profileFile);
     if (profile.sourceAddress() != null) { builder.sourceAddress(profile.sourceAddress()); }
     if (profile.sourcePort() != null) { builder.sourcePort(profile.sourcePort()); }
     if (profile.readStdin() != null) { builder.readStdin(profile.readStdin()); }
@@ -84,11 +91,41 @@ public final class ProfileLoader {
       builder.idleTimeout(duration(profile.idleTimeout(), "idleTimeout", profileFile));
     }
     if (profile.delay() != null) { builder.delay(duration(profile.delay(), "delay", profileFile)); }
+    if (profile.receiveBufferSize() != null) { builder.receiveBufferSize(profile.receiveBufferSize()); }
+    if (profile.sendBufferSize() != null) { builder.sendBufferSize(profile.sendBufferSize()); }
+    if (profile.broadcast() != null) { builder.broadcast(profile.broadcast()); }
     if (profile.format() != null) { builder.outputFormat(format(profile.format(), profileFile)); }
     if (profile.outputFile() != null) { builder.outputFile(Path.of(profile.outputFile())); }
     if (profile.hexDumpFile() != null) { builder.hexDumpFile(Path.of(profile.hexDumpFile())); }
     if (profile.appendOutput() != null) { builder.appendOutput(profile.appendOutput()); }
     if (profile.verbosity() != null) { builder.verbosity(profile.verbosity()); }
+  }
+
+  private static void applyAccess(Profile profile, RunConfig.Builder builder, Path profileFile) {
+    List<String> allow = mergeAccess(profile.allow(), profile.allowFile(), "allowFile", profileFile);
+    List<String> deny = mergeAccess(profile.deny(), profile.denyFile(), "denyFile", profileFile);
+    if (!allow.isEmpty() || !deny.isEmpty()) {
+      try {
+        builder.accessPolicy(new AccessPolicy(allow, deny));
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException("Invalid access policy in profile " + profileFile + ": " + ex.getMessage());
+      }
+    }
+  }
+
+  private static List<String> mergeAccess(List<String> inline, String file, String field, Path profileFile) {
+    List<String> result = new ArrayList<>();
+    if (inline != null) {
+      result.addAll(inline);
+    }
+    if (file != null) {
+      try {
+        result.addAll(ListFiles.readLines(Path.of(file)));
+      } catch (IOException ex) {
+        throw new ProfileException("Cannot read '" + field + "' in profile " + profileFile + ": " + ex.getMessage());
+      }
+    }
+    return result;
   }
 
   private static void applyExec(Profile profile, RunConfig.Builder builder, Path profileFile) {

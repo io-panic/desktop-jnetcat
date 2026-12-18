@@ -46,6 +46,7 @@ public final class CliParser {
     flag("-C", "crlf");
     flag("--crlf", "crlf");
     flag("-z", "scan");
+    flag("-b", "broadcast");
     flag("-N", "legacy-shutdown");
     flag("--no-shutdown", "no-shutdown");
     flag("--recv-only", "recv-only");
@@ -80,6 +81,16 @@ public final class CliParser {
     value("--jn-profile", "jn-profile");
     value("-f", "jn-profile");
     value("--jn-bind", "jn-bind");
+    value("-m", "max-conns");
+    value("--max-conns", "max-conns");
+    value("-I", "receive-buffer");
+    value("--receive-buffer", "receive-buffer");
+    value("-O", "send-buffer");
+    value("--send-buffer", "send-buffer");
+    value("--allow", "allow");
+    value("--allowfile", "allow-file");
+    value("--deny", "deny");
+    value("--denyfile", "deny-file");
 
     unsupported("-t", "telnet negotiation");
     unsupported("--telnet", "telnet negotiation");
@@ -134,6 +145,14 @@ public final class CliParser {
     String quotesFile;
     String bindHost;
     String profile;
+    Integer maxConnections;
+    Integer receiveBufferSize;
+    Integer sendBufferSize;
+    boolean broadcast;
+    List<String> allow;
+    String allowFile;
+    List<String> deny;
+    String denyFile;
   }
 
   public CliOptions parse(String[] args) {
@@ -231,7 +250,8 @@ public final class CliParser {
             state.connectTimeout, state.idleTimeout, state.delay, state.quitAfterEof,
             state.execMode, state.execCommand, state.outputFile, state.hexDumpFile,
             state.outputFormat, state.handlerKind, state.quotesFile, state.bindHost,
-            state.profile, positionals);
+            state.profile, state.maxConnections, state.receiveBufferSize, state.sendBufferSize,
+            state.broadcast, state.allow, state.allowFile, state.deny, state.denyFile, positionals);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -260,6 +280,7 @@ public final class CliParser {
       case "nodns" -> state.nodns = true;
       case "verbose" -> state.verbosity = (state.verbosity == null ? 0 : state.verbosity) + 1;
       case "crlf" -> state.crlf = true;
+      case "broadcast" -> state.broadcast = true;
       case "legacy-shutdown" -> {
         // -N: shutting down on EOF is already the default (as in Ncat)
       }
@@ -303,6 +324,13 @@ public final class CliParser {
       case "jn-quotes" -> state.quotesFile = requireText(value, "--jn-quotes");
       case "jn-profile" -> state.profile = requireText(value, "-f/--jn-profile");
       case "jn-bind" -> state.bindHost = requireText(value, "--jn-bind");
+      case "max-conns" -> state.maxConnections = parseInt(value, "-m/--max-conns", 1, 65535);
+      case "receive-buffer" -> state.receiveBufferSize = parseInt(value, "-I/--receive-buffer", 1, Integer.MAX_VALUE);
+      case "send-buffer" -> state.sendBufferSize = parseInt(value, "-O/--send-buffer", 1, Integer.MAX_VALUE);
+      case "allow" -> state.allow = splitList(value, "--allow");
+      case "deny" -> state.deny = splitList(value, "--deny");
+      case "allow-file" -> state.allowFile = requireText(value, "--allowfile");
+      case "deny-file" -> state.denyFile = requireText(value, "--denyfile");
       default -> throw new IllegalStateException("Unhandled option " + key);
     }
   }
@@ -316,6 +344,21 @@ public final class CliParser {
     }
     state.execMode = mode;
     state.execCommand = command;
+  }
+
+  private static List<String> splitList(String value, String option) {
+    if (value == null || value.isBlank()) {
+      throw new CliException("Option " + option + " requires a non-empty list");
+    }
+    List<String> result = new ArrayList<>();
+    for (String item : value.split(",", -1)) {
+      String trimmed = item.trim();
+      if (trimmed.isEmpty()) {
+        throw new CliException("Option " + option + " contains an empty entry in '" + value + "'");
+      }
+      result.add(trimmed);
+    }
+    return result;
   }
 
   private static String requireText(String value, String option) {

@@ -24,6 +24,7 @@ import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
  * UDP client on an ephemeral (or {@code -p}/{@code -s}) local port. UDP having no connection end,
@@ -75,6 +76,7 @@ public final class UdpClient implements NetworkTool {
 
     DatagramSocket socket = new DatagramSocket(null);
     try {
+      SocketTunings.apply(socket, config.tuning());
       String sourceAddress = config.io().sourceAddress();
       InetAddress local = sourceAddress != null
               ? AddressResolver.resolveLocal(sourceAddress, config.endpoint().family(), config.endpoint().resolveDns())

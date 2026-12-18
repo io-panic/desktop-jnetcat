@@ -1,7 +1,9 @@
 package com.ioleak.jnetcat.core.tcp;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -10,11 +12,22 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.AccessPolicyMatcher;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.handler.Handlers;
 import com.ioleak.jnetcat.core.handler.SocketHandler;
@@ -23,37 +36,65 @@ import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
- * TCP server: one connection at a time, sequential. When {@code keepOpen} is false
- * the server stops after the first connection ends.
+ * TCP server. Without {@code keepOpen} it handles one connection then stops. With {@code keepOpen}
+ * it accepts several connections concurrently (virtual threads), limited by {@code maxConnections}.
+ * Stdin lines are sent to the connected clients (all of them with {@code keepOpen}).
  */
 public final class TcpServer implements NetworkTool {
 
   private static final Logger LOG = LogManager.getLogger(TcpServer.class);
   private static final int BUFFER_SIZE = 8192;
+  private static final long PERMIT_POLL_MS = 200;
 
   private final RunConfig config;
   private final OutputSink sink;
   private final SocketHandler handler;
   private final ServerSocket serverSocket;
+  private final InputStream stdin;
+  private final AccessPolicyMatcher access;
+  private final Set<ClientConnection> clients = ConcurrentHashMap.newKeySet();
+  private final ExecutorService connections = Executors.newVirtualThreadPerTaskExecutor();
+  private final Semaphore permits;
 
-  private volatile Socket currentClient;
   private volatile boolean closed;
+  private Thread stdinPump;
+  private boolean stdinPumpStarted;
 
-  private TcpServer(RunConfig config, OutputSink sink, SocketHandler handler, ServerSocket serverSocket) {
+  private static final class ClientConnection {
+
+    private final Socket socket;
+    private final Object sendLock = new Object();
+
+    private ClientConnection(Socket socket) {
+      this.socket = socket;
+    }
+  }
+
+  private TcpServer(RunConfig config, OutputSink sink, SocketHandler handler, ServerSocket serverSocket,
+                    InputStream stdin, AccessPolicyMatcher access) {
     this.config = config;
     this.sink = sink;
     this.handler = handler;
     this.serverSocket = serverSocket;
+    this.stdin = stdin;
+    this.access = access;
+    this.permits = new Semaphore(config.maxConnections());
   }
 
   public static TcpServer bind(RunConfig config, OutputSink sink) throws IOException {
+    return bind(config, sink, System.in);
+  }
+
+  public static TcpServer bind(RunConfig config, OutputSink sink, InputStream stdin) throws IOException {
     if (!config.isServer()) {
       throw new IllegalArgumentException("TcpServer requires a server configuration");
     }
 
     SocketHandler handler = config.handler().hasExec() ? null : Handlers.socketHandler(config);
+    AccessPolicyMatcher access = AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
 
     InetAddress bindAddress;
     try {
@@ -67,6 +108,7 @@ public final class TcpServer implements NetworkTool {
 
     ServerSocket serverSocket = new ServerSocket();
     try {
+      SocketTunings.apply(serverSocket, config.tuning());
       serverSocket.bind(new InetSocketAddress(bindAddress, config.port()));
     } catch (IOException ex) {
       Io.closeQuietly(serverSocket);
@@ -74,14 +116,15 @@ public final class TcpServer implements NetworkTool {
               + " (" + ex.getMessage() + ")", ex);
     }
 
-    return new TcpServer(config, sink, handler, serverSocket);
+    return new TcpServer(config, sink, handler, serverSocket, stdin, access);
   }
 
   @Override
   public void start() throws IOException {
     try {
-      LOG.info("TCP server listening on {}:{} ({})",
-               serverSocket.getInetAddress().getHostAddress(), localPort(), config.handler().kind());
+      LOG.info("TCP server listening on {}:{} ({}, max {})",
+               serverSocket.getInetAddress().getHostAddress(), localPort(),
+               config.handler().kind(), config.maxConnections());
 
       while (!closed) {
         Socket client = accept();
@@ -89,34 +132,32 @@ public final class TcpServer implements NetworkTool {
           break;
         }
 
-        currentClient = client;
-        LOG.info("Connection from {}", client.getRemoteSocketAddress());
-
-        try (client) {
-          if (closed) {
-            break;
-          }
-          int idleMs = config.timing().idleTimeoutMs();
-          if (idleMs > 0) {
-            client.setSoTimeout(idleMs);
-          }
-          if (config.handler().hasExec()) {
-            ProcessBridge.run(client, config, sink);
-          } else {
-            serve(client);
-          }
-        } catch (IOException ex) {
-          if (closed) {
-            LOG.debug("Connection closed while stopping: {}", ex.getMessage());
-          } else {
-            LOG.warn("Connection error with {}: {}", client.getRemoteSocketAddress(), ex.getMessage());
-          }
-        } finally {
-          currentClient = null;
-          LOG.info("Connection closed ({})", client.getRemoteSocketAddress());
+        if (!access.allows(client.getInetAddress())) {
+          LOG.info("Connection from {} denied", client.getRemoteSocketAddress());
+          Io.closeQuietly(client);
+          continue;
         }
 
-        if (!config.io().keepListening()) {
+        if (!acquirePermit()) {
+          Io.closeQuietly(client);
+          break;
+        }
+
+        try {
+          SocketTunings.apply(client, config.tuning());
+        } catch (SocketException ex) {
+          LOG.warn("Cannot apply socket tuning: {}", ex.getMessage());
+        }
+
+        ClientConnection connection = new ClientConnection(client);
+        clients.add(connection);
+        startStdinPumpOnce();
+        LOG.info("Connection from {} (active: {})", client.getRemoteSocketAddress(), clients.size());
+
+        if (config.io().keepListening()) {
+          connections.submit(() -> handle(connection));
+        } else {
+          handle(connection);
           break;
         }
       }
@@ -137,9 +178,57 @@ public final class TcpServer implements NetworkTool {
     }
   }
 
-  private void serve(Socket client) throws IOException {
+  private boolean acquirePermit() {
+    try {
+      while (!closed) {
+        if (permits.tryAcquire(PERMIT_POLL_MS, TimeUnit.MILLISECONDS)) {
+          if (closed) {
+            permits.release();
+            return false;
+          }
+          return true;
+        }
+      }
+      return false;
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  private void handle(ClientConnection connection) {
+    Socket client = connection.socket;
+    try (client) {
+      if (closed) {
+        return;
+      }
+      int idleMs = config.timing().idleTimeoutMs();
+      if (idleMs > 0) {
+        client.setSoTimeout(idleMs);
+      }
+      if (config.handler().hasExec()) {
+        ProcessBridge.run(client, config, sink);
+      } else if (config.io().readSocket()) {
+        serve(connection);
+      } else {
+        drain(client);
+      }
+    } catch (IOException ex) {
+      if (closed) {
+        LOG.debug("Connection closed while stopping: {}", ex.getMessage());
+      } else {
+        LOG.warn("Connection error with {}: {}", client.getRemoteSocketAddress(), ex.getMessage());
+      }
+    } finally {
+      clients.remove(connection);
+      permits.release();
+      LOG.info("Connection closed ({})", client.getRemoteSocketAddress());
+    }
+  }
+
+  private void serve(ClientConnection connection) throws IOException {
+    Socket client = connection.socket;
     InputStream in = client.getInputStream();
-    OutputStream out = client.getOutputStream();
     byte[] buffer = new byte[BUFFER_SIZE];
 
     try {
@@ -149,8 +238,7 @@ public final class TcpServer implements NetworkTool {
 
         byte[] reply = handler.onData(buffer, read);
         if (reply != null && reply.length > 0) {
-          out.write(reply);
-          out.flush();
+          writeToClient(connection, reply);
           sink.onData(Direction.OUT, reply, 0, reply.length);
         }
       }
@@ -160,14 +248,113 @@ public final class TcpServer implements NetworkTool {
     }
   }
 
+  private void drain(Socket client) throws IOException {
+    InputStream in = client.getInputStream();
+    byte[] buffer = new byte[BUFFER_SIZE];
+    while (!closed && in.read(buffer) != -1) {
+      // --send-only in listen mode: received data is discarded
+    }
+  }
+
+  private static void writeToClient(ClientConnection connection, byte[] data) throws IOException {
+    synchronized (connection.sendLock) {
+      OutputStream out = connection.socket.getOutputStream();
+      out.write(data);
+      out.flush();
+    }
+  }
+
+  private synchronized void startStdinPumpOnce() {
+    if (stdinPumpStarted || !config.io().readStdin() || config.handler().hasExec()) {
+      return;
+    }
+    stdinPumpStarted = true;
+    stdinPump = new Thread(this::pumpStdin, "stdin-pump");
+    stdinPump.setDaemon(true);
+    stdinPump.start();
+  }
+
+  private void pumpStdin() {
+    BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+
+    try {
+      String line;
+      while (!closed && (line = reader.readLine()) != null) {
+        String ending = config.io().crlf() ? "\r\n" : "\n";
+        byte[] payload = (line + ending).getBytes(StandardCharsets.UTF_8);
+        pause(config.timing().delay());
+        broadcast(payload);
+      }
+    } catch (IOException ex) {
+      if (!closed) {
+        LOG.debug("stdin read stopped: {}", ex.getMessage());
+      }
+    }
+
+    if (!closed) {
+      handleStdinEof();
+    }
+  }
+
+  private void broadcast(byte[] payload) {
+    List<ClientConnection> snapshot = new ArrayList<>(clients);
+    if (snapshot.isEmpty()) {
+      LOG.debug("No client connected, stdin line dropped");
+      return;
+    }
+    for (ClientConnection connection : snapshot) {
+      try {
+        writeToClient(connection, payload);
+      } catch (IOException ex) {
+        LOG.debug("Cannot write to client {}: {}", connection.socket.getRemoteSocketAddress(), ex.getMessage());
+      }
+    }
+    sink.onData(Direction.OUT, payload, 0, payload.length);
+  }
+
+  private void handleStdinEof() {
+    if (config.io().shutdownOnEof()) {
+      for (ClientConnection connection : new ArrayList<>(clients)) {
+        try {
+          connection.socket.shutdownOutput();
+        } catch (IOException ex) {
+          LOG.debug("Cannot half-close client: {}", ex.getMessage());
+        }
+      }
+    }
+
+    Duration quitAfterEof = config.io().quitAfterEof();
+    if (quitAfterEof != null) {
+      LOG.debug("End of stdin, quitting server in {} ms", quitAfterEof.toMillis());
+      pause(quitAfterEof);
+      close();
+    }
+  }
+
+  private static void pause(Duration duration) {
+    if (duration == null || duration.isZero() || duration.isNegative()) {
+      return;
+    }
+    try {
+      Thread.sleep(duration.toMillis());
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
   @Override
   public void close() {
     closed = true;
     Io.closeQuietly(serverSocket);
+    for (ClientConnection connection : new ArrayList<>(clients)) {
+      Io.closeQuietly(connection.socket);
+    }
+    clients.clear();
+    connections.shutdownNow();
 
-    Socket client = currentClient;
-    if (client != null) {
-      Io.closeQuietly(client);
+    Thread pump = stdinPump;
+    if (pump != null) {
+      pump.interrupt();
     }
   }
 

@@ -1,18 +1,24 @@
 package com.ioleak.jnetcat.core.udp;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketException;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.AccessPolicyMatcher;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.handler.DatagramHandler;
 import com.ioleak.jnetcat.core.handler.Handlers;
@@ -20,9 +26,11 @@ import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
  * UDP server: one datagram = one message. The reply (if any) is sent back to the sender address.
+ * Stdin lines are sent to the last peer a datagram was received from.
  */
 public final class UdpServer implements NetworkTool {
 
@@ -33,22 +41,36 @@ public final class UdpServer implements NetworkTool {
   private final OutputSink sink;
   private final DatagramHandler handler;
   private final DatagramSocket socket;
+  private final InputStream stdin;
+  private final AccessPolicyMatcher access;
+  private final Object sendLock = new Object();
 
+  private volatile InetSocketAddress lastPeer;
   private volatile boolean closed;
+  private Thread stdinPump;
+  private boolean stdinPumpStarted;
 
-  private UdpServer(RunConfig config, OutputSink sink, DatagramHandler handler, DatagramSocket socket) {
+  private UdpServer(RunConfig config, OutputSink sink, DatagramHandler handler, DatagramSocket socket,
+                    InputStream stdin, AccessPolicyMatcher access) {
     this.config = config;
     this.sink = sink;
     this.handler = handler;
     this.socket = socket;
+    this.stdin = stdin;
+    this.access = access;
   }
 
   public static UdpServer bind(RunConfig config, OutputSink sink) throws IOException {
+    return bind(config, sink, System.in);
+  }
+
+  public static UdpServer bind(RunConfig config, OutputSink sink, InputStream stdin) throws IOException {
     if (!config.isServer()) {
       throw new IllegalArgumentException("UdpServer requires a server configuration");
     }
 
     DatagramHandler handler = Handlers.datagramHandler(config);
+    AccessPolicyMatcher access = AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
 
     InetAddress bindAddress;
     try {
@@ -62,6 +84,7 @@ public final class UdpServer implements NetworkTool {
 
     DatagramSocket socket = new DatagramSocket(null);
     try {
+      SocketTunings.apply(socket, config.tuning());
       socket.bind(new InetSocketAddress(bindAddress, config.port()));
     } catch (IOException ex) {
       Io.closeQuietly(socket);
@@ -69,7 +92,7 @@ public final class UdpServer implements NetworkTool {
               + " (" + ex.getMessage() + ")", ex);
     }
 
-    return new UdpServer(config, sink, handler, socket);
+    return new UdpServer(config, sink, handler, socket, stdin, access);
   }
 
   @Override
@@ -91,6 +114,14 @@ public final class UdpServer implements NetworkTool {
           throw ex;
         }
 
+        if (!access.allows(request.getAddress())) {
+          LOG.debug("Datagram from {} denied", request.getAddress().getHostAddress());
+          continue;
+        }
+
+        lastPeer = new InetSocketAddress(request.getAddress(), request.getPort());
+        startStdinPumpOnce();
+
         LOG.debug("Datagram from {}:{} ({} bytes)", request.getAddress().getHostAddress(),
                   request.getPort(), request.getLength());
 
@@ -101,7 +132,7 @@ public final class UdpServer implements NetworkTool {
         byte[] reply = handler.onData(datagram);
 
         if (reply != null && reply.length > 0) {
-          socket.send(new DatagramPacket(reply, reply.length, request.getAddress(), request.getPort()));
+          send(reply, request.getAddress(), request.getPort());
           sink.onData(Direction.OUT, reply, 0, reply.length);
         }
       }
@@ -111,10 +142,78 @@ public final class UdpServer implements NetworkTool {
     }
   }
 
+  private void send(byte[] data, InetAddress address, int port) throws IOException {
+    synchronized (sendLock) {
+      socket.send(new DatagramPacket(data, data.length, address, port));
+    }
+  }
+
+  private synchronized void startStdinPumpOnce() {
+    if (stdinPumpStarted || !config.io().readStdin()) {
+      return;
+    }
+    stdinPumpStarted = true;
+    stdinPump = new Thread(this::pumpStdin, "stdin-pump");
+    stdinPump.setDaemon(true);
+    stdinPump.start();
+  }
+
+  private void pumpStdin() {
+    BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+
+    try {
+      String line;
+      while (!closed && (line = reader.readLine()) != null) {
+        String ending = config.io().crlf() ? "\r\n" : "\n";
+        byte[] payload = (line + ending).getBytes(StandardCharsets.UTF_8);
+        pause(config.timing().delay());
+
+        InetSocketAddress peer = lastPeer;
+        if (peer == null) {
+          LOG.debug("No peer yet, stdin line dropped");
+          continue;
+        }
+        try {
+          send(payload, peer.getAddress(), peer.getPort());
+          sink.onData(Direction.OUT, payload, 0, payload.length);
+        } catch (IOException ex) {
+          LOG.debug("Cannot send stdin datagram: {}", ex.getMessage());
+        }
+      }
+    } catch (IOException ex) {
+      if (!closed) {
+        LOG.debug("stdin read stopped: {}", ex.getMessage());
+      }
+    }
+
+    Duration quitAfterEof = config.io().quitAfterEof();
+    if (!closed && quitAfterEof != null) {
+      LOG.debug("End of stdin, quitting UDP server in {} ms", quitAfterEof.toMillis());
+      pause(quitAfterEof);
+      close();
+    }
+  }
+
+  private static void pause(Duration duration) {
+    if (duration == null || duration.isZero() || duration.isNegative()) {
+      return;
+    }
+    try {
+      Thread.sleep(duration.toMillis());
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
   @Override
   public void close() {
     closed = true;
     Io.closeQuietly(socket);
+
+    Thread pump = stdinPump;
+    if (pump != null) {
+      pump.interrupt();
+    }
   }
 
   @Override

@@ -1,9 +1,12 @@
 package com.ioleak.jnetcat.cli;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
+import com.ioleak.jnetcat.config.AccessPolicy;
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.Mode;
@@ -12,6 +15,7 @@ import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.util.ListFiles;
 import com.ioleak.jnetcat.util.PortRanges;
 
 /**
@@ -46,6 +50,14 @@ public record CliOptions(
         String quotesFile,
         String bindHost,
         String profile,
+        Integer maxConnections,
+        Integer receiveBufferSize,
+        Integer sendBufferSize,
+        boolean broadcast,
+        List<String> allow,
+        String allowFile,
+        List<String> deny,
+        String denyFile,
         List<String> positionals) {
 
   public CliOptions {
@@ -82,6 +94,11 @@ public record CliOptions(
     if (outputFormat != null) { builder.outputFormat(outputFormat); }
     if (handlerKind != null) { builder.serverKind(handlerKind); }
     if (quotesFile != null) { builder.quotesFile(Path.of(quotesFile)); }
+    if (maxConnections != null) { builder.maxConnections(maxConnections); }
+    if (receiveBufferSize != null) { builder.receiveBufferSize(receiveBufferSize); }
+    if (sendBufferSize != null) { builder.sendBufferSize(sendBufferSize); }
+    if (broadcast) { builder.broadcast(true); }
+    applyAccessPolicy(builder);
 
     if (bindHost != null) {
       if (builder.mode() != Mode.SERVER) {
@@ -103,6 +120,34 @@ public record CliOptions(
         builder.sourcePort(sourcePort);
       }
     }
+  }
+
+  private void applyAccessPolicy(RunConfig.Builder builder) {
+    List<String> allowList = mergeAccess(allow, allowFile, "--allowfile");
+    List<String> denyList = mergeAccess(deny, denyFile, "--denyfile");
+    if (allowList.isEmpty() && denyList.isEmpty()) {
+      return;
+    }
+    try {
+      builder.accessPolicy(new AccessPolicy(allowList, denyList));
+    } catch (IllegalArgumentException ex) {
+      throw new CliException(ex.getMessage());
+    }
+  }
+
+  private static List<String> mergeAccess(List<String> inline, String file, String option) {
+    List<String> result = new ArrayList<>();
+    if (inline != null) {
+      result.addAll(inline);
+    }
+    if (file != null) {
+      try {
+        result.addAll(ListFiles.readLines(Path.of(file)));
+      } catch (IOException ex) {
+        throw new CliException("Cannot read " + option + " '" + file + "': " + ex.getMessage());
+      }
+    }
+    return result;
   }
 
   private boolean applyPositionals(RunConfig.Builder builder, Mode effectiveMode) {

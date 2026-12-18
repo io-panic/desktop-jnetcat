@@ -24,6 +24,7 @@ import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
  * TCP client. Like netcat/Ncat, stdin is connected to the socket by default: lines read from
@@ -77,6 +78,7 @@ public final class TcpClient implements NetworkTool {
 
     try {
       socket.setSoTimeout(config.timing().idleTimeoutMs());
+      SocketTunings.apply(socket, config.tuning());
       bindLocal();
 
       InetSocketAddress target = new InetSocketAddress(destination, config.port());

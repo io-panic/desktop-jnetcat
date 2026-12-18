@@ -17,6 +17,7 @@ public record RunConfig(
         HandlerConfig handler,
         IoOptions io,
         Timing timing,
+        SocketTuning tuning,
         OutputOptions output) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
@@ -29,8 +30,8 @@ public record RunConfig(
     if (protocol == null) {
       throw new IllegalArgumentException("protocol is required (tcp or udp)");
     }
-    if (endpoint == null || handler == null || io == null || timing == null || output == null) {
-      throw new IllegalArgumentException("endpoint, handler, io, timing and output configurations are required");
+    if (endpoint == null || handler == null || io == null || timing == null || tuning == null || output == null) {
+      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning and output configurations are required");
     }
     if (endpoint.ports().isEmpty()) {
       throw new IllegalArgumentException("port is required");
@@ -79,13 +80,36 @@ public record RunConfig(
     if (io.sourcePort() != null && (io.sourcePort() < 0 || io.sourcePort() > 65535)) {
       throw new IllegalArgumentException("source port must be between 0 and 65535 (got " + io.sourcePort() + ")");
     }
+    if (io.keepListening() && mode != Mode.SERVER) {
+      throw new IllegalArgumentException("-k/--keep-open is only valid in listen mode (-l)");
+    }
+    if (io.maxConnections() != null) {
+      if (mode != Mode.SERVER) {
+        throw new IllegalArgumentException("-m/--max-conns is only valid in listen mode (-l)");
+      }
+      if (!io.keepListening()) {
+        throw new IllegalArgumentException("-m/--max-conns requires -k/--keep-open");
+      }
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("-m/--max-conns is only supported over TCP");
+      }
+      if (io.maxConnections() < 1) {
+        throw new IllegalArgumentException("max connections must be >= 1 (got " + io.maxConnections() + ")");
+      }
+    }
+    if (!io.access().isEmpty() && mode != Mode.SERVER) {
+      throw new IllegalArgumentException("--allow/--deny are only valid in listen mode (-l)");
+    }
+    if (tuning.broadcast() && protocol != Protocol.UDP) {
+      throw new IllegalArgumentException("-b is only valid with -u (UDP)");
+    }
 
     String host = endpoint.host() == null || endpoint.host().isBlank() ? null : endpoint.host().trim();
     endpoint = new Endpoint(host, endpoint.ports(), endpoint.family(), endpoint.resolveDns());
 
     String source = io.sourceAddress() == null || io.sourceAddress().isBlank() ? null : io.sourceAddress().trim();
-    io = new IoOptions(io.keepListening(), source, io.sourcePort(), io.readStdin(),
-                       io.readSocket(), io.shutdownOnEof(), io.crlf(), io.quitAfterEof());
+    io = new IoOptions(io.keepListening(), io.maxConnections(), io.access(), source, io.sourcePort(),
+                       io.readStdin(), io.readSocket(), io.shutdownOnEof(), io.crlf(), io.quitAfterEof());
   }
 
   private static void validateSingleConcretePort(String label, List<PortRange> ports) {
@@ -114,6 +138,14 @@ public record RunConfig(
     return handler.quotesFile() != null ? handler.quotesFile() : DEFAULT_QUOTES_FILE;
   }
 
+  /** Effective maximum number of simultaneous listen-mode connections (100 with -k, 1 otherwise). */
+  public int maxConnections() {
+    if (io.maxConnections() != null) {
+      return io.maxConnections();
+    }
+    return io.keepListening() ? 100 : 1;
+  }
+
   public static Builder builder() {
     return new Builder();
   }
@@ -127,6 +159,8 @@ public record RunConfig(
     private AddressFamily family = AddressFamily.ANY;
     private boolean resolveDns = true;
     private boolean keepListening;
+    private Integer maxConnections;
+    private AccessPolicy accessPolicy = AccessPolicy.none();
     private String sourceAddress;
     private Integer sourcePort;
     private boolean readStdin = true;
@@ -141,6 +175,9 @@ public record RunConfig(
     private Duration connectTimeout = DEFAULT_CONNECT_TIMEOUT;
     private Duration idleTimeout = Duration.ZERO;
     private Duration delay = Duration.ZERO;
+    private Integer receiveBufferSize;
+    private Integer sendBufferSize;
+    private boolean broadcast;
     private OutputFormat outputFormat = OutputFormat.RAW;
     private Path outputFile;
     private Path hexDumpFile;
@@ -173,6 +210,16 @@ public record RunConfig(
     public Builder resolveDns(boolean v) { this.resolveDns = v; return this; }
 
     public Builder keepListening(boolean v) { this.keepListening = v; return this; }
+
+    public Builder maxConnections(Integer v) { this.maxConnections = v; return this; }
+
+    public Builder accessPolicy(AccessPolicy v) { this.accessPolicy = v == null ? AccessPolicy.none() : v; return this; }
+
+    public Builder receiveBufferSize(Integer v) { this.receiveBufferSize = v; return this; }
+
+    public Builder sendBufferSize(Integer v) { this.sendBufferSize = v; return this; }
+
+    public Builder broadcast(boolean v) { this.broadcast = v; return this; }
 
     public Builder sourceAddress(String v) { this.sourceAddress = v; return this; }
 
@@ -218,9 +265,10 @@ public record RunConfig(
               protocol,
               new Endpoint(host, ports, family, resolveDns),
               new HandlerConfig(serverKind, execMode, execCommand, quotesFile),
-              new IoOptions(keepListening, sourceAddress, sourcePort, readStdin, readSocket,
-                            shutdownOnEof, crlf, quitAfterEof),
+              new IoOptions(keepListening, maxConnections, accessPolicy, sourceAddress, sourcePort,
+                            readStdin, readSocket, shutdownOnEof, crlf, quitAfterEof),
               new Timing(connectTimeout, idleTimeout, delay),
+              new SocketTuning(receiveBufferSize, sendBufferSize, broadcast),
               new OutputOptions(outputFormat, outputFile, hexDumpFile, appendOutput, verbosity));
     }
   }

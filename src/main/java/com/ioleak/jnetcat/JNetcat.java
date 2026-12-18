@@ -46,7 +46,7 @@ public final class JNetcat {
    * Runs one JNetcat session without touching {@code System.out}/{@code System.err}/{@code System.in}
    * and without calling {@code System.exit}, so it can be tested.
    *
-   * @return the process exit code: 0 success, 1 network error, 2 usage/config error
+   * @return the process exit code: 0 success, 1 error (network, usage or configuration)
    */
   public static int run(String[] args, PrintStream out, PrintStream err, InputStream stdin) {
     CliOptions cli;
@@ -56,7 +56,7 @@ public final class JNetcat {
       err.println("error: " + ex.getMessage());
       err.println();
       err.println(Help.usage(version()));
-      return 2;
+      return 1;
     }
 
     if (cli.help()) {
@@ -80,7 +80,7 @@ public final class JNetcat {
       validateForRun(config);
     } catch (CliException | ProfileLoader.ProfileException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
-      return 2;
+      return 1;
     }
 
     applyVerbosity(config.output().verbosity());
@@ -101,8 +101,8 @@ public final class JNetcat {
     try {
       tool = switch (config.mode()) {
         case SERVER -> config.protocol() == Protocol.TCP
-                ? TcpServer.bind(config, sink)
-                : UdpServer.bind(config, sink);
+                ? TcpServer.bind(config, sink, stdin)
+                : UdpServer.bind(config, sink, stdin);
         case CLIENT -> config.protocol() == Protocol.TCP
                 ? new TcpClient(config, sink, stdin)
                 : UdpClient.open(config, sink, stdin);

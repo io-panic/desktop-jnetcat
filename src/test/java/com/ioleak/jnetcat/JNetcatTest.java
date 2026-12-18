@@ -55,7 +55,7 @@ class JNetcatTest {
   void run_unknownOption_returnsUsageError() {
     Result result = run("--nope");
 
-    assertEquals(2, result.code());
+    assertEquals(1, result.code());
     assertTrue(result.err().contains("Unknown option: --nope"), result.err());
     assertTrue(result.err().contains("Usage:"), result.err());
   }
@@ -64,7 +64,7 @@ class JNetcatTest {
   void run_unsupportedOption_returnsUsageError() {
     Result result = run("-t", "127.0.0.1", "80");
 
-    assertEquals(2, result.code());
+    assertEquals(1, result.code());
     assertTrue(result.err().contains("not supported"), result.err());
   }
 
@@ -72,7 +72,7 @@ class JNetcatTest {
   void run_noArgument_returnsConfigError() {
     Result result = run();
 
-    assertEquals(2, result.code());
+    assertEquals(1, result.code());
     assertTrue(result.err().contains("port is required"), result.err());
   }
 
@@ -80,7 +80,7 @@ class JNetcatTest {
   void run_missingProfile_returnsConfigError() {
     Result result = run("-f", "does-not-exist.json", "127.0.0.1", "80");
 
-    assertEquals(2, result.code());
+    assertEquals(1, result.code());
     assertTrue(result.err().contains("Profile file not found"), result.err());
   }
 
@@ -88,7 +88,7 @@ class JNetcatTest {
   void run_quoteServerWithoutQuotesFile_returnsConfigError() {
     Result result = run("-l", "-u", "--jn-handler", "quote", "--jn-quotes", "nope/missing.txt", "9100");
 
-    assertEquals(2, result.code());
+    assertEquals(1, result.code());
     assertTrue(result.err().contains("Quotes file not found"), result.err());
   }
 
@@ -96,7 +96,7 @@ class JNetcatTest {
   void run_quoteServerOverTcp_returnsConfigError() {
     Result result = run("-l", "--jn-handler", "quote", "9100");
 
-    assertEquals(2, result.code());
+    assertEquals(1, result.code());
     assertTrue(result.err().contains("UDP"), result.err());
   }
 
@@ -104,7 +104,7 @@ class JNetcatTest {
   void run_execOverUdp_returnsConfigError() {
     Result result = run("-l", "-u", "-c", "echo hi", "9100");
 
-    assertEquals(2, result.code());
+    assertEquals(1, result.code());
     assertTrue(result.err().contains("TCP"), result.err());
   }
 
@@ -142,7 +142,39 @@ class JNetcatTest {
   void run_listenAndScan_returnsConfigError() {
     Result result = run("-l", "-z", "9000");
 
-    assertEquals(2, result.code());
+    assertEquals(1, result.code());
     assertTrue(result.err().contains("mutually exclusive"), result.err());
+  }
+
+  @Test
+  void run_keepOpenWithoutListen_returnsConfigError() {
+    Result result = run("-k", "127.0.0.1", "80");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("listen mode"), result.err());
+  }
+
+  @Test
+  void run_maxConnsWithoutKeepOpen_returnsConfigError() {
+    Result result = run("-l", "-m", "5", "9000");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("-k"), result.err());
+  }
+
+  @Test
+  void run_allowInClientMode_returnsConfigError() {
+    Result result = run("--allow", "127.0.0.1", "127.0.0.1", "80");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("listen mode"), result.err());
+  }
+
+  @Test
+  void run_broadcastOverTcp_returnsConfigError() {
+    Result result = run("-b", "127.0.0.1", "80");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("UDP"), result.err());
   }
 }
