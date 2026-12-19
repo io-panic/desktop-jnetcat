@@ -38,10 +38,29 @@ target/dist/
   listed in `spotbugs-exclude.xml`; `mvn compile spotbugs:check` runs the analysis alone, the
   HTML report is written to `target/spotbugs.html`.
 
+## Native executable (GraalVM `native-image`)
+
+The `native` Maven profile (`-Pnative`) builds a single Windows x64 executable with no bundled JRE:
+
+```
+mvn -B -Pnative -DskipTests package    # produces target/jnetcat.exe
+mvn -B -Pnative -DskipTests native:compile-no-fork   # same, from already compiled classes
+```
+
+Requirements: GraalVM for JDK 21 (`native-image` on the `PATH` or as `JAVA_HOME`) and MSVC Build Tools
+(the native-image linker runs `cl.exe`/`link.exe`, e.g. from a "x64 Native Tools" prompt).
+The plugin is `org.graalvm.buildtools:native-maven-plugin:0.10.6`; the standard `mvn verify` stays on
+any JDK 21 (Temurin) and does not run the native build.
+
 ## Continuous integration
 
 `.github/workflows/verify.yml` runs `mvn -B verify` on `windows-latest` and `ubuntu-latest` (Temurin 21,
 Maven cache) for every push and pull request.
+
+`.github/workflows/release.yml` runs on every `v*` tag (and manually via `workflow_dispatch`): `mvn -B verify`
+with Temurin 21, then the native build with GraalVM 21 + MSVC, smoke tests of the `.exe` (version, plain
+and TLS echo servers), and publishes the GitHub release with `jnetcat-<version>.exe`,
+`jnetcat-<version>.zip` and `SHA256SUMS.txt`.
 
 ## Bundled minimal JRE (`jlink`)
 

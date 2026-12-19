@@ -1,0 +1,132 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: release (windows-x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build, test, spotless, spotbugs and self-test the jlink runtime
+        run: mvn -B verify
+      - name: Set up GraalVM 21 (native-image)
+        uses: graalvm/setup-graalvm@v1
+        with:
+          distribution: graalvm-community
+          java-version: '21'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up MSVC developer command prompt
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Build the native executable
+        run: mvn -B -Pnative -DskipTests native:compile-no-fork
+      - name: Smoke test the native executable
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Path target -Recurse -Filter jnetcat.exe | Select-Object -First 1).FullName
+          if (-not $exe) { throw 'native executable not found' }
+          Write-Host "Native executable: $exe"
+
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          } else {
+            $version = [regex]::Match((Get-Content pom.xml -Raw), '<version>([^<]+)</version>').Groups[1].Value
+          }
+          $versionOutput = (& $exe --version) -join "`n"
+          if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch [regex]::Escape($version)) {
+            throw "unexpected --version output: $versionOutput"
+          }
+          Write-Host $versionOutput
+          & $exe --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw '--help failed' }
+
+          $echoLog = Join-Path $env:RUNNER_TEMP 'echo-server.log'
+          $server = Start-Process -FilePath $exe -ArgumentList @('-l', '-k', '--jn-handler', 'echo', '127.0.0.1', '19001') -PassThru -RedirectStandardOutput $echoLog -RedirectStandardError "$echoLog.err"
+          try {
+            $reply = ''
+            for ($i = 0; $i -lt 5 -and $reply -notmatch 'hello-native'; $i++) {
+              Start-Sleep -Milliseconds 500
+              $reply = ("hello-native" | & $exe -w 5 -q 1 127.0.0.1 19001) -join "`n"
+            }
+            if ($reply -notmatch 'hello-native') {
+              Get-Content $echoLog, "$echoLog.err" -ErrorAction SilentlyContinue
+              throw "TCP echo failed: '$reply'"
+            }
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+
+          $tlsLog = Join-Path $env:RUNNER_TEMP 'tls-server.log'
+          $tlsServer = Start-Process -FilePath $exe -ArgumentList @('-l', '-k', '--ssl', '--ssl-cert', 'src/test/resources/tls/server.crt', '--ssl-key', 'src/test/resources/tls/server.key', '--jn-handler', 'echo', '127.0.0.1', '19443') -PassThru -RedirectStandardOutput $tlsLog -RedirectStandardError "$tlsLog.err"
+          try {
+            $tlsReply = ''
+            for ($i = 0; $i -lt 5 -and $tlsReply -notmatch 'hello-tls'; $i++) {
+              Start-Sleep -Milliseconds 500
+              $tlsReply = ("hello-tls" | & $exe --ssl --ssl-noverify -w 5 -q 1 127.0.0.1 19443) -join "`n"
+            }
+            if ($tlsReply -notmatch 'hello-tls') {
+              Get-Content $tlsLog, "$tlsLog.err" -ErrorAction SilentlyContinue
+              throw "TLS echo failed: '$tlsReply'"
+            }
+          } finally {
+            Stop-Process -Id $tlsServer.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: Package the zip, the .exe and the checksums
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          } else {
+            $version = [regex]::Match((Get-Content pom.xml -Raw), '<version>([^<]+)</version>').Groups[1].Value
+          }
+          Write-Host "Packaging version $version"
+
+          $nativeExe = (Get-ChildItem -Path target -Recurse -Filter jnetcat.exe | Select-Object -First 1).FullName
+          if (-not $nativeExe) { throw 'native executable not found' }
+          Copy-Item -Path $nativeExe -Destination "jnetcat-$version.exe" -Force
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = Join-Path (Get-Location) "jnetcat-$version.zip"
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path (Get-Location) 'target\dist'), $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+
+          $lines = Get-FileHash -Algorithm SHA256 "jnetcat-$version.zip", "jnetcat-$version.exe" | ForEach-Object {
+            "{0}  {1}" -f $_.Hash.ToLowerInvariant(), (Split-Path $_.Path -Leaf)
+          }
+          Set-Content -Path SHA256SUMS.txt -Value $lines -Encoding ascii
+          Get-Content SHA256SUMS.txt
+      - name: Upload the release assets as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jnetcat-${{ github.ref_name }}
+          path: |
+            jnetcat-*.zip
+            jnetcat-*.exe
+            SHA256SUMS.txt
+      - name: Publish the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag.TrimStart('v')
+          $assets = @("jnetcat-$version.exe", "jnetcat-$version.zip", 'SHA256SUMS.txt')
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets --title "JNetcat $tag" --generate-notes
+          }
