@@ -209,4 +209,37 @@ class JNetcatTest {
     assertEquals(1, result.code());
     assertTrue(result.err().contains("TCP clients"), result.err());
   }
+
+  @Test
+  void run_helpMentionsHttpServer() {
+    Result result = run("-h");
+
+    assertEquals(0, result.code());
+    assertTrue(result.out().contains("--jn-http"), result.out());
+    assertTrue(result.out().contains("--jn-root"), result.out());
+  }
+
+  @Test
+  void run_httpMissingRoot_returnsConfigError() {
+    Result result = run("--jn-http", "--jn-root", "does-not-exist", "8080");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("Web root not found"), result.err());
+  }
+
+  @Test
+  void run_httpRootIsFile_returnsConfigError() {
+    Result result = run("--jn-http", "--jn-root", "pom.xml", "8080");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("not a directory"), result.err());
+  }
+
+  @Test
+  void run_jnRootWithoutHttp_returnsConfigError() {
+    Result result = run("-l", "--jn-root", "public", "9000");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--jn-root"), result.err());
+  }
 }

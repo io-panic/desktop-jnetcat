@@ -1,6 +1,7 @@
 package com.ioleak.jnetcat.core.tls;
 
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
@@ -15,6 +16,7 @@ import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SNIServerName;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 
@@ -89,6 +91,18 @@ public final class TlsContexts {
     }
 
     return parameters;
+  }
+
+  /** Creates an unbound plain or TLS server socket according to the TLS configuration. */
+  public static ServerSocket createServerSocket(TlsConfig tls) throws IOException {
+    if (tls == null || !tls.enabled()) {
+      return new ServerSocket();
+    }
+
+    SSLContext context = context(tls, true);
+    SSLServerSocket socket = (SSLServerSocket) context.getServerSocketFactory().createServerSocket();
+    socket.setSSLParameters(parameters(tls, true, null));
+    return socket;
   }
 
   private static SNIHostName sniHostName(String host) {

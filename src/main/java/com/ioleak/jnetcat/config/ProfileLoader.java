@@ -26,7 +26,7 @@ public final class ProfileLoader {
 
   private static final Set<String> KEYS = Set.of(
           "mode", "protocol", "host", "ports", "addressFamily", "nodns", "handler", "exec", "shExec",
-          "quotesFile", "keepOpen", "maxConnections", "allow", "deny", "allowFile", "denyFile",
+          "quotesFile", "httpRoot", "keepOpen", "maxConnections", "allow", "deny", "allowFile", "denyFile",
           "sourceAddress", "sourcePort", "readStdin", "readSocket", "shutdownOnEof", "crlf",
           "quitAfterEof", "connectTimeout", "idleTimeout", "delay", "receiveBufferSize",
           "sendBufferSize", "broadcast", "ssl", "sslCert", "sslKey", "sslTrustfile", "sslVerify",
@@ -80,6 +80,7 @@ public final class ProfileLoader {
       builder.execMode(ExecMode.SH_EXEC).execCommand(text(properties, "shExec", profileFile));
     }
     if (has(properties, "quotesFile")) { builder.quotesFile(Path.of(text(properties, "quotesFile", profileFile))); }
+    if (has(properties, "httpRoot")) { builder.httpRoot(Path.of(text(properties, "httpRoot", profileFile))); }
     if (has(properties, "keepOpen")) { builder.keepListening(bool(properties, "keepOpen", profileFile)); }
     if (has(properties, "maxConnections")) { builder.maxConnections(integer(properties, "maxConnections", profileFile)); }
     applyAccess(properties, builder, profileFile);
@@ -234,8 +235,9 @@ public final class ProfileLoader {
       case "echo" -> ServerKind.ECHO;
       case "quote" -> ServerKind.QUOTE;
       case "shell", "exec" -> ServerKind.SHELL;
+      case "http", "web" -> ServerKind.HTTP;
       default -> throw new ProfileException("Invalid 'handler' in profile " + profileFile
-              + ": '" + value + "' (expected basic, echo, quote or shell)");
+              + ": '" + value + "' (expected basic, echo, quote, shell or http)");
     };
   }
 

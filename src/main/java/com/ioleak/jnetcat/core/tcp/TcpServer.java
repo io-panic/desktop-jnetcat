@@ -24,8 +24,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 
 import com.ioleak.jnetcat.config.RunConfig;
@@ -126,14 +124,10 @@ public final class TcpServer implements NetworkTool {
   }
 
   private static ServerSocket createServerSocket(RunConfig config) throws IOException {
-    if (!config.tls().enabled()) {
-      return new ServerSocket();
+    ServerSocket socket = TlsContexts.createServerSocket(config.tls());
+    if (config.tls().enabled()) {
+      LOG.info("TLS enabled");
     }
-
-    SSLContext context = TlsContexts.context(config.tls(), true);
-    SSLServerSocket socket = (SSLServerSocket) context.getServerSocketFactory().createServerSocket();
-    socket.setSSLParameters(TlsContexts.parameters(config.tls(), true, null));
-    LOG.info("TLS enabled");
     return socket;
   }
 

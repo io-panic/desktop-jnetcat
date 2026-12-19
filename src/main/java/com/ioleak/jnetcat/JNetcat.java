@@ -15,6 +15,7 @@ import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.http.HttpFileServer;
 import com.ioleak.jnetcat.core.scan.PortScanner;
 import com.ioleak.jnetcat.core.scan.ScanResult;
 import com.ioleak.jnetcat.core.tcp.TcpClient;
@@ -28,7 +29,7 @@ import com.ioleak.jnetcat.util.Log;
 public final class JNetcat {
 
   private static final Log LOG = Log.of(JNetcat.class);
-  private static final String DEV_VERSION = "2.0.0-dev";
+  private static final String DEV_VERSION = "2.1.0-dev";
 
   private JNetcat() {
   }
@@ -95,9 +96,14 @@ public final class JNetcat {
     NetworkTool tool;
     try {
       tool = switch (config.mode()) {
-        case SERVER -> config.protocol() == Protocol.TCP
-                ? TcpServer.bind(config, sink, stdin)
-                : UdpServer.bind(config, sink, stdin);
+        case SERVER -> {
+          if (config.handler().kind() == ServerKind.HTTP) {
+            yield HttpFileServer.bind(config);
+          }
+          yield config.protocol() == Protocol.TCP
+                  ? TcpServer.bind(config, sink, stdin)
+                  : UdpServer.bind(config, sink, stdin);
+        }
         case CLIENT -> config.protocol() == Protocol.TCP
                 ? new TcpClient(config, sink, stdin)
                 : UdpClient.open(config, sink, stdin);
@@ -181,6 +187,15 @@ public final class JNetcat {
       Path quotesFile = config.effectiveQuotesFile();
       if (!Files.isRegularFile(quotesFile)) {
         throw new IllegalArgumentException("Quotes file not found: " + quotesFile + " (use --jn-quotes <file>)");
+      }
+    }
+    if (config.isServer() && config.handler().kind() == ServerKind.HTTP) {
+      Path root = config.effectiveHttpRoot();
+      if (!Files.exists(root)) {
+        throw new IllegalArgumentException("Web root not found: " + root);
+      }
+      if (!Files.isDirectory(root)) {
+        throw new IllegalArgumentException("Web root is not a directory: " + root);
       }
     }
   }

@@ -13,6 +13,7 @@ public final class Handlers {
       case ECHO -> new EchoHandler();
       case SHELL -> new ExecHandler();
       case QUOTE -> throw new IllegalArgumentException("The quote server is only available over UDP");
+      case HTTP -> throw new IllegalArgumentException("The http handler is served by the static HTTP server");
     };
   }
 
@@ -22,6 +23,7 @@ public final class Handlers {
       case ECHO -> new EchoHandler();
       case QUOTE -> new QuoteHandler(config.effectiveQuotesFile());
       case SHELL -> new ExecHandler();
+      case HTTP -> throw new IllegalArgumentException("The http handler is only available over TCP");
     };
   }
 }

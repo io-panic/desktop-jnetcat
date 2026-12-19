@@ -7,6 +7,7 @@
 ```
 jnc [options] [host] [port]      connect as a client (-z: port scan, ranges and lists allowed)
 jnc -l [options] <port>          listen as a server
+jnc --jn-http [options] [port]   serve the current directory over HTTP (static files)
 ```
 
 ## Requirements
@@ -31,6 +32,9 @@ jnc -l -c "cmd /c dir" 9000             run a shell command connected to each co
 jnc -l -e C:\tools\app.exe 9000         run a program connected to each connection
 jnc -l -u --jn-handler quote 9000       UDP quote server (reads conf/quotes.txt)
 
+jnc --jn-http 8080                      static web server: serve the current directory (GET/HEAD, listing)
+jnc --jn-http --jn-root dist 8080       serve another directory (default port is 8000)
+
 jnc -zv 192.168.1.10 20-30 80 443       TCP port scan, open ports reported, exit 0 if any is open
 jnc -p 31337 -s 10.1.2.3 example.com 42 source port and source address
 jnc -u -i 800ms host 53                 UDP client with an 800 ms idle timeout
@@ -44,6 +48,7 @@ jnc --jn-send report.bin 127.0.0.1 9001          send a file (prints bytes + SHA
 jnc --jn-timestamp --jn-format hex example.com 80  hexdump with time and delta per chunk
 jnc --ssl --jn-tls-info example.com 443          log protocol, cipher, ALPN and peer certificate
 jnc -zv --jn-scan-threads 32 192.168.1.10 1-1024 parallel port scan (results ordered by port)
+jnc --jn-http --ssl --ssl-cert server.crt --ssl-key server.key 8443   serve the folder over HTTPS
 ```
 
 ### Options (netcat / Ncat compatible)
@@ -99,7 +104,9 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | Option | Description |
 |---|---|
 | `--jn-format <format>` | stdout format: `raw` (default), `hex`, `silent` |
-| `--jn-handler <kind>` | listen handler: `basic` (default), `echo`, `quote`, `shell` (`exec` accepted as alias of `shell`) |
+| `--jn-handler <kind>` | listen handler: `basic` (default), `echo`, `quote`, `shell` (`exec` alias), `http` (`web` alias) |
+| `--jn-http` | serve the current directory over HTTP (implies `-l -k --jn-handler http`, default port 8000) |
+| `--jn-root <dir>` | with `--jn-http` / `--jn-handler http`: directory to serve (default: current directory) |
 | `--jn-quotes <file>` | quotes file for the quote server (default `conf/quotes.txt`, UDP only) |
 | `--jn-bind <address>` | address to bind to in listen mode (default: all interfaces) |
 | `-f`, `--jn-profile <file>` | load defaults from a `.properties` profile |
@@ -135,12 +142,46 @@ Data goes to stdout, logs go to stderr, so output can be redirected safely.
 | `echo` | yes | yes | sends back exactly the bytes received |
 | `quote` | no | yes | answers every datagram with a random quote from the quotes file |
 | `shell` | yes | yes | executes each received line as an OS command and returns its output |
+| `http` | yes | no | static web server: serves `--jn-root` (`GET`/`HEAD`, `index.html` or a directory listing) |
 
 `-e`/`-c` are different: the command runs once per connection with its stdin/stdout wired to the socket
 (Ncat semantics). `shell` executes each received line as a command (JNetcat extension, works over UDP too).
+`http` is the static web server described below (the `--jn-http` shorthand also turns on `-k`).
 
 > **Security note**: `-e`, `-c` and `--jn-handler shell` run commands received over the network.
 > They are opt-in and must only be used on trusted networks.
+
+## Static web server (`--jn-http`)
+
+`jnc --jn-http 8080` serves the **current directory** over HTTP, like `python -m http.server 8080`,
+but with the bundled JRE (no Python needed). It implies `-l -k --jn-handler http`; the port is positional
+(or `-p`) and defaults to **8000**. The long form is `jnc -l -k --jn-handler http 8080`.
+
+```
+jnc --jn-http 8080                              serve . (all interfaces, like -l and python)
+jnc --jn-http --jn-bind 127.0.0.1 8080          local machine only
+jnc --jn-http --jn-root public 8080             serve public/
+jnc --jn-http --allow 192.168.1.0/24 8080       reuse the listen-mode access control
+jnc --jn-http --ssl --ssl-cert s.crt --ssl-key s.key 8443   HTTPS
+```
+
+Behaviour (kept deliberately small):
+
+* `GET` and `HEAD` only; any other method answers `405 Method Not Allowed` with `Allow: GET, HEAD`.
+* One request per connection (`Connection: close`, `HTTP/1.1` responses), no keep-alive, no pipelining.
+* Files are streamed with `Content-Length`, `Content-Type` (built-in table, fallback
+  `application/octet-stream`) and `Last-Modified`; a matching `If-Modified-Since` answers `304`.
+* A directory without a trailing slash answers `301` to `path/`; then `index.html` is served if present,
+  otherwise a simple HTML listing (escaped names, URL-encoded links, `../`, size and modification time).
+* Request paths are percent-decoded (UTF-8); `..` segments, NUL bytes, Windows separators / drive prefixes
+  and symlinks that point outside `--jn-root` are refused (`403` / `400`).
+* Each request is logged on stderr (`GET /index.html -> 200 (1234 bytes, /127.0.0.1:… )`); stdout stays clean.
+* Concurrency is one virtual thread per connection, limited by `-m` (default 100), `--jn-bind` and
+  `--allow`/`--deny` work as in any listen mode; `-i` sets the request read timeout (default 30s).
+
+Not supported (by design): POST/PUT/WebDAV/CGI, HTTP/2, gzip, Range requests, authentication.
+The whole root directory is served, including dotfiles: on a shared network prefer
+`--jn-bind 127.0.0.1` or `--allow <cidr>`. This is a convenience file server, not a web application server.
 
 ## TLS
 
@@ -158,12 +199,14 @@ added to the bundled runtime):
   `--ssl-alpn` sets the ALPN protocols;
 * `--ssl --jn-tls-info` logs the negotiated protocol, cipher, ALPN and the peer certificate
   (subject, issuer, validity, SAN, SHA-256 fingerprint) on stderr;
+* `--jn-http --ssl --ssl-cert server.crt --ssl-key server.key 8443` serves the folder over HTTPS;
 * TLS is TCP only; `-z --ssl` reports whether the TLS handshake succeeds.
 
-**TLS is not HTTP.** `--ssl` gives an encrypted TLS tunnel; it does not speak HTTP/2 or HTTP/1.1. On a
+**TLS is not HTTP by itself.** `--ssl` alone gives an encrypted TLS tunnel; it does not speak HTTP/2 or HTTP/1.1. On a
 passive capture, `--ssl` with a real certificate, `--ssl-servername` and `--ssl-alpn h2,http/1.1` looks like
-any other TLS/443 flow, but an active probe can still tell that no HTTP is spoken inside. If you need a real
-HTTPS endpoint, put a reverse proxy you control in front of JNetcat and keep JNetcat on a local port, e.g. Caddy:
+any other TLS/443 flow, but an active probe can still tell that no HTTP is spoken inside. For a real HTTPS
+static file endpoint use `--jn-http --ssl`; for anything else put a reverse proxy you control in front of
+JNetcat and keep JNetcat on a local port, e.g. Caddy:
 
 ```
 example.com {
@@ -211,7 +254,7 @@ delay=0
 verbosity=0
 ```
 
-Other accepted fields: `exec`, `shExec`, `quotesFile`, `sourceAddress`, `sourcePort`, `quitAfterEof`,
+Other accepted fields: `exec`, `shExec`, `quotesFile`, `httpRoot`, `sourceAddress`, `sourcePort`, `quitAfterEof`,
 `outputFile`, `hexDumpFile`, `appendOutput`, `maxConnections`, `allow`, `deny`, `allowFile`, `denyFile`,
 `receiveBufferSize`, `sendBufferSize`, `broadcast`, `ssl`, `sslCert`, `sslKey`, `sslTrustfile`, `sslVerify`,
 `sslCiphers`, `sslServername`, `sslAlpn`, `sendFile`, `receiveFile`, `timestamp`, `sslInfo`, `scanThreads`,
@@ -238,7 +281,7 @@ jnc -f conf/options.properties -w 2 127.0.0.1 10081     # CLI overrides the prof
 | Grouped flags (`-zv`) and attached values (`-w5`) | identical |
 | `-p <port>` together with `-l` | accepted as listen port (GNU/busybox-style convenience) |
 | `-W <bytes>` | ⚠️ TCP client only, counts **bytes** (OpenBSD `-W` counts network packets) |
-| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads` | ✅ JNetcat extensions (no Ncat equivalent) |
+| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root` | ✅ JNetcat extensions (no Ncat equivalent) |
 | `-N` | accepted, no-op (already the default) |
 | `-b` | GNU netcat flag: UDP broadcast (not an Ncat option) |
 | UDP scan (`-z -u`) | ⚠️ reports success unless sending failed (same caveat as `nc -uz`) |
@@ -271,6 +314,15 @@ jnc -zv --jn-scan-threads 32 192.168.1.10 1-1024
 
 # Inspect a TLS endpoint (protocol, cipher, ALPN, peer certificate)
 jnc --ssl --jn-tls-info -i 2s example.com 443
+
+# Serve the current folder for a quick check (like python -m http.server 8080)
+jnc --jn-http 8080
+
+# Serve another folder on localhost only
+jnc --jn-http --jn-bind 127.0.0.1 --jn-root dist 8080
+
+# Serve a folder over HTTPS
+jnc --jn-http --ssl --ssl-cert server.crt --ssl-key server.key 8443
 ```
 
 ## Build and distribution
@@ -306,6 +358,9 @@ The `jlink` runtime is platform specific (building on Windows produces a Windows
   UDP listen mode sends stdin lines to the last peer a datagram was received from; no UDP concurrency limit.
 * Interactive stdin is line based, sent UTF-8 encoded (`\n`, or `\r\n` with `-C`).
 * Buffer sizes (`-I`/`-O`) are requests to the operating system, which may round or clamp them.
+* Static HTTP server (`--jn-http`): one request per connection (`Connection: close`), `GET`/`HEAD` only,
+  no keep-alive, no Range, no POST/PUT, no authentication. The whole root directory is served, dotfiles
+  included; bind to `127.0.0.1` or use `--allow` on untrusted networks. The output sink is not written to.
 * No configuration hot reload.
 
 ## Project layout
@@ -316,7 +371,7 @@ src/main/java/com/ioleak/jnetcat/
 ├── SelfTest.java         build-time self-test run inside the bundled jlink runtime
 ├── cli/                  CliParser (Ncat options), CliOptions, Help
 ├── config/               RunConfig (immutable, validated), profile loader, enums
-├── core/                 NetworkTool, tcp/, udp/, scan/, process/ (-e/-c), handler/
+├── core/                 NetworkTool, tcp/, udp/, http/ (static web server), scan/, process/ (-e/-c), handler/
 ├── format/               OutputSink: raw, hex, silent, file dumps
 └── util/                 DurationParser, PortRanges, AddressResolver, Io
 src/main/dist/            files copied as-is to target/dist (jnc.bat, conf/)
@@ -324,6 +379,9 @@ src/main/dist/            files copied as-is to target/dist (jnc.bat, conf/)
 
 ## History
 
+* `v2.1.0` — static web server: `--jn-http` / `--jn-root` (serves the current directory like
+  `python -m http.server`, `GET`/`HEAD` only, `index.html` or directory listing, `If-Modified-Since` → `304`,
+  traversal and symlink protection, HTTPS with `--ssl`, `--jn-handler http`), hand-written on `java.base`.
 * `v2.0.0` — rewrite: Ncat-compatible command line, optional `.properties` profile, TLS, port scan,
   concurrent listen mode, access control, no global state, bundled minimal JRE generated by `jlink`
   (`java.base` only), zero runtime dependency, test suite without sleeps, fixed ports or test ordering.

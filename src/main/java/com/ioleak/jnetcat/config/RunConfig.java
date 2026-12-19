@@ -24,6 +24,8 @@ public record RunConfig(
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
+  public static final Path DEFAULT_HTTP_ROOT = Path.of(".");
+  public static final int DEFAULT_HTTP_PORT = 8000;
 
   public RunConfig {
     if (mode == null) {
@@ -70,6 +72,20 @@ public record RunConfig(
     }
     if (handler.kind() == ServerKind.QUOTE && protocol != Protocol.UDP) {
       throw new IllegalArgumentException("the quote server is only available over UDP");
+    }
+    if (handler.kind() == ServerKind.HTTP) {
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("the http handler is only available over TCP");
+      }
+      if (handler.hasExec()) {
+        throw new IllegalArgumentException("the http handler cannot be combined with -e/-c");
+      }
+      if (!io.keepListening()) {
+        throw new IllegalArgumentException("the http handler requires -k/--keep-open (or use --jn-http)");
+      }
+    }
+    if (handler.httpRoot() != null && handler.kind() != ServerKind.HTTP) {
+      throw new IllegalArgumentException("--jn-root requires the http handler (use --jn-http or --jn-handler http)");
     }
     if (handler.hasExec() && (handler.execCommand() == null || handler.execCommand().isBlank())) {
       throw new IllegalArgumentException("-e/-c requires a non-empty command");
@@ -201,6 +217,10 @@ public record RunConfig(
     return handler.quotesFile() != null ? handler.quotesFile() : DEFAULT_QUOTES_FILE;
   }
 
+  public Path effectiveHttpRoot() {
+    return handler.httpRoot() != null ? handler.httpRoot() : DEFAULT_HTTP_ROOT;
+  }
+
   /** Effective maximum number of simultaneous listen-mode connections (100 with -k, 1 otherwise). */
   public int maxConnections() {
     if (io.maxConnections() != null) {
@@ -235,6 +255,7 @@ public record RunConfig(
     private ExecMode execMode = ExecMode.NONE;
     private String execCommand;
     private Path quotesFile;
+    private Path httpRoot;
     private Duration connectTimeout = DEFAULT_CONNECT_TIMEOUT;
     private Duration idleTimeout = Duration.ZERO;
     private Duration delay = Duration.ZERO;
@@ -336,6 +357,13 @@ public record RunConfig(
 
     public Builder quotesFile(Path v) { this.quotesFile = v; return this; }
 
+    public Builder httpRoot(Path v) { this.httpRoot = v; return this; }
+
+    /** True when a port (or port list) has been configured on this builder. */
+    public boolean hasPorts() {
+      return ports != null && !ports.isEmpty();
+    }
+
     public Builder connectTimeout(Duration v) { this.connectTimeout = v; return this; }
 
     public Builder idleTimeout(Duration v) { this.idleTimeout = v; return this; }
@@ -372,7 +400,7 @@ public record RunConfig(
               mode,
               protocol,
               new Endpoint(host, ports, family, resolveDns),
-              new HandlerConfig(serverKind, execMode, execCommand, quotesFile),
+              new HandlerConfig(serverKind, execMode, execCommand, quotesFile, httpRoot),
               new IoOptions(keepListening, maxConnections, accessPolicy, sourceAddress, sourcePort,
                             readStdin, readSocket, shutdownOnEof, crlf, quitAfterEof, scanThreads, receiveLimit),
               new Timing(connectTimeout, idleTimeout, delay),

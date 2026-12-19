@@ -12,6 +12,7 @@ public final class Help {
         Usage:
           jnc [options] [host] [port]     connect as a client (-z: port scan, ranges and lists allowed)
           jnc -l [options] <port>         listen as a server
+          jnc --jn-http [options] [port]  serve the current directory over HTTP (static files)
 
         Options (netcat / Ncat compatible):
           -4, --ipv4                  IPv4 addresses only
@@ -62,7 +63,9 @@ public final class Help {
 
         JNetcat extensions:
               --jn-format <format>    stdout format: raw | hex | silent (default: raw)
-              --jn-handler <kind>     listen handler: basic | echo | quote | shell (default: basic)
+              --jn-handler <kind>     listen handler: basic | echo | quote | shell | http (default: basic)
+              --jn-http               serve the current directory over HTTP (-l -k --jn-handler http, default port 8000)
+              --jn-root <dir>         with --jn-http / --jn-handler http: directory to serve (default: .)
               --jn-quotes <file>      quotes file for the quote server (default: conf/quotes.txt)
               --jn-bind <address>     address to bind to in listen mode (default: all interfaces)
               --jn-send <file>        client: send a file, print its SHA-256 (TCP only)
@@ -73,6 +76,9 @@ public final class Help {
 
         Listen mode reads stdin and sends its lines to connected clients (all of them with -k);
         EOF on stdin half-closes the clients unless --no-shutdown.
+
+        Static web server: jnc --jn-http [port] serves the current directory (GET/HEAD only, index.html
+        or a directory listing). Use --jn-root <dir> to serve another directory, --ssl for HTTPS.
 
         Time values are in seconds; append ms, s, m or h (e.g. 500ms, 2m).
         Options may be grouped (-zv) and values attached (-w5, -p8080, --wait=5).

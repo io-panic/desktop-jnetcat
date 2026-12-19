@@ -52,6 +52,7 @@ public final class CliParser {
     flag("--ssl-noverify", "ssl-noverify");
     flag("--jn-timestamp", "timestamp");
     flag("--jn-tls-info", "ssl-info");
+    flag("--jn-http", "jn-http");
     flag("-N", "legacy-shutdown");
     flag("--no-shutdown", "no-shutdown");
     flag("--recv-only", "recv-only");
@@ -83,6 +84,7 @@ public final class CliParser {
     value("--jn-format", "jn-format");
     value("--jn-handler", "jn-handler");
     value("--jn-quotes", "jn-quotes");
+    value("--jn-root", "jn-root");
     value("--jn-profile", "jn-profile");
     value("-f", "jn-profile");
     value("--jn-bind", "jn-bind");
@@ -161,6 +163,8 @@ public final class CliParser {
     String quotesFile;
     String bindHost;
     String profile;
+    boolean jnHttp;
+    String httpRoot;
     Integer maxConnections;
     Integer receiveBufferSize;
     Integer sendBufferSize;
@@ -274,13 +278,19 @@ public final class CliParser {
       throw unsupportedOrUnknown(exact);
     }
 
+    if (state.jnHttp && state.handlerKind != null && state.handlerKind != ServerKind.HTTP) {
+      throw new CliException("Option --jn-http cannot be combined with --jn-handler "
+              + state.handlerKind.name().toLowerCase(Locale.ROOT));
+    }
+
     return new CliOptions(state.help, state.version, state.mode, state.protocol, state.family,
             state.nodns, state.keepOpen, state.noShutdown, state.recvOnly, state.sendOnly,
             state.crlf, state.appendOutput, state.verbosity, state.source, state.sourcePort,
             state.connectTimeout, state.idleTimeout, state.delay, state.quitAfterEof,
             state.execMode, state.execCommand, state.outputFile, state.hexDumpFile,
             state.outputFormat, state.handlerKind, state.quotesFile, state.bindHost,
-            state.profile, state.maxConnections, state.receiveBufferSize, state.sendBufferSize,
+            state.profile, state.jnHttp, state.httpRoot,
+            state.maxConnections, state.receiveBufferSize, state.sendBufferSize,
             state.broadcast, state.allow, state.allowFile, state.deny, state.denyFile,
             state.ssl, state.sslVerify, state.sslCert, state.sslKey, state.sslTrustfile,
             state.sslCiphers, state.sslServername, state.sslAlpn,
@@ -320,6 +330,12 @@ public final class CliParser {
       case "ssl-noverify" -> setSslVerify(state, false);
       case "timestamp" -> state.timestamp = true;
       case "ssl-info" -> state.sslInfo = true;
+      case "jn-http" -> {
+        requireModeNot(state, Mode.SCAN, "-z and --jn-http are mutually exclusive");
+        state.jnHttp = true;
+        state.mode = Mode.SERVER;
+        state.keepOpen = true;
+      }
       case "legacy-shutdown" -> {
         // -N: shutting down on EOF is already the default (as in Ncat)
       }
@@ -368,6 +384,7 @@ public final class CliParser {
       case "jn-format" -> state.outputFormat = parseFormat(value);
       case "jn-handler" -> state.handlerKind = parseHandler(value);
       case "jn-quotes" -> state.quotesFile = requireText(value, "--jn-quotes");
+      case "jn-root" -> state.httpRoot = requireText(value, "--jn-root");
       case "jn-profile" -> state.profile = requireText(value, "-f/--jn-profile");
       case "jn-bind" -> state.bindHost = requireText(value, "--jn-bind");
       case "max-conns" -> state.maxConnections = parseInt(value, "-m/--max-conns", 1, 65535);
@@ -461,8 +478,9 @@ public final class CliParser {
       case "echo" -> ServerKind.ECHO;
       case "quote" -> ServerKind.QUOTE;
       case "shell", "exec" -> ServerKind.SHELL;
+      case "http", "web" -> ServerKind.HTTP;
       default -> throw new CliException("Invalid handler for --jn-handler: '" + value
-              + "' (expected basic, echo, quote or shell)");
+              + "' (expected basic, echo, quote, shell or http)");
     };
   }
 

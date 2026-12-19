@@ -50,6 +50,8 @@ public record CliOptions(
         String quotesFile,
         String bindHost,
         String profile,
+        boolean jnHttp,
+        String httpRoot,
         Integer maxConnections,
         Integer receiveBufferSize,
         Integer sendBufferSize,
@@ -107,7 +109,13 @@ public record CliOptions(
     if (hexDumpFile != null) { builder.hexDumpFile(Path.of(hexDumpFile)); }
     if (outputFormat != null) { builder.outputFormat(outputFormat); }
     if (handlerKind != null) { builder.serverKind(handlerKind); }
+    if (jnHttp) {
+      builder.mode(Mode.SERVER);
+      builder.serverKind(ServerKind.HTTP);
+      builder.keepListening(true);
+    }
     if (quotesFile != null) { builder.quotesFile(Path.of(quotesFile)); }
+    if (httpRoot != null) { builder.httpRoot(Path.of(httpRoot)); }
     if (maxConnections != null) { builder.maxConnections(maxConnections); }
     if (receiveBufferSize != null) { builder.receiveBufferSize(receiveBufferSize); }
     if (sendBufferSize != null) { builder.sendBufferSize(sendBufferSize); }
@@ -148,6 +156,10 @@ public record CliOptions(
       } else {
         builder.sourcePort(sourcePort);
       }
+    }
+
+    if (jnHttp && !builder.hasPorts()) {
+      builder.port(RunConfig.DEFAULT_HTTP_PORT);
     }
   }
 
