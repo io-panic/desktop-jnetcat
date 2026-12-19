@@ -1,14 +1,20 @@
 package com.ioleak.jnetcat;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JNetcatTest {
@@ -241,5 +247,104 @@ class JNetcatTest {
 
     assertEquals(1, result.code());
     assertTrue(result.err().contains("--jn-root"), result.err());
+  }
+
+  @Test
+  void run_helpMentionsNmapScan() {
+    Result result = run("-h");
+
+    assertEquals(0, result.code());
+    assertTrue(result.out().contains("--jn-nmap"), result.out());
+    assertTrue(result.out().contains("--jn-service"), result.out());
+    assertTrue(result.out().contains("--jn-report"), result.out());
+  }
+
+  @Test
+  void run_nmapScan_listsOpenPortsOnlyAndReturnsZero() throws Exception {
+    int closedPort = freePort();
+    try (ServerSocket openServer = new ServerSocket(0)) {
+      int openPort = openServer.getLocalPort();
+
+      Result result = run("--jn-nmap", "127.0.0.1", "--jn-ports", openPort + "," + closedPort);
+
+      assertEquals(0, result.code());
+      assertTrue(result.out().contains("Scan report for 127.0.0.1"), result.out());
+      assertTrue(result.out().contains("Host is up ("), result.out());
+      assertTrue(result.out().lines().anyMatch(line -> line.startsWith(openPort + "/tcp")
+              && line.contains("open")), result.out());
+      assertFalse(result.out().lines().anyMatch(line -> line.startsWith(closedPort + "/tcp")), result.out());
+      assertEquals("", result.err());
+    }
+  }
+
+  @Test
+  void run_nmapScanClosedPortOnly_returnsOneWithNoOutput() throws Exception {
+    int closedPort = freePort();
+
+    Result result = run("--jn-nmap", "127.0.0.1", "--jn-ports", String.valueOf(closedPort));
+
+    assertEquals(1, result.code());
+    assertEquals("", result.out());
+  }
+
+  @Test
+  void run_nmapScanWithReport_writesJsonFile(@TempDir Path dir) throws Exception {
+    int closedPort = freePort();
+    Path report = dir.resolve("scan.json");
+    try (ServerSocket openServer = new ServerSocket(0)) {
+      int openPort = openServer.getLocalPort();
+
+      Result result = run("--jn-nmap", "--jn-ports", openPort + "," + closedPort,
+              "--jn-report", report.toString(), "127.0.0.1");
+
+      assertEquals(0, result.code());
+      String json = Files.readString(report, StandardCharsets.UTF_8);
+      assertTrue(json.contains("\"host\": \"127.0.0.1\""), json);
+      assertTrue(json.contains("\"port\": " + openPort), json);
+      assertTrue(json.contains("\"state\": \"open\""), json);
+      assertTrue(json.contains("\"state\": \"closed\""), json);
+    }
+  }
+
+  @Test
+  void run_nmapServiceDetection_reportsBannerVersion() throws Exception {
+    try (ServerSocket bannerServer = new ServerSocket(0)) {
+      Thread thread = new Thread(() -> {
+        try (Socket client = bannerServer.accept()) {
+          client.getOutputStream().write("SSH-2.0-OpenSSH_9.6\r\n".getBytes(StandardCharsets.US_ASCII));
+          client.getOutputStream().flush();
+        } catch (IOException ignored) {
+          // test helper
+        }
+      });
+      thread.setDaemon(true);
+      thread.start();
+
+      Result result = run("--jn-service", "--jn-ports", String.valueOf(bannerServer.getLocalPort()),
+              "127.0.0.1");
+
+      assertEquals(0, result.code());
+      assertTrue(result.out().contains("ssh"), result.out());
+      assertTrue(result.out().contains("OpenSSH 9.6"), result.out());
+    }
+  }
+
+  @Test
+  void run_nmapUnresolvedTarget_reportsErrorAndContinues() throws Exception {
+    int closedPort = freePort();
+
+    Result result = run("-n", "--jn-nmap", "no-such-host.invalid", "127.0.0.1",
+            "--jn-ports", String.valueOf(closedPort));
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("Cannot resolve host no-such-host.invalid"), result.err());
+  }
+
+  @Test
+  void run_nmapReportsWithClosedPorts_returnsConfigError() {
+    Result result = run("--jn-nmap", "--jn-report-format", "csv", "127.0.0.1");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--jn-report"), result.err());
   }
 }

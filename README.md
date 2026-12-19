@@ -2,12 +2,14 @@
 
 [![verify](https://github.com/io-panic/desktop-jnetcat/actions/workflows/verify.yml/badge.svg)](https://github.com/io-panic/desktop-jnetcat/actions/workflows/verify.yml)
 
-> A network debugging tool (TCP/UDP client, server and port scanner), **Ncat compatible**, with a bundled minimal JRE.
+> A network debugging tool (TCP/UDP client, server and port scanner, with an nmap-style scan subset),
+> **Ncat compatible**, with a bundled minimal JRE.
 
 ```
 jnc [options] [host] [port]      connect as a client (-z: port scan, ranges and lists allowed)
 jnc -l [options] <port>          listen as a server
 jnc --jn-http [options] [port]   serve the current directory over HTTP (static files)
+jnc --jn-nmap [options] <target> nmap-style scan: CIDR/ranges, top ports, service detection, reports
 ```
 
 ## Requirements
@@ -36,6 +38,9 @@ jnc --jn-http 8080                      static web server: serve the current dir
 jnc --jn-http --jn-root dist 8080       serve another directory (default port is 8000)
 
 jnc -zv 192.168.1.10 20-30 80 443       TCP port scan, open ports reported, exit 0 if any is open
+jnc --jn-nmap 192.168.1.0/24 --jn-top-ports 100    nmap-style scan of a whole subnet
+jnc --jn-service 127.0.0.1 --jn-ports 22,80,8000-8010   banner/version detection on chosen ports
+jnc --jn-nmap 10.0.0.1-20 --jn-ports 1-1024 --jn-report scan.json   scan + JSON report
 jnc -p 31337 -s 10.1.2.3 example.com 42 source port and source address
 jnc -u -i 800ms host 53                 UDP client with an 800 ms idle timeout
 
@@ -91,7 +96,7 @@ jnc --jn-http --ssl --ssl-cert server.crt --ssl-key server.key 8443   serve the 
 | `--ssl-ciphers <list>` | comma separated TLS cipher suite names (JDK names, e.g. `TLS_AES_256_GCM_SHA384`) |
 | `--ssl-servername <name>` | SNI server name, also used for host name verification |
 | `--ssl-alpn <list>` | comma separated ALPN protocols (e.g. `h2,http/1.1`) |
-| `-z` | zero-I/O mode: report open ports only (TCP connect; UDP datagram sent; `-z --ssl` tests the TLS handshake) |
+| `-z` | zero-I/O scan: report open ports only (TCP connect; UDP datagram sent; `-z --ssl` tests the TLS handshake; `--jn-nmap` switches to the nmap-style output) |
 | `-v`, `--verbose` | increase log verbosity (repeatable: `-v` debug, `-vv` trace) |
 | `-h`, `--help` | show help |
 | `--version` | show the version |
@@ -114,7 +119,16 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | `--jn-receive <file>` | listen mode: write the received stream into a file (TCP), print bytes + SHA-256 |
 | `--jn-timestamp` | with `--jn-format hex`: prefix each chunk with `[HH:mm:ss.SSS +D.DDDs]` (time and delta since the previous chunk) |
 | `--jn-tls-info` | with `--ssl`: log protocol, cipher, ALPN and peer certificate (subject, issuer, validity, SAN, SHA-256) |
-| `--jn-scan-threads <n>` | with `-z`: concurrent scan connections, 1-1024 (default 16); results stay ordered by port |
+| `--jn-scan-threads <n>` | with `-z`: concurrent scan connections, 1-1024 (default 16, or the `--jn-scan-profile` value); results stay ordered by target then port |
+| `--jn-nmap` | nmap-style scan: every positional is a target (host, `a,b`, `10.0.0.1-20`, `10.0.0.0/24`), default ports: top 100 |
+| `--jn-service` | service/version detection (implies `--jn-nmap`, TCP only) |
+| `--jn-ports <list>` | ports as `22,80,443,1-1024` or service names (`ssh`, `http`), with `-z` or `--jn-nmap` |
+| `--jn-top-ports <n>` | scan the n most common ports of the built-in table (1-121) |
+| `--jn-scan-profile <p>` | timing: `T0`..`T5` or `paranoid`, `sneaky`, `polite`, `normal`, `aggressive`, `insane` (default `T3`) |
+| `--jn-target-file <file>` | nmap mode: read targets from a file (one per line, `#` comments) |
+| `--jn-exclude <list>` | nmap mode: excluded targets (host, range, CIDR, comma list) |
+| `--jn-report <file>` | scan: write a report (`text`, JSON or CSV, default from the extension) |
+| `--jn-report-format <f>` | report format: `text`, `json` or `csv` |
 
 ## Output formats (`--jn-format`)
 
@@ -182,6 +196,106 @@ Behaviour (kept deliberately small):
 Not supported (by design): POST/PUT/WebDAV/CGI, HTTP/2, gzip, Range requests, authentication.
 The whole root directory is served, including dotfiles: on a shared network prefer
 `--jn-bind 127.0.0.1` or `--allow <cidr>`. This is a convenience file server, not a web application server.
+
+## Port scanning (nmap-style subset)
+
+`jnc --jn-nmap [options] <target...>` is a small, honest subset of nmap built on plain TCP connect
+scans with virtual threads (no raw sockets, no root privileges, nothing added to the runtime):
+
+```
+jnc --jn-nmap 192.168.1.0/24 --jn-top-ports 100
+jnc --jn-nmap 10.0.0.1-20 --jn-ports 1-1024 --jn-service --jn-scan-profile T4
+jnc --jn-service example.com --jn-ports 22,80,443,8080-8090
+jnc --jn-nmap --jn-target-file hosts.txt --jn-exclude 192.168.1.1,192.168.1.254 --jn-report scan.json
+```
+
+Targets: host names, IPv4 literals, comma separated lists, last-octet ranges (`10.0.0.1-20`) and
+IPv4 CIDR (`10.0.0.0/24`, host bits are masked). IPv6 is accepted as a literal address only.
+Expansion is capped at 65536 addresses; unresolved hosts are reported on stderr and the scan
+continues with the other targets. `--jn-exclude` uses the same syntax but is compiled into ranges,
+so `--jn-exclude 10.0.0.0/8` is instant.
+
+Ports: `--jn-ports` accepts ports, `low-high` ranges and service names from the built-in table
+(`ssh`, `http`, `https`, `redis`...); `--jn-top-ports N` scans the N most common ports of that table
+(1-121); in `--jn-nmap` mode the default is the top 100. `-p` stays the source port (Ncat semantics),
+which is why ports are given with `--jn-ports` and not as positionals: a numeric positional in nmap
+mode is rejected with a hint.
+
+Output: one block per host, only open ports by default (`-v` adds closed and filtered rows):
+
+```
+Scan report for 127.0.0.1
+Host is up (0.001s latency).
+PORT     STATE  SERVICE  VERSION
+22/tcp   open   ssh      OpenSSH 9.6
+```
+
+States: `open` (connect succeeded), `closed` (connection refused), `filtered` (timeout).
+
+Service detection (`--jn-service`, TCP only) is read-only and bounded by the profile read timeout:
+
+* passive banner read: SSH, SMTP/FTP (`220`), POP3, IMAP, VNC, MySQL greeting, server-first HTTP;
+* one `GET / HTTP/1.0` on web ports (80, 3000, 5000, 7001, 8000, 8080, 8443, 8888, 9000, 9090,
+  10000, 15672, `http*` names) and on unknown ports that sent nothing; the `Server:` header gives
+  product and version (e.g. `nginx/1.25.3`);
+* one TLS handshake (inspection only, certificates are never verified) on TLS ports (443, 465, 636,
+  989, 990, 993, 995, 8443, `https*`, `imaps`, `pop3s`, `smtps`, `ldaps`, `ftps*`, `docker-tls`,
+  `wsmans`), reporting `ssl/<inner>` plus protocol, cipher and certificate subject.
+
+No mutating probe is ever sent (no EHLO, no Redis PING, no login attempt).
+
+Timing profiles (`--jn-scan-profile`) map to concurrency, delay between probes and read timeout;
+explicit `--jn-scan-threads`, `-d` and `-i` override them:
+
+| Profile | Name | Concurrency | Delay | Read timeout |
+|---|---|---|---|---|
+| `T0` | paranoid | 1 | 1s | 3s |
+| `T1` | sneaky | 1 | 500ms | 3s |
+| `T2` | polite | 4 | 200ms | 2.5s |
+| `T3` | normal (default) | 16 | 0 | 1.5s |
+| `T4` | aggressive | 64 | 0 | 1s |
+| `T5` | insane | 256 | 0 | 500ms |
+
+Reports: `--jn-report <file>` writes the scan to a file, format from `--jn-report-format
+text|json|csv` or the file extension (`.json`, `.csv`, else text). JSON and CSV always contain every
+scanned port; JSON is hand written and properly escaped:
+
+```json
+{
+  "tool": "jnetcat",
+  "version": "2.2.0",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "protocol": "tcp",
+  "hosts": [
+    {
+      "host": "127.0.0.1",
+      "latencyMs": 1,
+      "ports": [
+        {
+          "port": 22,
+          "state": "open",
+          "latencyMs": 2,
+          "service": "ssh",
+          "product": "OpenSSH",
+          "version": "9.6",
+          "banner": "SSH-2.0-OpenSSH_9.6"
+        }
+      ]
+    }
+  ],
+  "summary": { "hosts": 1, "portsScanned": 2, "portsOpen": 1 }
+}
+```
+
+CSV header: `host,port,protocol,state,latencyMs,service,product,version,banner,tls` (empty fields
+when unknown, RFC 4180 quoting). Exit code: `0` when at least one port is open, `1` otherwise.
+
+Not supported (by design): SYN/FIN/Xmas/NULL scans, OS detection, NSE scripts, spoofing/decoys, raw
+sockets; Nmap's `nmap-services` and `nmap-service-probes` databases are not bundled (NPSL licence) —
+the port table and the banner rules are JNetcat's own. UDP keeps the `-z -u` caveat (a datagram is
+sent, no ICMP-based state). `--ssl` forces a TLS handshake on every scanned port; combined with
+`--jn-service` the service is reported as `ssl`. No reverse DNS: hosts are reported as given or as
+expanded addresses.
 
 ## TLS
 
@@ -258,8 +372,10 @@ Other accepted fields: `exec`, `shExec`, `quotesFile`, `httpRoot`, `sourceAddres
 `outputFile`, `hexDumpFile`, `appendOutput`, `maxConnections`, `allow`, `deny`, `allowFile`, `denyFile`,
 `receiveBufferSize`, `sendBufferSize`, `broadcast`, `ssl`, `sslCert`, `sslKey`, `sslTrustfile`, `sslVerify`,
 `sslCiphers`, `sslServername`, `sslAlpn`, `sendFile`, `receiveFile`, `timestamp`, `sslInfo`, `scanThreads`,
-`receiveLimit`.
-Lists (`ports`, `allow`, `deny`, `sslCiphers`, `sslAlpn`) are comma separated (`ports=80, 8000-8002`).
+`receiveLimit`, `nmap`, `service`, `topPorts`, `scanProfile`, `targets`, `targetFile`, `exclude`, `reportFile`,
+`reportFormat`.
+Lists (`ports`, `allow`, `deny`, `sslCiphers`, `sslAlpn`, `targets`, `exclude`) are comma separated
+(`ports=80, 8000-8002, ssh`); `ports` accepts service names like `--jn-ports`.
 Enum values are case insensitive; an unknown field, a blank value or an invalid value is a configuration error.
 
 ```
@@ -281,11 +397,11 @@ jnc -f conf/options.properties -w 2 127.0.0.1 10081     # CLI overrides the prof
 | Grouped flags (`-zv`) and attached values (`-w5`) | identical |
 | `-p <port>` together with `-l` | accepted as listen port (GNU/busybox-style convenience) |
 | `-W <bytes>` | ⚠️ TCP client only, counts **bytes** (OpenBSD `-W` counts network packets) |
-| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root` | ✅ JNetcat extensions (no Ncat equivalent) |
+| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root`, `--jn-nmap`, `--jn-service`, `--jn-ports`, `--jn-top-ports`, `--jn-scan-profile`, `--jn-target-file`, `--jn-exclude`, `--jn-report`, `--jn-report-format` | ✅ JNetcat extensions (no Ncat equivalent) |
 | `-N` | accepted, no-op (already the default) |
 | `-b` | GNU netcat flag: UDP broadcast (not an Ncat option) |
 | UDP scan (`-z -u`) | ⚠️ reports success unless sending failed (same caveat as `nc -uz`) |
-| Scan output | ⚠️ `<host> <port> succeeded` on stdout; failures only with `-v` |
+| Scan output | ⚠️ `<host> <port> succeeded` on stdout; failures only with `-v`; `--jn-nmap` switches to nmap-like tables |
 | `-e`/`-c` over UDP | ⚠️ rejected (TCP only) |
 | Exit codes | identical: `0` success, `1` error (network, usage, configuration, scan with no open port) |
 | TLS: `--ssl`, `--ssl-cert/key/trustfile`, `--ssl-verify/--ssl-noverify`, `--ssl-ciphers`, `--ssl-servername` | ✅ JDK TLS 1.2/1.3; ⚠️ `--ssl-ciphers` takes JDK cipher suite names (not OpenSSL syntax), private key must be PKCS#8 PEM, TCP only |
@@ -311,6 +427,15 @@ jnc --jn-send report.bin 127.0.0.1 9001
 
 # Scan a port range with 32 concurrent connections
 jnc -zv --jn-scan-threads 32 192.168.1.10 1-1024
+
+# nmap-style scan: subnet, top ports, service versions, JSON report
+jnc --jn-nmap --jn-top-ports 50 --jn-service --jn-report scan.json 192.168.1.0/24
+
+# Same but skipping a few hosts and using the aggressive timing profile
+jnc --jn-nmap --jn-ports ssh,http,https,8080-8090 --jn-scan-profile T4 --jn-exclude 192.168.1.1,192.168.1.254 10.0.0.1-20
+
+# Fast top-100 scan of one host, nmap-like console output
+jnc --jn-nmap 127.0.0.1
 
 # Inspect a TLS endpoint (protocol, cipher, ALPN, peer certificate)
 jnc --ssl --jn-tls-info -i 2s example.com 443
@@ -361,6 +486,10 @@ The `jlink` runtime is platform specific (building on Windows produces a Windows
 * Static HTTP server (`--jn-http`): one request per connection (`Connection: close`), `GET`/`HEAD` only,
   no keep-alive, no Range, no POST/PUT, no authentication. The whole root directory is served, dotfiles
   included; bind to `127.0.0.1` or use `--allow` on untrusted networks. The output sink is not written to.
+* Port scan (`-z`, `--jn-nmap`): see "Port scanning (nmap-style subset)". TCP connect only (no SYN scan,
+  no OS detection, no NSE), target expansion capped at 65536 addresses, hosts scanned sequentially with
+  their ports in parallel, `-z -u` still reports success unless sending failed, service probes are
+  read-only (passive banner, one HTTP GET, one TLS handshake) and bounded by the profile read timeout.
 * No configuration hot reload.
 
 ## Project layout
@@ -371,14 +500,21 @@ src/main/java/com/ioleak/jnetcat/
 ├── SelfTest.java         build-time self-test run inside the bundled jlink runtime
 ├── cli/                  CliParser (Ncat options), CliOptions, Help
 ├── config/               RunConfig (immutable, validated), profile loader, enums
-├── core/                 NetworkTool, tcp/, udp/, http/ (static web server), scan/, process/ (-e/-c), handler/
-├── format/               OutputSink: raw, hex, silent, file dumps
-└── util/                 DurationParser, PortRanges, AddressResolver, Io
+├── core/                 NetworkTool, tcp/, udp/, http/ (static web server), scan/ (port scan, nmap
+│                         subset, service probes, report/ writers), process/ (-e/-c), handler/
+├── format/               OutputSink: raw, hex, silent, file dumps; ReportFormat
+└── util/                 DurationParser, PortRanges, PortServices, TargetSpecs, AddressResolver, Io
 src/main/dist/            files copied as-is to target/dist (jnc.bat, conf/)
 ```
 
 ## History
 
+* `v2.2.0` — nmap-style scan subset: `--jn-nmap` with multi-target expansion (comma lists, last-octet
+  ranges, IPv4 CIDR, `--jn-target-file`, `--jn-exclude`), `--jn-ports` (comma lists and service names),
+  `--jn-top-ports` from a built-in ranked table, virtual-thread scan engine with `--jn-scan-profile`
+  T0-T5, read-only service detection (`--jn-service`: banners, HTTP `Server:`, TLS inspection),
+  hand-written text/JSON/CSV reports (`--jn-report`, `--jn-report-format`), still no dependency
+  outside `java.base`.
 * `v2.1.0` — static web server: `--jn-http` / `--jn-root` (serves the current directory like
   `python -m http.server`, `GET`/`HEAD` only, `index.html` or directory listing, `If-Modified-Since` → `304`,
   traversal and symlink protection, HTTPS with `--ssl`, `--jn-handler http`), hand-written on `java.base`.

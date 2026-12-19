@@ -37,8 +37,41 @@ public final class PortRanges {
   public static List<PortRange> parseAll(List<String> tokens) {
     List<PortRange> ranges = new ArrayList<>();
     for (String token : tokens) {
-      ranges.add(parse(token));
+      ranges.add(parseItem(token));
     }
     return List.copyOf(ranges);
+  }
+
+  /**
+   * Parses an Nmap-style port list ({@code --jn-ports}): comma separated items, each a port,
+   * an inclusive {@code low-high} range or a service name from {@link PortServices} (e.g. {@code ssh}).
+   */
+  public static List<PortRange> parseSpec(String spec) {
+    if (spec == null || spec.isBlank()) {
+      throw new IllegalArgumentException("Port list is required");
+    }
+    List<PortRange> ranges = new ArrayList<>();
+    for (String item : spec.split(",", -1)) {
+      String token = item.trim();
+      if (token.isEmpty()) {
+        throw new IllegalArgumentException("Port list contains an empty entry in '" + spec + "'");
+      }
+      ranges.add(parseItem(token));
+    }
+    return List.copyOf(ranges);
+  }
+
+  /** A port, an inclusive {@code low-high} range or a service name. */
+  private static PortRange parseItem(String token) {
+    String value = token == null ? "" : token.trim();
+    if (SINGLE.matcher(value).matches() || RANGE.matcher(value).matches()) {
+      return parse(value);
+    }
+    Integer port = PortServices.portForName(value);
+    if (port != null) {
+      return PortRange.of(port);
+    }
+    throw new IllegalArgumentException("Invalid port or range: '" + token
+            + "' (expected a port, low-high or a known service name)");
   }
 }

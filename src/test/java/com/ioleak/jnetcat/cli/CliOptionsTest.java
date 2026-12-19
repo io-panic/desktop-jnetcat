@@ -1,0 +1,509 @@
+package com.ioleak.jnetcat.cli;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.ioleak.jnetcat.config.AddressFamily;
+import com.ioleak.jnetcat.config.Mode;
+import com.ioleak.jnetcat.config.PortRange;
+import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.config.ScanProfile;
+import com.ioleak.jnetcat.config.ServerKind;
+import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.format.ReportFormat;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CliOptionsTest {
+
+  @TempDir
+  Path tempDir;
+
+  private final CliParser parser = new CliParser();
+
+  private RunConfig parseToConfig(String... args) {
+    CliOptions options = parser.parse(args);
+    RunConfig.Builder builder = RunConfig.builder();
+    options.applyTo(builder);
+    return builder.build();
+  }
+
+  @Test
+  void apply_clientPositionals_setHostAndPort() {
+    RunConfig config = parseToConfig("example.com", "1234");
+
+    assertEquals(Mode.CLIENT, config.mode());
+    assertEquals("example.com", config.endpoint().host());
+    assertEquals(1234, config.port());
+  }
+
+  @Test
+  void apply_listenPositional_setsListenPort() {
+    RunConfig config = parseToConfig("-l", "9000");
+
+    assertEquals(Mode.SERVER, config.mode());
+    assertEquals(9000, config.port());
+    assertNull(config.endpoint().host());
+  }
+
+  @Test
+  void apply_listenWithDashP_usesItAsListenPort() {
+    RunConfig config = parseToConfig("-l", "-p", "9000");
+
+    assertEquals(Mode.SERVER, config.mode());
+    assertEquals(9000, config.port());
+    assertNull(config.io().sourcePort());
+  }
+
+  @Test
+  void apply_listenWithPositionalAndDashP_throws() {
+    CliOptions options = parser.parse(new String[] {"-l", "-p", "9000", "9001"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("specified twice"), ex.getMessage());
+  }
+
+  @Test
+  void apply_clientRangePositional_throws() {
+    CliOptions options = parser.parse(new String[] {"example.com", "20-30"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("-z"), ex.getMessage());
+  }
+
+  @Test
+  void apply_serverMultiplePositionals_throws() {
+    CliOptions options = parser.parse(new String[] {"-l", "9000", "9001"});
+
+    assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+  }
+
+  @Test
+  void apply_scanPositionals_holdHostPortsAndRanges() {
+    RunConfig config = parseToConfig("-zv", "127.0.0.1", "80", "20-30");
+
+    assertEquals(Mode.SCAN, config.mode());
+    assertEquals("127.0.0.1", config.endpoint().host());
+    assertEquals(List.of(PortRange.of(80), new PortRange(20, 30)), config.endpoint().ports());
+    assertEquals(1, config.output().verbosity());
+  }
+
+  @Test
+  void apply_clientHostOnly_keepsProfilePort() {
+    CliOptions options = parser.parse(new String[] {"example.com"});
+    RunConfig.Builder builder = RunConfig.builder().ports(List.of(PortRange.of(1111)));
+
+    options.applyTo(builder);
+    RunConfig config = builder.build();
+
+    assertEquals("example.com", config.endpoint().host());
+    assertEquals(1111, config.port());
+  }
+
+  @Test
+  void apply_dashPInClientMode_isSourcePort() {
+    RunConfig config = parseToConfig("-p", "5000", "example.com", "80");
+
+    assertEquals(5000, config.io().sourcePort());
+    assertEquals(80, config.port());
+  }
+
+  @Test
+  void apply_jnBindOutsideListenMode_throws() {
+    CliOptions options = parser.parse(new String[] {"--jn-bind", "127.0.0.1", "example.com", "80"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("listen mode"), ex.getMessage());
+  }
+
+  @Test
+  void apply_jnBindInListenMode_overridesHost() {
+    RunConfig config = parseToConfig("-l", "--jn-bind", "127.0.0.1", "9000");
+
+    assertEquals("127.0.0.1", config.endpoint().host());
+    assertEquals(9000, config.port());
+  }
+
+  @Test
+  void apply_flags_mapToConfig() {
+    RunConfig config = parseToConfig("-l", "-k", "-u", "-4", "-n", "-C", "--no-shutdown",
+                                     "--append-output", "--jn-format", "hex", "-v", "9000");
+
+    assertEquals(Protocol.UDP, config.protocol());
+    assertEquals(AddressFamily.IPV4, config.endpoint().family());
+    assertFalse(config.endpoint().resolveDns());
+    assertTrue(config.io().keepListening());
+    assertTrue(config.io().crlf());
+    assertFalse(config.io().shutdownOnEof());
+    assertTrue(config.output().append());
+    assertEquals(OutputFormat.HEX, config.output().format());
+    assertEquals(1, config.output().verbosity());
+  }
+
+  @Test
+  void apply_recvOnlyAndSendOnly_flags() {
+    RunConfig recvOnly = parseToConfig("--recv-only", "example.com", "80");
+    assertFalse(recvOnly.io().readStdin());
+    assertTrue(recvOnly.io().readSocket());
+
+    RunConfig sendOnly = parseToConfig("--send-only", "example.com", "80");
+    assertTrue(sendOnly.io().readStdin());
+    assertFalse(sendOnly.io().readSocket());
+  }
+
+  @Test
+  void apply_maxConnectionsAndTuning_mapToConfig() {
+    RunConfig config = parseToConfig("-l", "-k", "-m", "3", "-I", "4096", "-O", "8192", "9000");
+
+    assertEquals(3, config.maxConnections());
+    assertEquals(4096, config.tuning().receiveBufferSize());
+    assertEquals(8192, config.tuning().sendBufferSize());
+  }
+
+  @Test
+  void apply_allowList_mapToConfig() {
+    RunConfig config = parseToConfig("-l", "--allow", "127.0.0.1,10.0.0.0/8", "9000");
+
+    assertEquals(List.of("127.0.0.1", "10.0.0.0/8"), config.io().access().allow());
+    assertTrue(config.io().access().deny().isEmpty());
+  }
+
+  @Test
+  void apply_denyFile_readsPatterns() throws Exception {
+    Path file = tempDir.resolve("deny.txt");
+    Files.writeString(file, "# comment\n10.0.0.0/8\n\n192.168.1.5\n");
+
+    RunConfig config = parseToConfig("-l", "--denyfile", file.toString(), "9000");
+
+    assertEquals(List.of("10.0.0.0/8", "192.168.1.5"), config.io().access().deny());
+  }
+
+  @Test
+  void apply_allowFileMissing_throwsCliException() {
+    CliOptions options = parser.parse(new String[] {"-l", "--allowfile", "nope/missing.txt", "9000"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("allowfile"), ex.getMessage());
+  }
+
+  @Test
+  void apply_allowAndDenyTogether_throwsCliException() {
+    CliOptions options = parser.parse(new String[] {"-l", "--allow", "127.0.0.1", "--deny", "10.0.0.0/8", "9000"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
+  }
+
+  @Test
+  void apply_keepOpenInClientMode_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("-k", "example.com", "80"));
+
+    assertTrue(ex.getMessage().contains("listen mode"), ex.getMessage());
+  }
+
+  @Test
+  void apply_broadcastWithTcp_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("-b", "example.com", "80"));
+
+    assertTrue(ex.getMessage().contains("UDP"), ex.getMessage());
+  }
+
+  @Test
+  void apply_broadcastWithUdp_setsTuning() {
+    RunConfig config = parseToConfig("-ub", "example.com", "80");
+
+    assertTrue(config.tuning().broadcast());
+  }
+
+  @Test
+  void apply_tlsOptions_mapToConfig() {
+    RunConfig config = parseToConfig("--ssl", "--ssl-cert", "c.pem", "--ssl-key", "k.pem",
+            "--ssl-trustfile", "t.pem", "--ssl-noverify", "--ssl-ciphers", "TLS_AES_256_GCM_SHA384",
+            "--ssl-servername", "www.example.com", "--ssl-alpn", "h2,http/1.1", "example.com", "443");
+
+    assertTrue(config.tls().enabled());
+    assertFalse(config.tls().verify());
+    assertEquals(Path.of("c.pem"), config.tls().certFile());
+    assertEquals(Path.of("k.pem"), config.tls().keyFile());
+    assertEquals(Path.of("t.pem"), config.tls().trustFile());
+    assertEquals(List.of("TLS_AES_256_GCM_SHA384"), config.tls().ciphers());
+    assertEquals("www.example.com", config.tls().serverName());
+    assertEquals(List.of("h2", "http/1.1"), config.tls().alpn());
+  }
+
+  @Test
+  void apply_sslCertWithoutSsl_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("--ssl-cert", "c.pem", "example.com", "443"));
+
+    assertTrue(ex.getMessage().contains("require --ssl"), ex.getMessage());
+  }
+
+  @Test
+  void apply_sslListenWithoutCert_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("-l", "--ssl", "8443"));
+
+    assertTrue(ex.getMessage().contains("--ssl-cert"), ex.getMessage());
+  }
+
+  @Test
+  void apply_v21Options_mapToConfig() {
+    RunConfig client = parseToConfig("--jn-timestamp", "--jn-format", "hex", "-W", "64", "example.com", "80");
+    assertTrue(client.output().timestamp());
+    assertEquals(64, client.io().receiveLimit());
+
+    RunConfig send = parseToConfig("--jn-send", "in.bin", "--ssl", "--jn-tls-info", "example.com", "443");
+    assertEquals(Path.of("in.bin"), send.transfer().sendFile());
+    assertTrue(send.tls().info());
+
+    RunConfig server = parseToConfig("-l", "--jn-receive", "out.bin", "9000");
+    assertEquals(Path.of("out.bin"), server.transfer().receiveFile());
+
+    RunConfig scan = parseToConfig("-z", "--jn-scan-threads", "8", "127.0.0.1", "80");
+    assertEquals(8, scan.io().scanThreads());
+  }
+
+  @Test
+  void apply_timestampWithoutHex_throwsAtBuild() {
+    assertThrows(IllegalArgumentException.class, () -> parseToConfig("--jn-timestamp", "h", "80"));
+  }
+
+  @Test
+  void apply_receiveLimitOnServer_throwsAtBuild() {
+    assertThrows(IllegalArgumentException.class, () -> parseToConfig("-l", "-W", "5", "9000"));
+  }
+
+  @Test
+  void apply_tlsInfoWithoutSsl_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("--jn-tls-info", "h", "443"));
+
+    assertTrue(ex.getMessage().contains("require --ssl"), ex.getMessage());
+  }
+
+  @Test
+  void apply_jnHttp_setsHttpServerAndGivenPort() {
+    RunConfig config = parseToConfig("--jn-http", "8080");
+
+    assertEquals(Mode.SERVER, config.mode());
+    assertEquals(ServerKind.HTTP, config.handler().kind());
+    assertTrue(config.io().keepListening());
+    assertEquals(8080, config.port());
+    assertEquals(RunConfig.DEFAULT_HTTP_ROOT, config.effectiveHttpRoot());
+  }
+
+  @Test
+  void apply_jnHttpWithoutPort_defaultsTo8000() {
+    RunConfig config = parseToConfig("--jn-http");
+
+    assertEquals(RunConfig.DEFAULT_HTTP_PORT, config.port());
+    assertEquals(8000, config.port());
+    assertEquals(Mode.SERVER, config.mode());
+  }
+
+  @Test
+  void apply_jnHttpWithRootAndBind_mapsToConfig() {
+    RunConfig config = parseToConfig("--jn-http", "--jn-root", "public", "--jn-bind", "127.0.0.1", "9000");
+
+    assertEquals(Path.of("public"), config.handler().httpRoot());
+    assertEquals("127.0.0.1", config.endpoint().host());
+    assertEquals(9000, config.port());
+  }
+
+  @Test
+  void apply_httpHandlerLongForm_mapsToConfig() {
+    RunConfig config = parseToConfig("-l", "-k", "--jn-handler", "http", "--jn-root", "public", "9000");
+
+    assertEquals(ServerKind.HTTP, config.handler().kind());
+    assertTrue(config.io().keepListening());
+    assertEquals(Path.of("public"), config.effectiveHttpRoot());
+  }
+
+  @Test
+  void apply_httpHandlerWithoutKeepOpen_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("-l", "--jn-handler", "http", "9000"));
+
+    assertTrue(ex.getMessage().contains("-k"), ex.getMessage());
+  }
+
+  @Test
+  void apply_httpHandlerOverUdp_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("--jn-http", "-u", "9000"));
+
+    assertTrue(ex.getMessage().contains("TCP"), ex.getMessage());
+  }
+
+  @Test
+  void apply_jnRootWithoutHttpHandler_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("-l", "--jn-root", "public", "9000"));
+
+    assertTrue(ex.getMessage().contains("--jn-root"), ex.getMessage());
+  }
+
+  @Test
+  void apply_httpHandlerWithExec_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("--jn-http", "-c", "echo hi", "9000"));
+
+    assertTrue(ex.getMessage().contains("-e/-c"), ex.getMessage());
+  }
+
+  @Test
+  void apply_nmap_defaultsToTargetsAndTop100Ports() {
+    RunConfig config = parseToConfig("--jn-nmap", "192.168.1.0/24");
+
+    assertEquals(Mode.SCAN, config.mode());
+    assertTrue(config.scan().nmap());
+    assertFalse(config.scan().service());
+    assertEquals(List.of("192.168.1.0/24"), config.scan().targets());
+    assertEquals("192.168.1.0/24", config.endpoint().host());
+    assertEquals(100, config.endpoint().ports().size());
+    assertEquals(80, config.port());
+  }
+
+  @Test
+  void apply_nmapPortsServiceProfileExcludeAndReport_mapToConfig() {
+    RunConfig config = parseToConfig("--jn-service", "--jn-ports", "22,80-82,ssh", "--jn-scan-profile", "T4",
+            "--jn-exclude", "10.0.0.1", "--jn-report", "out.json", "10.0.0.0/30");
+
+    assertEquals(Mode.SCAN, config.mode());
+    assertTrue(config.scan().nmap());
+    assertTrue(config.scan().service());
+    assertEquals(ScanProfile.T4, config.scan().profile());
+    assertEquals(List.of("10.0.0.1"), config.scan().exclude());
+    assertEquals(Path.of("out.json"), config.scan().reportFile());
+    assertEquals(ReportFormat.JSON, config.scan().effectiveReportFormat());
+    assertEquals(List.of(22, 80, 81, 82, 22),
+            config.endpoint().ports().stream().flatMap(range -> range.ports().boxed()).toList());
+  }
+
+  @Test
+  void apply_plainScanWithJnPorts_acceptsCommaListAndServiceNames() {
+    RunConfig config = parseToConfig("-z", "--jn-ports", "ssh,https", "127.0.0.1");
+
+    assertEquals(Mode.SCAN, config.mode());
+    assertEquals(List.of(22, 443), config.endpoint().ports().stream().map(PortRange::low).toList());
+  }
+
+  @Test
+  void apply_topPortsInPlainScan_selectsRankedPorts() {
+    RunConfig config = parseToConfig("-z", "--jn-top-ports", "3", "127.0.0.1");
+
+    assertEquals(List.of(80, 443, 22), config.endpoint().ports().stream().map(PortRange::low).toList());
+  }
+
+  @Test
+  void apply_nmapTargetFile_readsTargetsFromFile() throws Exception {
+    Path targets = tempDir.resolve("targets.txt");
+    Files.writeString(targets, "# comment\n10.0.0.1\n10.0.0.2\n");
+
+    RunConfig config = parseToConfig("--jn-nmap", "--jn-target-file", targets.toString(), "--jn-ports", "80");
+
+    assertEquals(List.of("10.0.0.1", "10.0.0.2"), config.scan().targets());
+    assertEquals("10.0.0.1", config.endpoint().host());
+    assertEquals(80, config.port());
+  }
+
+  @Test
+  void apply_nmapNumericPositional_throwsWithHint() {
+    CliOptions options = parser.parse(new String[] {"--jn-nmap", "10.0.0.1", "80"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+    assertTrue(ex.getMessage().contains("--jn-ports"), ex.getMessage());
+  }
+
+  @Test
+  void apply_nmapWithoutTarget_throws() {
+    CliOptions options = parser.parse(new String[] {"--jn-nmap"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+    assertTrue(ex.getMessage().contains("at least one target"), ex.getMessage());
+  }
+
+  @Test
+  void apply_excludeOrTargetFileWithoutNmap_throw() {
+    CliOptions exclude = parser.parse(new String[] {"-z", "--jn-exclude", "10.0.0.1", "h", "80"});
+    CliException excludeEx = assertThrows(CliException.class, () -> exclude.applyTo(RunConfig.builder()));
+    assertTrue(excludeEx.getMessage().contains("--jn-nmap"), excludeEx.getMessage());
+
+    CliOptions targetFile = parser.parse(new String[] {"-z", "--jn-target-file", "targets.txt", "h", "80"});
+    CliException fileEx = assertThrows(CliException.class, () -> targetFile.applyTo(RunConfig.builder()));
+    assertTrue(fileEx.getMessage().contains("--jn-nmap"), fileEx.getMessage());
+  }
+
+  @Test
+  void apply_scanOnlyOptionsOutsideScanMode_throw() {
+    CliOptions ports = parser.parse(new String[] {"--jn-ports", "80", "h", "80"});
+    CliException portsEx = assertThrows(CliException.class, () -> ports.applyTo(RunConfig.builder()));
+    assertTrue(portsEx.getMessage().contains("--jn-ports"), portsEx.getMessage());
+    assertTrue(portsEx.getMessage().contains("require -z"), portsEx.getMessage());
+
+    CliOptions profile = parser.parse(new String[] {"--jn-scan-profile", "T4", "h", "80"});
+    CliException profileEx = assertThrows(CliException.class, () -> profile.applyTo(RunConfig.builder()));
+    assertTrue(profileEx.getMessage().contains("--jn-scan-profile"), profileEx.getMessage());
+
+    CliOptions listen = parser.parse(new String[] {"-l", "--jn-report", "r.json", "9000"});
+    CliException listenEx = assertThrows(CliException.class, () -> listen.applyTo(RunConfig.builder()));
+    assertTrue(listenEx.getMessage().contains("--jn-report"), listenEx.getMessage());
+  }
+
+  @Test
+  void apply_reportFormatWithoutReport_throws() {
+    CliOptions options = parser.parse(new String[] {"-z", "--jn-report-format", "csv", "h", "80"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+    assertTrue(ex.getMessage().contains("--jn-report"), ex.getMessage());
+  }
+
+  @Test
+  void apply_jnPortsWithPositionalPorts_throws() {
+    CliOptions options = parser.parse(new String[] {"-z", "--jn-ports", "22,80", "h", "80"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+    assertTrue(ex.getMessage().contains("specified twice"), ex.getMessage());
+  }
+
+  @Test
+  void apply_jnPortsAndTopPorts_areMutuallyExclusive() {
+    CliOptions options = parser.parse(new String[] {"-z", "--jn-ports", "80", "--jn-top-ports", "10", "h"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+    assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
+  }
+
+  @Test
+  void apply_invalidPortSpec_throwsCliException() {
+    CliOptions options = parser.parse(new String[] {"-z", "--jn-ports", "nope", "h"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+    assertTrue(ex.getMessage().contains("nope"), ex.getMessage());
+  }
+
+  @Test
+  void apply_jnServiceOverUdp_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("--jn-service", "-u", "h"));
+
+    assertTrue(ex.getMessage().contains("TCP"), ex.getMessage());
+  }
+}

@@ -11,9 +11,12 @@ import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.DurationParser;
+import com.ioleak.jnetcat.util.PortServices;
 
 /**
  * Parses Ncat compatible command lines: {@code jnc [options] [host] [port...]}
@@ -53,6 +56,8 @@ public final class CliParser {
     flag("--jn-timestamp", "timestamp");
     flag("--jn-tls-info", "ssl-info");
     flag("--jn-http", "jn-http");
+    flag("--jn-nmap", "jn-nmap");
+    flag("--jn-service", "jn-service");
     flag("-N", "legacy-shutdown");
     flag("--no-shutdown", "no-shutdown");
     flag("--recv-only", "recv-only");
@@ -107,6 +112,13 @@ public final class CliParser {
     value("--jn-send", "jn-send");
     value("--jn-receive", "jn-receive");
     value("--jn-scan-threads", "scan-threads");
+    value("--jn-ports", "jn-ports");
+    value("--jn-top-ports", "top-ports");
+    value("--jn-scan-profile", "scan-profile");
+    value("--jn-target-file", "target-file");
+    value("--jn-exclude", "exclude");
+    value("--jn-report", "report");
+    value("--jn-report-format", "report-format");
     value("-W", "recv-limit");
     value("--recv-limit", "recv-limit");
 
@@ -187,6 +199,15 @@ public final class CliParser {
     Integer receiveLimit;
     boolean timestamp;
     boolean sslInfo;
+    boolean nmap;
+    boolean service;
+    String portsSpec;
+    Integer topPorts;
+    ScanProfile scanProfile;
+    List<String> exclude;
+    String targetFile;
+    String reportFile;
+    ReportFormat reportFormat;
   }
 
   public CliOptions parse(String[] args) {
@@ -295,7 +316,10 @@ public final class CliParser {
             state.ssl, state.sslVerify, state.sslCert, state.sslKey, state.sslTrustfile,
             state.sslCiphers, state.sslServername, state.sslAlpn,
             state.sendFile, state.receiveFile, state.timestamp, state.sslInfo,
-            state.scanThreads, state.receiveLimit, positionals);
+            state.scanThreads, state.receiveLimit,
+            state.nmap, state.service, state.portsSpec, state.topPorts, state.scanProfile,
+            state.exclude, state.targetFile, state.reportFile, state.reportFormat,
+            positionals);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -335,6 +359,17 @@ public final class CliParser {
         state.jnHttp = true;
         state.mode = Mode.SERVER;
         state.keepOpen = true;
+      }
+      case "jn-nmap" -> {
+        requireModeNot(state, Mode.SERVER, "-l and --jn-nmap are mutually exclusive");
+        state.nmap = true;
+        state.mode = Mode.SCAN;
+      }
+      case "jn-service" -> {
+        requireModeNot(state, Mode.SERVER, "-l and --jn-service are mutually exclusive");
+        state.nmap = true;
+        state.service = true;
+        state.mode = Mode.SCAN;
       }
       case "legacy-shutdown" -> {
         // -N: shutting down on EOF is already the default (as in Ncat)
@@ -404,6 +439,13 @@ public final class CliParser {
       case "jn-receive" -> state.receiveFile = requireText(value, "--jn-receive");
       case "scan-threads" -> state.scanThreads = parseInt(value, "--jn-scan-threads", 1, 1024);
       case "recv-limit" -> state.receiveLimit = parseInt(value, "-W/--recv-limit", 1, Integer.MAX_VALUE);
+      case "jn-ports" -> state.portsSpec = requireText(value, "--jn-ports");
+      case "top-ports" -> state.topPorts = parseInt(value, "--jn-top-ports", 1, PortServices.size());
+      case "scan-profile" -> state.scanProfile = parseScanProfile(value);
+      case "target-file" -> state.targetFile = requireText(value, "--jn-target-file");
+      case "exclude" -> state.exclude = splitList(value, "--jn-exclude");
+      case "report" -> state.reportFile = requireText(value, "--jn-report");
+      case "report-format" -> state.reportFormat = parseReportFormat(value);
       default -> throw new IllegalStateException("Unhandled option " + key);
     }
   }
@@ -462,6 +504,24 @@ public final class CliParser {
     } catch (IllegalArgumentException ex) {
       throw new CliException(ex.getMessage());
     }
+  }
+
+  private static ScanProfile parseScanProfile(String value) {
+    try {
+      return ScanProfile.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException("Invalid value for --jn-scan-profile: " + ex.getMessage());
+    }
+  }
+
+  private static ReportFormat parseReportFormat(String value) {
+    return switch (value.trim().toLowerCase(Locale.ROOT)) {
+      case "text", "txt" -> ReportFormat.TEXT;
+      case "json" -> ReportFormat.JSON;
+      case "csv" -> ReportFormat.CSV;
+      default -> throw new CliException("Invalid format for --jn-report-format: '" + value
+              + "' (expected text, json or csv)");
+    };
   }
 
   private static OutputFormat parseFormat(String value) {

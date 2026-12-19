@@ -1,6 +1,6 @@
 target/
 logs/
-test/
+/test/
 /src/main/resources/external/
 .idea/
 *.iml

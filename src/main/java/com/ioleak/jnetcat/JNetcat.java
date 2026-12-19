@@ -3,8 +3,10 @@ package com.ioleak.jnetcat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import com.ioleak.jnetcat.cli.CliException;
 import com.ioleak.jnetcat.cli.CliOptions;
@@ -13,23 +15,28 @@ import com.ioleak.jnetcat.cli.Help;
 import com.ioleak.jnetcat.config.ProfileLoader;
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.config.ScanOptions;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.http.HttpFileServer;
 import com.ioleak.jnetcat.core.scan.PortScanner;
 import com.ioleak.jnetcat.core.scan.ScanResult;
+import com.ioleak.jnetcat.core.scan.report.ScanCsvReport;
+import com.ioleak.jnetcat.core.scan.report.ScanJsonReport;
+import com.ioleak.jnetcat.core.scan.report.ScanTextReport;
 import com.ioleak.jnetcat.core.tcp.TcpClient;
 import com.ioleak.jnetcat.core.tcp.TcpServer;
 import com.ioleak.jnetcat.core.udp.UdpClient;
 import com.ioleak.jnetcat.core.udp.UdpServer;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.format.OutputSinks;
+import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.Log;
 
 public final class JNetcat {
 
   private static final Log LOG = Log.of(JNetcat.class);
-  private static final String DEV_VERSION = "2.1.0-dev";
+  private static final String DEV_VERSION = "2.2.0-dev";
 
   private JNetcat() {
   }
@@ -140,27 +147,54 @@ public final class JNetcat {
     PortScanner scanner = new PortScanner(config);
     try {
       scanner.start();
-    } catch (IOException ex) {
+    } catch (IOException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
       return 1;
     } finally {
       scanner.close();
     }
 
-    boolean verbose = config.output().verbosity() > 0;
-    for (ScanResult result : scanner.results()) {
-      switch (result.status()) {
-        case SUCCEEDED -> out.println(result.host() + " " + result.port() + " succeeded");
-        case FAILED -> {
-          if (verbose) {
-            out.println(result.host() + " " + result.port() + " failed");
+    for (String error : scanner.errors()) {
+      err.println("error: " + error);
+    }
+
+    ScanOptions scan = config.scan();
+    List<ScanResult> results = scanner.results();
+    int verbosity = config.output().verbosity();
+    boolean verbose = verbosity > 0;
+
+    if (scan.nmap()) {
+      out.print(ScanTextReport.render(results, config.protocol(), verbosity));
+    } else {
+      for (ScanResult result : results) {
+        switch (result.status()) {
+          case SUCCEEDED -> out.println(result.host() + " " + result.port() + " succeeded");
+          case FAILED -> {
+            if (verbose) {
+              out.println(result.host() + " " + result.port() + " failed");
+            }
+          }
+          case TIMED_OUT -> {
+            if (verbose) {
+              out.println(result.host() + " " + result.port() + " timed out");
+            }
           }
         }
-        case TIMED_OUT -> {
-          if (verbose) {
-            out.println(result.host() + " " + result.port() + " timed out");
-          }
-        }
+      }
+    }
+
+    if (scan.reportFile() != null) {
+      ReportFormat format = scan.effectiveReportFormat();
+      String content = switch (format) {
+        case TEXT -> ScanTextReport.render(results, config.protocol(), verbosity);
+        case JSON -> ScanJsonReport.render(results, config.protocol(), version());
+        case CSV -> ScanCsvReport.render(results, config.protocol());
+      };
+      try {
+        Files.writeString(scan.reportFile(), content, StandardCharsets.UTF_8);
+      } catch (IOException ex) {
+        err.println("error: cannot write report to " + scan.reportFile() + " (" + ex.getMessage() + ")");
+        return 1;
       }
     }
 

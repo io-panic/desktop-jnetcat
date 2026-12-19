@@ -1,5 +1,7 @@
 package com.ioleak.jnetcat.cli;
 
+import com.ioleak.jnetcat.util.PortServices;
+
 public final class Help {
 
   private Help() {
@@ -56,7 +58,8 @@ public final class Help {
               --ssl-servername <name> SNI server name, also used for host name verification
               --ssl-alpn <list>       comma separated ALPN protocols (e.g. h2,http/1.1)
               --jn-tls-info           with --ssl: log protocol, cipher, ALPN and peer certificate
-          -z                          zero-I/O mode: report open ports only (-z --ssl tests the TLS handshake)
+          -z                          zero-I/O scan: report open ports only (-z --ssl tests the TLS handshake;
+                                      --jn-nmap switches to the nmap-style output and target syntax)
           -v, --verbose               increase log verbosity (may be repeated)
           -h, --help                  show this help
               --version               show the version
@@ -72,6 +75,17 @@ public final class Help {
               --jn-receive <file>     listen mode: receive a stream into a file + SHA-256 (TCP only)
               --jn-timestamp          hex output: prefix each chunk with time and delta
               --jn-scan-threads <n>   scan mode (-z): concurrent connections, 1-1024 (default 16)
+              --jn-nmap               nmap-style scan: every argument is a target (host, a,b,
+                                      10.0.0.1-20, 10.0.0.0/24); default ports: top 100
+              --jn-service            detect services/versions (implies --jn-nmap, TCP only)
+              --jn-ports <list>       ports: 22,80,443,1-1024 or service names (ssh,http)
+              --jn-top-ports <n>      scan the n most common ports (1-%d, default in nmap mode: 100)
+              --jn-scan-profile <p>   timing: T0..T5 or paranoid, sneaky, polite, normal,
+                                      aggressive, insane (default T3)
+              --jn-target-file <file> nmap mode: read targets from a file (one per line, # comments)
+              --jn-exclude <list>     nmap mode: excluded targets (host, range, CIDR, comma list)
+              --jn-report <file>      scan: write a report (text, JSON or CSV)
+              --jn-report-format <f>  report format: text | json | csv (default: from the extension)
           -f, --jn-profile <file>     load defaults from a .properties profile
 
         Listen mode reads stdin and sends its lines to connected clients (all of them with -k);
@@ -80,15 +94,21 @@ public final class Help {
         Static web server: jnc --jn-http [port] serves the current directory (GET/HEAD only, index.html
         or a directory listing). Use --jn-root <dir> to serve another directory, --ssl for HTTPS.
 
+        Port scan (nmap-style subset): jnc --jn-nmap [options] <target...> runs TCP connect scans on
+        virtual threads; port states are open, closed or filtered. --jn-service adds passive banner
+        reads, an HTTP/1.0 GET on web ports and a TLS handshake on TLS ports (read-only probes).
+        Exportable with --jn-report (text table, JSON or CSV).
+
         Time values are in seconds; append ms, s, m or h (e.g. 500ms, 2m).
         Options may be grouped (-zv) and values attached (-w5, -p8080, --wait=5).
         Precedence: built-in defaults < profile file < command line.
 
         Not supported: -t/--telnet, -U/--unixsock, --sctp, --proxy*,
-        source routing (-g/-G), -M (TTL), -T (TOS).
+        source routing (-g/-G), -M (TTL), -T (TOS); nmap SYN/FIN/Xmas/NULL scans,
+        OS detection, NSE scripts and raw sockets.
         Note: -m is --max-conns as in Ncat (not the OpenBSD minttl option).
 
-        Exit codes: 0 success, 1 error (network, usage or configuration).
-        """.formatted(version);
+        Exit codes: 0 success, 1 error (network, usage or configuration, scan with no open port).
+        """.formatted(version, PortServices.size());
   }
 }

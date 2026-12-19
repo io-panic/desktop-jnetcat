@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 
 import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.format.ReportFormat;
 
 /**
  * Immutable, validated configuration of one JNetcat run.
@@ -20,7 +21,8 @@ public record RunConfig(
         SocketTuning tuning,
         TlsConfig tls,
         TransferConfig transfer,
-        OutputOptions output) {
+        OutputOptions output,
+        ScanOptions scan) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
@@ -35,8 +37,8 @@ public record RunConfig(
       throw new IllegalArgumentException("protocol is required (tcp or udp)");
     }
     if (endpoint == null || handler == null || io == null || timing == null || tuning == null
-            || tls == null || transfer == null || output == null) {
-      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning, tls, transfer and output configurations are required");
+            || tls == null || transfer == null || output == null || scan == null) {
+      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning, tls, transfer, output and scan configurations are required");
     }
     if (endpoint.ports().isEmpty()) {
       throw new IllegalArgumentException("port is required");
@@ -63,6 +65,28 @@ public record RunConfig(
             throw new IllegalArgumentException("port must be between 1 and 65535 in scan mode (got " + range.low() + ")");
           }
         }
+      }
+    }
+
+    if (mode != Mode.SCAN && scan.hasOptions()) {
+      throw new IllegalArgumentException("scan options (--jn-nmap, --jn-service, --jn-scan-profile, "
+              + "--jn-target-file, --jn-exclude, --jn-report) require -z (scan mode)");
+    }
+    if (mode == Mode.SCAN) {
+      if (scan.service() && !scan.nmap()) {
+        throw new IllegalArgumentException("--jn-service requires --jn-nmap");
+      }
+      if (!scan.exclude().isEmpty() && !scan.nmap()) {
+        throw new IllegalArgumentException("--jn-exclude requires --jn-nmap");
+      }
+      if (!scan.targets().isEmpty() && !scan.nmap()) {
+        throw new IllegalArgumentException("--jn-target-file requires --jn-nmap");
+      }
+      if (scan.service() && protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("--jn-service is only supported over TCP");
+      }
+      if (scan.reportFormat() != null && scan.reportFile() == null) {
+        throw new IllegalArgumentException("--jn-report-format requires --jn-report <file>");
       }
     }
 
@@ -281,6 +305,13 @@ public record RunConfig(
     private boolean appendOutput;
     private boolean timestamp;
     private int verbosity;
+    private boolean scanNmap;
+    private boolean scanService;
+    private ScanProfile scanProfile;
+    private List<String> scanTargets;
+    private List<String> scanExclude;
+    private Path scanReportFile;
+    private ReportFormat scanReportFormat;
 
     private Builder() {
     }
@@ -291,6 +322,14 @@ public record RunConfig(
 
     public Protocol protocol() {
       return protocol;
+    }
+
+    public String host() {
+      return host;
+    }
+
+    public boolean isScanNmap() {
+      return scanNmap;
     }
 
     public Builder mode(Mode v) { this.mode = v; return this; }
@@ -392,6 +431,20 @@ public record RunConfig(
 
     public Builder receiveLimit(Integer v) { this.receiveLimit = v; return this; }
 
+    public Builder scanNmap(boolean v) { this.scanNmap = v; return this; }
+
+    public Builder scanService(boolean v) { this.scanService = v; return this; }
+
+    public Builder scanProfile(ScanProfile v) { this.scanProfile = v; return this; }
+
+    public Builder scanTargets(List<String> v) { this.scanTargets = v; return this; }
+
+    public Builder scanExclude(List<String> v) { this.scanExclude = v; return this; }
+
+    public Builder scanReportFile(Path v) { this.scanReportFile = v; return this; }
+
+    public Builder scanReportFormat(ReportFormat v) { this.scanReportFormat = v; return this; }
+
     public RunConfig build() {
       TlsConfig tlsConfig = new TlsConfig(ssl, sslCert, sslKey, sslTrustfile,
               sslVerify == null || sslVerify, sslCiphers, sslServername, sslAlpn, sslInfo);
@@ -407,7 +460,9 @@ public record RunConfig(
               new SocketTuning(receiveBufferSize, sendBufferSize, broadcast),
               tlsConfig,
               new TransferConfig(sendFile, receiveFile),
-              new OutputOptions(outputFormat, outputFile, hexDumpFile, appendOutput, verbosity, timestamp));
+              new OutputOptions(outputFormat, outputFile, hexDumpFile, appendOutput, verbosity, timestamp),
+              new ScanOptions(scanNmap, scanService, scanProfile, scanTargets, scanExclude,
+                      scanReportFile, scanReportFormat));
     }
   }
 }

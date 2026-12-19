@@ -93,6 +93,30 @@ public final class TlsContexts {
     return parameters;
   }
 
+  /**
+   * TLS inspection parameters for scan service detection: SNI host name only, no endpoint
+   * identification and no client certificate.
+   */
+  public static SSLParameters inspectionParameters(String sniHost) {
+    SSLParameters parameters = new SSLParameters();
+    SNIHostName sni = sniHostName(sniHost);
+    if (sni != null) {
+      parameters.setServerNames(List.<SNIServerName>of(sni));
+    }
+    return parameters;
+  }
+
+  /** TLS client context that accepts any certificate (scan service detection only). */
+  public static SSLContext insecureContext() throws IOException {
+    try {
+      SSLContext context = SSLContext.getInstance("TLS");
+      context.init(null, trustAll(), new SecureRandom());
+      return context;
+    } catch (GeneralSecurityException ex) {
+      throw new IOException("Cannot initialise TLS inspection (" + ex.getMessage() + ")", ex);
+    }
+  }
+
   /** Creates an unbound plain or TLS server socket according to the TLS configuration. */
   public static ServerSocket createServerSocket(TlsConfig tls) throws IOException {
     if (tls == null || !tls.enabled()) {

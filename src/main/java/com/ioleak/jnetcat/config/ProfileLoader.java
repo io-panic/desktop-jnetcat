@@ -13,9 +13,11 @@ import java.util.Properties;
 import java.util.Set;
 
 import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.DurationParser;
 import com.ioleak.jnetcat.util.ListFiles;
 import com.ioleak.jnetcat.util.PortRanges;
+import com.ioleak.jnetcat.util.PortServices;
 
 /**
  * Loads an optional {@code .properties} profile (flat {@code key=value}, {@code #} comments, UTF-8).
@@ -32,7 +34,8 @@ public final class ProfileLoader {
           "sendBufferSize", "broadcast", "ssl", "sslCert", "sslKey", "sslTrustfile", "sslVerify",
           "sslCiphers", "sslServername", "sslAlpn", "format", "outputFile", "hexDumpFile",
           "appendOutput", "verbosity", "sendFile", "receiveFile", "timestamp", "sslInfo",
-          "scanThreads", "receiveLimit");
+          "scanThreads", "receiveLimit", "nmap", "service", "topPorts", "scanProfile",
+          "targets", "targetFile", "exclude", "reportFile", "reportFormat");
 
   private ProfileLoader() {
   }
@@ -118,6 +121,58 @@ public final class ProfileLoader {
     if (has(properties, "sslInfo")) { builder.sslInfo(bool(properties, "sslInfo", profileFile)); }
     if (has(properties, "scanThreads")) { builder.scanThreads(integer(properties, "scanThreads", profileFile)); }
     if (has(properties, "receiveLimit")) { builder.receiveLimit(integer(properties, "receiveLimit", profileFile)); }
+    applyScan(properties, builder, profileFile);
+  }
+
+  private static void applyScan(Properties properties, RunConfig.Builder builder, Path profileFile) {
+    if (has(properties, "nmap")) { builder.scanNmap(bool(properties, "nmap", profileFile)); }
+    if (has(properties, "service")) { builder.scanService(bool(properties, "service", profileFile)); }
+    if (has(properties, "scanProfile")) {
+      try {
+        builder.scanProfile(ScanProfile.parse(text(properties, "scanProfile", profileFile)));
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException("Invalid 'scanProfile' in profile " + profileFile + ": " + ex.getMessage());
+      }
+    }
+    if (has(properties, "topPorts")) {
+      int count = integer(properties, "topPorts", profileFile);
+      try {
+        builder.ports(PortServices.top(count).stream().map(PortRange::of).toList());
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException("Invalid 'topPorts' in profile " + profileFile + ": " + ex.getMessage());
+      }
+    }
+    List<String> targets = new ArrayList<>();
+    if (has(properties, "targets")) {
+      targets.addAll(list(properties, "targets", profileFile));
+    }
+    if (has(properties, "targetFile")) {
+      Path file = Path.of(text(properties, "targetFile", profileFile));
+      try {
+        targets.addAll(ListFiles.readLines(file));
+      } catch (IOException ex) {
+        throw new ProfileException("Cannot read 'targetFile' in profile " + profileFile + ": " + ex.getMessage());
+      }
+    }
+    if (!targets.isEmpty()) {
+      builder.scanTargets(targets);
+      if (!has(properties, "host")) {
+        builder.host(targets.get(0));
+      }
+    }
+    if (has(properties, "exclude")) { builder.scanExclude(list(properties, "exclude", profileFile)); }
+    if (has(properties, "reportFile")) {
+      builder.scanReportFile(Path.of(text(properties, "reportFile", profileFile)));
+    }
+    if (has(properties, "reportFormat")) {
+      String value = text(properties, "reportFormat", profileFile);
+      try {
+        builder.scanReportFormat(ReportFormat.valueOf(value.toUpperCase(Locale.ROOT)));
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException("Invalid 'reportFormat' in profile " + profileFile + ": '" + value
+                + "' (expected text, json or csv)");
+      }
+    }
   }
 
   private static void applyAccess(Properties properties, RunConfig.Builder builder, Path profileFile) {

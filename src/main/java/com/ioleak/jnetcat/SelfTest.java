@@ -2,12 +2,20 @@ package com.ioleak.jnetcat;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
+import java.util.List;
 
 import com.ioleak.jnetcat.config.ProfileLoader;
+import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.scan.ScanResult;
+import com.ioleak.jnetcat.core.scan.ServiceInfo;
+import com.ioleak.jnetcat.core.scan.report.ScanCsvReport;
+import com.ioleak.jnetcat.core.scan.report.ScanJsonReport;
+import com.ioleak.jnetcat.core.scan.report.ScanTextReport;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.HexOutput;
 import com.ioleak.jnetcat.util.Log;
+import com.ioleak.jnetcat.util.PortServices;
 
 /**
  * Build-time self-test run with the bundled {@code jlink} runtime (see pom.xml).
@@ -37,6 +45,19 @@ public final class SelfTest {
 
       if (out.size() == 0) {
         throw new IllegalStateException("self-test produced no output");
+      }
+
+      List<ScanResult> results = List.of(new ScanResult("127.0.0.1", 22, ScanResult.Status.SUCCEEDED, 1,
+              new ServiceInfo("ssh", "OpenSSH", "9.6", "SSH-2.0-OpenSSH_9.6", null)));
+      String json = ScanJsonReport.render(results, Protocol.TCP, "self-test");
+      String csv = ScanCsvReport.render(results, Protocol.TCP);
+      String text = ScanTextReport.render(results, Protocol.TCP, 0);
+      if (!json.contains("\"portsOpen\": 1") || !csv.contains("127.0.0.1,22,tcp,open")
+              || !text.contains("22/tcp")) {
+        throw new IllegalStateException("self-test report rendering failed");
+      }
+      if (PortServices.top(1).isEmpty()) {
+        throw new IllegalStateException("self-test port table is empty");
       }
 
       System.out.println("self-test: OK (" + config.mode() + " " + config.protocol()
