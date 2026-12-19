@@ -15,7 +15,9 @@ public enum Mode {
   /** One-shot HTTP request ({@code --jn-curl <url>}), curl-like subset. */
   HTTP_CLIENT,
   /** Repeated TCP connect benchmark / watchdog ({@code --jn-ping}). */
-  PING;
+  PING,
+  /** Local stream filter: hashing or encoding/decoding ({@code --jn-hash}, {@code --jn-encode}). */
+  FILTER;
 
   /** True for the modes that bind a listening socket (server, forward, proxy). */
   public boolean isListener() {

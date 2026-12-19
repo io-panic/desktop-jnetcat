@@ -1212,4 +1212,78 @@ class RunConfigTest {
         binaryWithoutIcmp.getMessage().contains("--jn-ping-icmp-bin"),
         binaryWithoutIcmp.getMessage());
   }
+
+  @Test
+  void build_filterMode_requiresFilterOption() {
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class, () -> RunConfig.builder().mode(Mode.FILTER).build());
+
+    assertTrue(ex.getMessage().contains("filter mode requires"), ex.getMessage());
+  }
+
+  @Test
+  void build_filterOptionsOutsideFilterMode_throw() {
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder().host("h").port(80).hashAlgorithm(HashAlgorithm.SHA256).build());
+
+    assertTrue(ex.getMessage().contains("--jn-hash"), ex.getMessage());
+  }
+
+  @Test
+  void build_filterMode_rejectsUdpSslAndProxy() {
+    IllegalArgumentException udp =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.FILTER)
+                    .protocol(Protocol.UDP)
+                    .hashAlgorithm(HashAlgorithm.MD5)
+                    .build());
+    assertTrue(udp.getMessage().contains("-u/--udp"), udp.getMessage());
+
+    IllegalArgumentException ssl =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.FILTER)
+                    .hashAlgorithm(HashAlgorithm.MD5)
+                    .ssl(true)
+                    .build());
+    assertTrue(ssl.getMessage().contains("--ssl"), ssl.getMessage());
+
+    IllegalArgumentException proxy =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.FILTER)
+                    .hashAlgorithm(HashAlgorithm.MD5)
+                    .proxyHost("corp")
+                    .proxyPort(8080)
+                    .build());
+    assertTrue(proxy.getMessage().contains("--proxy"), proxy.getMessage());
+  }
+
+  @Test
+  void build_filterMode_acceptsHashAndCodecWithoutPort() {
+    RunConfig hash =
+        RunConfig.builder()
+            .mode(Mode.FILTER)
+            .hashAlgorithm(HashAlgorithm.SHA256)
+            .filterInputs(List.of("a.bin"))
+            .build();
+    assertTrue(hash.isFilter());
+    assertTrue(hash.filter().isHash());
+    assertEquals(List.of("a.bin"), hash.filter().inputs());
+
+    RunConfig decode = RunConfig.builder().mode(Mode.FILTER).decodeFormat(CodecFormat.HEX).build();
+    assertTrue(decode.filter().isCodec());
+    assertTrue(decode.filter().decode());
+  }
 }

@@ -98,6 +98,10 @@ public final class ProfileLoader {
           "pingRange",
           "pingIcmp",
           "pingIcmpBin",
+          "hash",
+          "hashCheck",
+          "encode",
+          "decode",
           "forward",
           "proxy",
           "proxyType",
@@ -271,7 +275,48 @@ public final class ProfileLoader {
     }
     applyScan(properties, builder, profileFile);
     applyPing(properties, builder, profileFile);
+    applyFilter(properties, builder, profileFile);
     applyPivot(properties, builder, profileFile);
+  }
+
+  private static void applyFilter(
+      Properties properties, RunConfig.Builder builder, Path profileFile) {
+    if (has(properties, "hash")) {
+      try {
+        builder.hashAlgorithm(HashAlgorithm.parse(text(properties, "hash", profileFile)));
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException(
+            "Invalid 'hash' in profile " + profileFile + ": " + ex.getMessage());
+      }
+      if (!has(properties, "mode")) {
+        builder.mode(Mode.FILTER);
+      }
+    }
+    if (has(properties, "hashCheck")) {
+      builder.hashCheck(text(properties, "hashCheck", profileFile));
+    }
+    if (has(properties, "encode")) {
+      try {
+        builder.encodeFormat(CodecFormat.parse(text(properties, "encode", profileFile)));
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException(
+            "Invalid 'encode' in profile " + profileFile + ": " + ex.getMessage());
+      }
+      if (!has(properties, "mode")) {
+        builder.mode(Mode.FILTER);
+      }
+    }
+    if (has(properties, "decode")) {
+      try {
+        builder.decodeFormat(CodecFormat.parse(text(properties, "decode", profileFile)));
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException(
+            "Invalid 'decode' in profile " + profileFile + ": " + ex.getMessage());
+      }
+      if (!has(properties, "mode")) {
+        builder.mode(Mode.FILTER);
+      }
+    }
   }
 
   private static void applyPing(

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,6 +28,23 @@ class JNetcatTest {
     try (PrintStream outStream = new PrintStream(out, true, StandardCharsets.UTF_8);
         PrintStream errStream = new PrintStream(err, true, StandardCharsets.UTF_8)) {
       int code = JNetcat.run(args, outStream, errStream, InputStream.nullInputStream());
+      return new Result(
+          code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
+    }
+  }
+
+  private static Result runWithStdin(String stdin, String... args) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+    try (PrintStream outStream = new PrintStream(out, true, StandardCharsets.UTF_8);
+        PrintStream errStream = new PrintStream(err, true, StandardCharsets.UTF_8)) {
+      int code =
+          JNetcat.run(
+              args,
+              outStream,
+              errStream,
+              new ByteArrayInputStream(stdin.getBytes(StandardCharsets.UTF_8)));
       return new Result(
           code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
     }
@@ -584,5 +602,88 @@ class JNetcatTest {
 
     assertEquals(1, result.code());
     assertTrue(result.err().contains("--jn-ping-icmp-bin requires --jn-ping-icmp"), result.err());
+  }
+
+  @Test
+  void run_hashFile_printsSha256sumLine(@TempDir Path dir) throws Exception {
+    Path file = dir.resolve("report.bin");
+    Files.writeString(file, "hello", StandardCharsets.UTF_8);
+
+    Result result = run("--jn-hash", "sha256", file.toString());
+
+    assertEquals(0, result.code(), result.err());
+    assertEquals(
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  " + file + "\n",
+        result.out());
+    assertEquals("", result.err());
+  }
+
+  @Test
+  void run_hashStdinAndCheck_matches() {
+    Result result =
+        runWithStdin(
+            "hello", "--jn-hash", "md5", "--jn-hash-check", "5D41402ABC4B2A76B9719D911017C592");
+
+    assertEquals(0, result.code(), result.err());
+    assertEquals("5d41402abc4b2a76b9719d911017c592  -\n", result.out());
+    assertTrue(result.err().contains("OK  - (md5)"), result.err());
+  }
+
+  @Test
+  void run_hashCheckMismatch_returnsOne(@TempDir Path dir) throws Exception {
+    Path file = dir.resolve("a.bin");
+    Files.writeString(file, "hello", StandardCharsets.UTF_8);
+
+    Result result = run("--jn-hash", "sha256", "--jn-hash-check", "0".repeat(64), file.toString());
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("MISMATCH"), result.err());
+  }
+
+  @Test
+  void run_hashMissingFile_returnsConfigError() {
+    Result result = run("--jn-hash", "sha256", "does-not-exist.bin");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("File not found"), result.err());
+  }
+
+  @Test
+  void run_encodeAndDecodeBase64_roundTripThroughCli(@TempDir Path dir) throws Exception {
+    Path encoded = dir.resolve("payload.b64");
+
+    Result encode = runWithStdin("hello", "--jn-encode", "base64", "-o", encoded.toString());
+    assertEquals(0, encode.code(), encode.err());
+    assertEquals("", encode.out());
+    assertEquals("aGVsbG8=", Files.readString(encoded, StandardCharsets.UTF_8));
+
+    Result decode = run("--jn-decode", "base64", encoded.toString());
+    assertEquals(0, decode.code(), decode.err());
+    assertEquals("hello", decode.out());
+  }
+
+  @Test
+  void run_encodeHexStdout_printsLowerHex() {
+    Result result = runWithStdin("hi", "--jn-encode", "hex");
+
+    assertEquals(0, result.code(), result.err());
+    assertEquals("6869", result.out());
+  }
+
+  @Test
+  void run_decodeInvalidBase64_returnsError() {
+    Result result = runWithStdin("!!!!", "--jn-decode", "base64");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("Invalid base64 input"), result.err());
+  }
+
+  @Test
+  void run_filterWithNetworkOption_returnsUsageError() {
+    Result result = run("--jn-hash", "md5", "-s", "127.0.0.1", "a.bin");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("not supported"), result.err());
+    assertTrue(result.err().contains("-s/--source"), result.err());
   }
 }

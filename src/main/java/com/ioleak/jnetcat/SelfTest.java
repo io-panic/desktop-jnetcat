@@ -1,11 +1,15 @@
 package com.ioleak.jnetcat;
 
+import com.ioleak.jnetcat.config.CodecFormat;
 import com.ioleak.jnetcat.config.ForwardSpec;
+import com.ioleak.jnetcat.config.HashAlgorithm;
+import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.ProfileLoader;
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.ProxyConfig;
 import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.filter.FilterTool;
 import com.ioleak.jnetcat.core.ping.PingOutputParser;
 import com.ioleak.jnetcat.core.ping.PingResult;
 import com.ioleak.jnetcat.core.ping.SystemPing;
@@ -25,10 +29,13 @@ import com.ioleak.jnetcat.util.HostTemplate;
 import com.ioleak.jnetcat.util.Log;
 import com.ioleak.jnetcat.util.PortServices;
 import com.ioleak.jnetcat.util.ReverseDns;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -144,6 +151,38 @@ public final class SelfTest {
               .contains("\"protocol\": \"icmp\"")
           || !PingTextReport.render(List.of(icmp), null).contains("TTL")) {
         throw new IllegalStateException("self-test ICMP ping helpers failed");
+      }
+
+      RunConfig hashConfig =
+          RunConfig.builder().mode(Mode.FILTER).hashAlgorithm(HashAlgorithm.SHA256).build();
+      ByteArrayOutputStream hashOut = new ByteArrayOutputStream();
+      ByteArrayOutputStream hashErr = new ByteArrayOutputStream();
+      ByteArrayInputStream hashIn =
+          new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8));
+      int hashCode =
+          new FilterTool(hashConfig, hashIn)
+              .execute(
+                  new PrintStream(hashOut, true, StandardCharsets.UTF_8),
+                  new PrintStream(hashErr, true, StandardCharsets.UTF_8));
+      if (hashCode != 0
+          || !hashOut
+              .toString(StandardCharsets.UTF_8)
+              .startsWith("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  -")) {
+        throw new IllegalStateException("self-test hash filter failed");
+      }
+      RunConfig encodeConfig =
+          RunConfig.builder().mode(Mode.FILTER).encodeFormat(CodecFormat.BASE64).build();
+      ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+      ByteArrayOutputStream encodeErr = new ByteArrayOutputStream();
+      ByteArrayInputStream encodeIn =
+          new ByteArrayInputStream("hi".getBytes(StandardCharsets.UTF_8));
+      int encodeCode =
+          new FilterTool(encodeConfig, encodeIn)
+              .execute(
+                  new PrintStream(encoded, true, StandardCharsets.UTF_8),
+                  new PrintStream(encodeErr, true, StandardCharsets.UTF_8));
+      if (encodeCode != 0 || !"aGk=".equals(encoded.toString(StandardCharsets.UTF_8))) {
+        throw new IllegalStateException("self-test base64 filter failed");
       }
 
       System.out.println(

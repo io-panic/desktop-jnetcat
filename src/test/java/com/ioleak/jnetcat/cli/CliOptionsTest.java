@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ioleak.jnetcat.config.AddressFamily;
+import com.ioleak.jnetcat.config.CodecFormat;
+import com.ioleak.jnetcat.config.HashAlgorithm;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.PortRange;
 import com.ioleak.jnetcat.config.Protocol;
@@ -922,5 +924,94 @@ class CliOptionsTest {
     CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("--jn-ping-icmp-bin"), ex.getMessage());
+  }
+
+  @Test
+  void apply_hash_mapsAlgorithmCheckAndInputs() {
+    RunConfig config =
+        parseToConfig(
+            "--jn-hash",
+            "sha256",
+            "--jn-hash-check",
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            "a.bin",
+            "b.bin");
+
+    assertEquals(Mode.FILTER, config.mode());
+    assertTrue(config.isFilter());
+    assertTrue(config.filter().isHash());
+    assertEquals(HashAlgorithm.SHA256, config.filter().algorithm());
+    assertEquals(
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+        config.filter().expectedHash());
+    assertEquals(List.of("a.bin", "b.bin"), config.filter().inputs());
+  }
+
+  @Test
+  void apply_encodeAndDecode_mapFormatAndInputs() {
+    RunConfig encode = parseToConfig("--jn-encode", "base64", "in.bin");
+    assertEquals(Mode.FILTER, encode.mode());
+    assertEquals(CodecFormat.BASE64, encode.filter().codec());
+    assertFalse(encode.filter().decode());
+    assertEquals(List.of("in.bin"), encode.filter().inputs());
+
+    RunConfig decode = parseToConfig("--jn-decode", "hex");
+    assertEquals(CodecFormat.HEX, decode.filter().codec());
+    assertTrue(decode.filter().decode());
+    assertTrue(decode.filter().inputs().isEmpty());
+  }
+
+  @Test
+  void apply_filterConflicts_throwAtBuild() {
+    IllegalArgumentException hashAndEncode =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-hash", "md5", "--jn-encode", "hex", "a.bin"));
+    assertTrue(
+        hashAndEncode.getMessage().contains("mutually exclusive"), hashAndEncode.getMessage());
+
+    IllegalArgumentException encodeAndDecode =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-encode", "hex", "--jn-decode", "hex", "a.bin"));
+    assertTrue(
+        encodeAndDecode.getMessage().contains("mutually exclusive"), encodeAndDecode.getMessage());
+
+    IllegalArgumentException singleInput =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-encode", "hex", "a.bin", "b.bin"));
+    assertTrue(singleInput.getMessage().contains("single input"), singleInput.getMessage());
+  }
+
+  @Test
+  void apply_hashCheckAlone_throws() {
+    CliOptions options = parser.parse(new String[] {"--jn-hash-check", "abcd", "a.bin"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("--jn-hash-check requires --jn-hash"), ex.getMessage());
+  }
+
+  @Test
+  void apply_filterWithNetworkOptions_throws() {
+    CliOptions udp = parser.parse(new String[] {"--jn-hash", "md5", "-u", "a.bin"});
+
+    CliException ex = assertThrows(CliException.class, () -> udp.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("-u/--udp"), ex.getMessage());
+    assertTrue(ex.getMessage().contains("not supported"), ex.getMessage());
+
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-encode", "base64", "-l", "9000"}));
+  }
+
+  @Test
+  void apply_filterWithOutputFile_isAccepted() {
+    RunConfig config = parseToConfig("--jn-encode", "base64", "-o", "out.b64", "in.bin");
+
+    assertEquals(Path.of("out.b64"), config.output().outputFile());
+    assertEquals(List.of("in.bin"), config.filter().inputs());
   }
 }

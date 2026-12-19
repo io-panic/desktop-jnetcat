@@ -1,8 +1,10 @@
 package com.ioleak.jnetcat.cli;
 
 import com.ioleak.jnetcat.config.AddressFamily;
+import com.ioleak.jnetcat.config.CodecFormat;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.ForwardSpec;
+import com.ioleak.jnetcat.config.HashAlgorithm;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.PingOptions;
 import com.ioleak.jnetcat.config.Protocol;
@@ -146,6 +148,10 @@ public final class CliParser {
     value("--jn-ping-template", "ping-template");
     value("--jn-ping-range", "ping-range");
     value("--jn-ping-icmp-bin", "ping-icmp-bin");
+    value("--jn-hash", "hash-algorithm");
+    value("--jn-hash-check", "hash-check");
+    value("--jn-encode", "encode-format");
+    value("--jn-decode", "decode-format");
     value("--jn-exclude", "exclude");
     value("--jn-report", "report");
     value("--jn-report-format", "report-format");
@@ -260,6 +266,10 @@ public final class CliParser {
     String pingRange;
     boolean pingIcmp;
     String pingIcmpBin;
+    HashAlgorithm hashAlgorithm;
+    String hashCheck;
+    CodecFormat encodeFormat;
+    CodecFormat decodeFormat;
     List<ForwardSpec> forwards = new ArrayList<>();
     Integer proxyServerPort;
     String proxyHost;
@@ -464,7 +474,11 @@ public final class CliParser {
         state.pingTemplate,
         state.pingRange,
         state.pingIcmp,
-        state.pingIcmpBin);
+        state.pingIcmpBin,
+        state.hashAlgorithm,
+        state.hashCheck,
+        state.encodeFormat,
+        state.decodeFormat);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -612,6 +626,19 @@ public final class CliParser {
       case "ping-template" -> state.pingTemplate = requireText(value, "--jn-ping-template");
       case "ping-range" -> state.pingRange = requireText(value, "--jn-ping-range");
       case "ping-icmp-bin" -> state.pingIcmpBin = requireText(value, "--jn-ping-icmp-bin");
+      case "hash-algorithm" -> {
+        setMode(state, Mode.FILTER, "--jn-hash");
+        state.hashAlgorithm = parseHashAlgorithm(value);
+      }
+      case "hash-check" -> state.hashCheck = requireText(value, "--jn-hash-check");
+      case "encode-format" -> {
+        setMode(state, Mode.FILTER, "--jn-encode");
+        state.encodeFormat = parseCodecFormat(value);
+      }
+      case "decode-format" -> {
+        setMode(state, Mode.FILTER, "--jn-decode");
+        state.decodeFormat = parseCodecFormat(value);
+      }
       case "exclude" -> state.exclude = splitList(value, "--jn-exclude");
       case "report" -> state.reportFile = requireText(value, "--jn-report");
       case "report-format" -> state.reportFormat = parseReportFormat(value);
@@ -744,6 +771,22 @@ public final class CliParser {
                   + value
                   + "' (expected text, json or csv)");
     };
+  }
+
+  private static HashAlgorithm parseHashAlgorithm(String value) {
+    try {
+      return HashAlgorithm.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException(ex.getMessage());
+    }
+  }
+
+  private static CodecFormat parseCodecFormat(String value) {
+    try {
+      return CodecFormat.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException(ex.getMessage());
+    }
   }
 
   private static ProxyType parseProxyType(String value) {

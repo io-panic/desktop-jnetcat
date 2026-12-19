@@ -700,4 +700,58 @@ class ProfileLoaderTest {
     assertEquals(2, config.ping().count());
     assertTrue(config.endpoint().ports().isEmpty());
   }
+
+  @Test
+  void apply_filterProfile_hashImpliesFilterMode() throws IOException {
+    Path file =
+        writeProfile(
+            "hash.properties",
+            """
+        hash=sha256
+        hashCheck=2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+        """);
+
+    RunConfig.Builder builder = RunConfig.builder();
+    ProfileLoader.apply(file, builder);
+    RunConfig config = builder.build();
+
+    assertEquals(Mode.FILTER, config.mode());
+    assertEquals(HashAlgorithm.SHA256, config.filter().algorithm());
+    assertEquals(
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+        config.filter().expectedHash());
+  }
+
+  @Test
+  void apply_filterProfile_encodeAndDecode_implyFilterMode() throws IOException {
+    Path encode = writeProfile("encode.properties", "encode=base64url\n");
+    RunConfig.Builder encodeBuilder = RunConfig.builder();
+    ProfileLoader.apply(encode, encodeBuilder);
+    RunConfig encoded = encodeBuilder.build();
+    assertEquals(Mode.FILTER, encoded.mode());
+    assertEquals(CodecFormat.BASE64URL, encoded.filter().codec());
+    assertFalse(encoded.filter().decode());
+
+    Path decode = writeProfile("decode.properties", "decode=hex\n");
+    RunConfig.Builder decodeBuilder = RunConfig.builder();
+    ProfileLoader.apply(decode, decodeBuilder);
+    RunConfig decoded = decodeBuilder.build();
+    assertTrue(decoded.filter().decode());
+    assertEquals(CodecFormat.HEX, decoded.filter().codec());
+  }
+
+  @Test
+  void apply_filterProfileInvalidValues_throw() throws IOException {
+    Path badHash = writeProfile("bad-hash.properties", "hash=blake2\n");
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
+            () -> ProfileLoader.apply(badHash, RunConfig.builder()));
+    assertTrue(ex.getMessage().contains("Invalid 'hash'"), ex.getMessage());
+
+    Path badEncode = writeProfile("bad-encode.properties", "encode=rot13\n");
+    assertThrows(
+        ProfileLoader.ProfileException.class,
+        () -> ProfileLoader.apply(badEncode, RunConfig.builder()));
+  }
 }

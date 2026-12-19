@@ -11,6 +11,8 @@ jnc -l [options] <port>          listen as a server
 jnc --jn-http [options] [port]   serve the current directory over HTTP (static files)
 jnc --jn-nmap [options] <target> nmap-style scan: CIDR/ranges, top ports, service detection, reports
 jnc --jn-ping [options] <target...>      TCP ping benchmark: repeated connect timing, ranking, watchdog
+jnc --jn-hash <algo> [file...]           hash files or stdin (md5, sha1, sha256, sha384, sha512)
+jnc --jn-encode <fmt> [file]             encode base64, base64url or hex (--jn-decode reverses)
 jnc --jn-forward <local>=<host>:<port>   TCP port forwarding / pivot relay
 jnc --jn-proxy-server [options] <port>   SOCKS5 + HTTP CONNECT proxy server
 ```
@@ -71,6 +73,12 @@ jnc --jn-ping --jn-ports 443 --jn-ping-top 10 \   rank many numbered hosts (expl
     --jn-ping-template 'nordvpn%d.nordvpn.com' --jn-ping-range 2000-4000
 jnc --jn-ping --jn-ports 443 --jn-ping-loop --jn-ping-interval 5s vpn.example.com   watchdog UP/DOWN
 jnc --jn-ping --jn-ping-icmp --jn-ping-count 5 example.com    ICMP echo (OS ping), RTT + TTL
+
+jnc --jn-hash sha256 report.bin                        print "<hex>  report.bin" (sha256sum format)
+printf hello | jnc --jn-hash md5                       hash stdin (no file argument)
+jnc --jn-hash sha256 --jn-hash-check <hex> report.bin  validate: OK/MISMATCH on stderr, exit 1 on mismatch
+jnc --jn-encode base64 payload.bin -o payload.b64      base64 encode to a file
+jnc --jn-decode base64 -o payload.bin payload.b64      decode back to the original bytes
 
 jnc --jn-forward 127.0.0.1:8080=10.0.0.5:80     pivot: relay local port 8080 to 10.0.0.5:80
 jnc --jn-proxy-server 1080 --jn-bind 127.0.0.1  SOCKS5 + HTTP CONNECT proxy (proxychains, curl, browser)
@@ -215,6 +223,10 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | `--jn-ping-loop` | ping watchdog: probe the single target forever, one timestamped UP/DOWN line per cycle on stderr |
 | `--jn-ping-stop-on-up` | with `--jn-ping-loop`: stop at the first successful cycle |
 | `--jn-ping-fail-stop <n>` | with `--jn-ping-loop`: stop after n consecutive failed cycles |
+| `--jn-hash <algo>` | hash files or stdin (`md5`, `sha1`, `sha256`, `sha384`, `sha512`), prints `<hex>  <name>` (sha256sum format, lower case, no colons) |
+| `--jn-hash-check <hex>` | with `--jn-hash`: compare the digest (`:` separators, case and an optional `<algo>:` prefix accepted), `OK`/`MISMATCH` on stderr, exit 1 on mismatch |
+| `--jn-encode <fmt>` | encode one file or stdin: `base64`, `base64url` or `hex` to stdout or `-o` |
+| `--jn-decode <fmt>` | decode `base64`, `base64url` or `hex` (white space and hex `:` separators ignored) |
 | `--jn-forward <local>=<host>:<port>` | TCP port relay (repeatable): `[addr:]port=host:port`, multi-client |
 | `--jn-proxy-server <port>` | serve SOCKS5 (CONNECT) and HTTP CONNECT on one port (multi-client, `--ssl` listener) |
 
@@ -546,6 +558,44 @@ jnc --jn-ping --jn-ping-icmp --jn-ping-icmp-bin /usr/bin/ping example.com
   thousands of hosts prefer the TCP ping (or `--jn-ping-count 1`). Some minimal containers ship no
   `ping` binary at all: pass `--jn-ping-icmp-bin` or fall back to TCP ping.
 
+## Hashing and encodings (`--jn-hash`, `--jn-encode` / `--jn-decode`)
+
+Two local, one-shot stream filters built on `java.base` only (`MessageDigest`, `HexFormat`,
+`Base64`) — nothing is sent over the network and every network option is rejected.
+
+```
+jnc --jn-hash sha256 report.bin                       # sha256 report.bin (sha256sum format)
+printf hello | jnc --jn-hash md5                      # hash stdin
+jnc --jn-hash sha256 a.bin b.bin                      # one line per file
+jnc --jn-hash sha256 --jn-hash-check <hex> report.bin # validate: OK or MISMATCH, exit 1 on mismatch
+jnc --jn-encode base64 payload.bin -o payload.b64     # encode to a file
+jnc --jn-decode base64 -o payload.bin payload.b64     # decode back to the original bytes
+echo 'aGVsbG8=' | jnc --jn-decode base64              # hello
+jnc --jn-encode hex payload.bin && jnc --jn-decode hex payload.hex
+```
+
+* **Hash** (`--jn-hash <algo>`): `md5`, `sha1`, `sha256`, `sha384`, `sha512` (case-insensitive,
+  dashes optional: `SHA-256` works). Positional arguments are input files (`-` or no argument =
+  stdin); each input prints one line `<hex>  <name>` with lower case hex and no colons (the
+  `sha256sum` format; stdin is labelled `-`), streamed with an 8 KiB buffer so large files are
+  fine. `-o <file>` writes the lines to a file instead of stdout.
+* **Validation** (`--jn-hash-check <hex>`): the expected digest is compared to the computed one;
+  case, `:` separators (the format printed by `--jn-send`/`--jn-receive` and `openssl`) and an
+  optional `<algo>:` prefix are accepted, the length must match the algorithm (32/40/64/96/128
+  hex characters). The computed line still goes to stdout; `OK  <name> (<algo>)` or
+  `MISMATCH  <name> (<algo>): expected …, got …` goes to stderr. Exit code `0` when every input
+  matches, `1` on any mismatch (and on I/O errors, e.g. a missing file).
+* **Encodings** (`--jn-encode <fmt>` / `--jn-decode <fmt>`): formats `base64` (standard, padded),
+  `base64url` (URL-safe alphabet, unpadded) and `hex` (lower case, two characters per byte). One
+  input (a file, `-` or stdin), streamed to stdout or `-o <file>` (`--append-output` appends). The
+  encoded form has no line breaks and no trailing newline; decoding ignores white space (wrapped
+  base64 / line breaks) and hex decoding also ignores `:` separators. Invalid input (bad base64
+  character, non-hex character, odd number of hex digits) is an error on stderr with exit code `1`.
+* Only stdout data is written; the output is binary safe (redirect it or use `-o` for decoded
+  files). Profile keys: `hash`, `hashCheck`, `encode`, `decode` (they imply `mode=filter`).
+  Incompatible Ncat options (`-u`, `-l`, `-k`, `-m`, `-s/-p`, `-i/-d`, `-e/-c`, `--ssl`, `--proxy`,
+  `--jn-format`, `--jn-send/--jn-receive`…) are rejected with explicit messages.
+
 ## Pivoting: port forwarding and proxy
 
 ### TCP port forwarding (`--jn-forward`)
@@ -698,14 +748,16 @@ Other accepted fields: `exec`, `shExec`, `quotesFile`, `httpRoot`, `sourceAddres
 `sslCiphers`, `sslServername`, `sslAlpn`, `sendFile`, `receiveFile`, `timestamp`, `sslInfo`, `scanThreads`,
 `receiveLimit`, `nmap`, `service`, `topPorts`, `scanProfile`, `targets`, `targetFile`, `exclude`, `reportFile`,
 `reportFormat`, `reverseDns`, `pingCount`, `pingInterval`, `pingTop`, `pingLoop`, `pingStopOnUp`, `pingFailStop`,
-`pingTemplate`, `pingRange`, `pingIcmp`, `pingIcmpBin`, `forward`, `proxy`, `proxyType`, `proxyAuth`.
+`pingTemplate`, `pingRange`, `pingIcmp`, `pingIcmpBin`, `hash`, `hashCheck`, `encode`, `decode`, `forward`, `proxy`, `proxyType`, `proxyAuth`.
 Lists (`ports`, `allow`, `deny`, `sslCiphers`, `sslAlpn`, `targets`, `exclude`, `forward`) are comma separated
 (`ports=80, 8000-8002, ssh`); `ports` accepts service names like `--jn-ports`, `forward` takes
 `--jn-forward` specs (`forward=127.0.0.1:8080=10.0.0.5:80,8443=10.0.0.6:443`, implies `mode=forward` when
 no mode is set), `proxy=host:port`, `proxyType=http|socks5`, `proxyAuth=user:pass`. For ping profiles,
 `pingTemplate` and `pingRange` must be defined together (same rules as `--jn-ping-template` /
 `--jn-ping-range`; `mode=ping` plus a template needs no `host`); `pingIcmp=true` selects ICMP echo
-(no `ports` key) and `pingIcmpBin` overrides the ping executable.
+(no `ports` key) and `pingIcmpBin` overrides the ping executable. `hash=sha256` (+ optional
+`hashCheck`), `encode=base64|base64url|hex` or `decode=…` select the filter mode (implied when
+`mode` is absent).
 Enum values are case insensitive; an unknown field, a blank value or an invalid value is a configuration error.
 
 ```
@@ -727,7 +779,7 @@ jnc -f conf/options.properties -w 2 127.0.0.1 10081     # CLI overrides the prof
 | Grouped flags (`-zv`) and attached values (`-w5`) | identical |
 | `-p <port>` together with `-l` | accepted as listen port (GNU/busybox-style convenience) |
 | `-W <bytes>` | ⚠️ TCP client only, counts **bytes** (OpenBSD `-W` counts network packets) |
-| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root`, `--jn-nmap`, `--jn-service`, `--jn-ports`, `--jn-top-ports`, `--jn-scan-profile`, `--jn-target-file`, `--jn-exclude`, `--jn-report`, `--jn-report-format`, `--jn-reverse-dns`, `--jn-ping`, `--jn-ping-count`, `--jn-ping-interval`, `--jn-ping-top`, `--jn-ping-icmp`, `--jn-ping-icmp-bin`, `--jn-ping-template`, `--jn-ping-range`, `--jn-ping-loop`, `--jn-ping-stop-on-up`, `--jn-ping-fail-stop`, `--jn-forward`, `--jn-proxy-server` | ✅ JNetcat extensions (no Ncat equivalent) |
+| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root`, `--jn-nmap`, `--jn-service`, `--jn-ports`, `--jn-top-ports`, `--jn-scan-profile`, `--jn-target-file`, `--jn-exclude`, `--jn-report`, `--jn-report-format`, `--jn-reverse-dns`, `--jn-ping`, `--jn-ping-count`, `--jn-ping-interval`, `--jn-ping-top`, `--jn-ping-icmp`, `--jn-ping-icmp-bin`, `--jn-ping-template`, `--jn-ping-range`, `--jn-ping-loop`, `--jn-ping-stop-on-up`, `--jn-ping-fail-stop`, `--jn-hash`, `--jn-hash-check`, `--jn-encode`, `--jn-decode`, `--jn-forward`, `--jn-proxy-server` | ✅ JNetcat extensions (no Ncat equivalent) |
 | `--proxy <host:port>`, `--proxy-type http\|socks5`, `--proxy-auth <user:pass>` | ✅ HTTP CONNECT and SOCKS5 outbound (client and scan); ⚠️ `--proxy-type socks4` is rejected |
 | `-N` | accepted, no-op (already the default) |
 | `-b` | GNU netcat flag: UDP broadcast (not an Ncat option) |
@@ -789,6 +841,15 @@ jnc --jn-ping --jn-ping-icmp --jn-ping-count 5 -w 2s --jn-report ping-icmp.json 
 # ICMP watchdog, stop at the first reply, or use a specific ping executable
 jnc --jn-ping --jn-ping-icmp --jn-ping-loop --jn-ping-stop-on-up -w 1s vpn.example.com
 jnc --jn-ping --jn-ping-icmp --jn-ping-icmp-bin /usr/bin/ping example.com
+
+# Verify a received file against the SHA-256 printed by the sender (exit 1 on mismatch)
+jnc --jn-hash sha256 --jn-hash-check 'aa:bb:cc:…' report.bin
+
+# Encode/decode snippets without leaving the shell (stdin <-> stdout)
+printf 'hello' | jnc --jn-encode base64                    # aGVsbG8=
+printf 'aGVsbG8=' | jnc --jn-decode base64                 # hello
+printf 'hello' | jnc --jn-encode hex                       # 68656c6c6f
+printf '68656c6c6f' | jnc --jn-decode hex                   # hello
 
 # Same but skipping a few hosts and using the aggressive timing profile
 jnc --jn-nmap --jn-ports ssh,http,https,8080-8090 --jn-scan-profile T4 --jn-exclude 192.168.1.1,192.168.1.254 10.0.0.1-20
@@ -897,6 +958,13 @@ musl libc, no shared library) on Linux (see [BUILD.md](BUILD.md)).
   concurrent up to the scan threads; host name targets (and template ranges) are resolved
   concurrently, 64 lookups at a time. `--jn-ping-loop` requires a single target; `-w` defaults to
   10s, which is long for large sweeps — pass `-w 2s` when probing many public hosts.
+* Hash and encodings (`--jn-hash`, `--jn-encode`/`--jn-decode`): local stream filters only (8 KiB
+  buffers, no network); hashes are printed as lower case hex without colons (`sha256sum` format)
+  and checked case-insensitively with `:` separators and an optional `<algo>:` prefix; base64
+  encoding emits no line breaks and no trailing newline, decoding ignores white space, hex
+  decoding ignores white space and `:`. One input for encode/decode, one or more files for
+  `--jn-hash`. Network options (`-u`, `-l`, `-k`, `-m`, `-s/-p`, `--ssl`, `--proxy`, `-e/-c`,
+  scan/ping/http options) are rejected.
 * ICMP ping (`--jn-ping-icmp`): delegates every echo to the OS `ping` binary (one process per
   attempt, no raw sockets, no Java privileges); the output parser recognises reply lines by their
   `TTL` token or `= N ms` / `<1ms` time pattern, `<1ms` counts as 1.0 ms and a run with no reply
@@ -917,6 +985,7 @@ src/main/java/com/ioleak/jnetcat/
 │                         mode),
 │                         scan/ (port scan, nmap subset, service probes, report/ writers),
 │                         ping/ (TCP connect benchmark, watchdog, report/ writers),
+│                         filter/ (hash and base64/base64url/hex stream tools),
 │                         forward/ (TCP relay), proxy/ (SOCKS5 + HTTP CONNECT server, outbound
 │                         ProxyConnector), process/ (-e/-c), handler/
 ├── format/               OutputSink: raw, hex, silent, file dumps; ReportFormat
@@ -927,6 +996,13 @@ src/main/dist/            files copied as-is to target/dist (jnc.bat, jnc, conf/
 
 ## History
 
+* Unreleased — hash and encoding filters: `--jn-hash md5|sha1|sha256|sha384|sha512` prints
+  `<hex>  <name>` (sha256sum format, files or stdin) and `--jn-hash-check <hex>` validates it
+  (`OK`/`MISMATCH` on stderr, exit 1 on mismatch, `:` separators and `<algo>:` prefix accepted);
+  `--jn-encode`/`--jn-decode` convert one file or stdin to stdout or `-o` in `base64`,
+  `base64url` or `hex` (white space and hex `:` ignored on decode, invalid input is an error);
+  profile keys `hash`, `hashCheck`, `encode`, `decode` (implied `mode=filter`), network options
+  rejected, still zero dependency outside `java.base` (`MessageDigest`, `HexFormat`, `Base64`).
 * Unreleased — TCP ping benchmark (`--jn-ping`): repeated TCP connect timing per target
   (`--jn-ping-count`, `--jn-ping-interval`), ranking by average latency with min/avg/median/max and
   loss (`--jn-ping-top` truncates stdout), explicit numbered host templates

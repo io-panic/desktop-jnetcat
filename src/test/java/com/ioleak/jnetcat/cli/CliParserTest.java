@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ioleak.jnetcat.config.AddressFamily;
+import com.ioleak.jnetcat.config.CodecFormat;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.ForwardSpec;
+import com.ioleak.jnetcat.config.HashAlgorithm;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.ProxyType;
@@ -739,5 +741,40 @@ class CliParserTest {
     assertEquals(Mode.PING, options.mode());
     assertTrue(options.pingIcmp());
     assertEquals("/usr/bin/ping", options.pingIcmpBin());
+  }
+
+  @Test
+  void parse_filterOptions_areMapped() {
+    CliOptions options =
+        parser.parse(new String[] {"--jn-hash", "SHA-256", "--jn-hash-check", "abcd", "a.bin"});
+
+    assertEquals(Mode.FILTER, options.mode());
+    assertEquals(HashAlgorithm.SHA256, options.hashAlgorithm());
+    assertEquals("abcd", options.hashCheck());
+    assertEquals(List.of("a.bin"), options.positionals());
+
+    CliOptions encode = parser.parse(new String[] {"--jn-encode", "base64", "in.bin"});
+    assertEquals(Mode.FILTER, encode.mode());
+    assertEquals(CodecFormat.BASE64, encode.encodeFormat());
+
+    CliOptions decode = parser.parse(new String[] {"--jn-decode", "hex"});
+    assertEquals(Mode.FILTER, decode.mode());
+    assertEquals(CodecFormat.HEX, decode.decodeFormat());
+  }
+
+  @Test
+  void parse_invalidHashOrFormat_throws() {
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-hash", "blake2", "a.bin"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-encode", "rot13", "a.bin"}));
+  }
+
+  @Test
+  void parse_filterWithNetworkMode_isMutuallyExclusive() {
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-hash", "md5", "-l", "9000"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-encode", "hex", "-z", "h"}));
   }
 }

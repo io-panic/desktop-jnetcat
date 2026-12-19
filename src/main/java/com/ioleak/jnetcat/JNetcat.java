@@ -12,6 +12,7 @@ import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ScanOptions;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.filter.FilterTool;
 import com.ioleak.jnetcat.core.forward.TcpForwarder;
 import com.ioleak.jnetcat.core.http.HttpFetchTool;
 import com.ioleak.jnetcat.core.http.HttpFileServer;
@@ -111,6 +112,10 @@ public final class JNetcat {
       return runHttp(config, out, err, stdin);
     }
 
+    if (config.isFilter()) {
+      return runFilter(config, out, err, stdin);
+    }
+
     OutputSink sink;
     try {
       sink = OutputSinks.create(config.output(), out);
@@ -144,6 +149,8 @@ public final class JNetcat {
                     "HTTP request mode is handled before creating a tool");
             case PING ->
                 throw new IllegalStateException("Ping mode is handled before creating a tool");
+            case FILTER ->
+                throw new IllegalStateException("Filter mode is handled before creating a tool");
           };
     } catch (IOException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
@@ -240,6 +247,18 @@ public final class JNetcat {
     Log.setVerbosity(verbosity);
   }
 
+  private static int runFilter(
+      RunConfig config, PrintStream out, PrintStream err, InputStream stdin) {
+    FilterTool tool = new FilterTool(config, stdin);
+    try {
+      return tool.execute(out, err);
+    } catch (IOException | IllegalArgumentException ex) {
+      err.println("error: " + ex.getMessage());
+      LOG.debug("Filter tool failed", ex);
+      return 1;
+    }
+  }
+
   private static int runPing(RunConfig config, PrintStream out, PrintStream err) {
     Pinger pinger = config.ping().icmp() ? new IcmpPinger(config) : new TcpPinger(config);
     try {
@@ -314,6 +333,13 @@ public final class JNetcat {
   private static void validateForRun(RunConfig config) {
     if (config.transfer().isSend() && !Files.isRegularFile(config.transfer().sendFile())) {
       throw new IllegalArgumentException("Send file not found: " + config.transfer().sendFile());
+    }
+    if (config.isFilter()) {
+      for (String input : config.filter().inputs()) {
+        if (!"-".equals(input) && !Files.isRegularFile(Path.of(input))) {
+          throw new IllegalArgumentException("File not found: " + input);
+        }
+      }
     }
     if (config.isHttpClient()
         && config.http().body().kind() == HttpClientOptions.BodyKind.FILE

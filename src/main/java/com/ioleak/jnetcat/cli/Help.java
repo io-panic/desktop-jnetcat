@@ -16,6 +16,8 @@ public final class Help {
           jnc --jn-http [options] [port]  serve the current directory over HTTP (static files)
           jnc --jn-curl [options] <url>   issue one HTTP request (curl-like subset)
           jnc --jn-ping [options] <target...>  TCP connect benchmark / watchdog (latency ranking)
+          jnc --jn-hash <algo> [file...]  hash files or stdin (md5, sha1, sha256, sha384, sha512)
+          jnc --jn-encode <fmt> [file]    encode base64, base64url or hex (--jn-decode reverses)
 
         Options (netcat / Ncat compatible):
           -4, --ipv4                  IPv4 addresses only
@@ -110,6 +112,12 @@ public final class Help {
                                       UP/DOWN line per cycle on stderr (stdout stays clean)
               --jn-ping-stop-on-up    with --jn-ping-loop: stop at the first successful cycle
               --jn-ping-fail-stop <n> with --jn-ping-loop: stop after n consecutive failed cycles
+              --jn-hash <algo>        hash files or stdin: md5, sha1, sha256, sha384, sha512
+                                      (prints "<hex>  <name>", sha256sum format; no file = stdin)
+              --jn-hash-check <hex>   with --jn-hash: compare the digest (OK/MISMATCH on stderr,
+                                      exit code 1 on mismatch; ':' separators and <algo>: accepted)
+              --jn-encode <fmt>       encode a file or stdin: base64, base64url or hex
+              --jn-decode <fmt>       decode base64, base64url or hex (white space / ':' accepted)
               --jn-forward <local>=<host>:<port>  TCP relay (repeatable): listen on <local> (port or
                                       addr:port) and forward every client to <host>:<port>; -m, -w, -i,
                                       --allow/--deny and --jn-bind apply (plain TCP)
@@ -163,6 +171,14 @@ public final class Help {
         --jn-ping-icmp swaps the TCP handshake for an OS ICMP echo (one ping process per attempt,
         no port, no --proxy/-s/-I/-O); TTL is reported when the reply carries one. Plain TCP ping
         only (no -u, --ssl).
+
+        Hashing and encodings: jnc --jn-hash sha256 file.bin (or stdin when no file is given)
+        prints "<hex>  <name>" (sha256sum format); --jn-hash-check <hex> validates the digest,
+        prints OK or MISMATCH on stderr and exits 1 on a mismatch. --jn-encode base64|base64url|
+        hex and --jn-decode convert one file or stdin to stdout or -o <file> (--append-output
+        appends); decoding accepts white space (wrapped base64) and hex ':' separators. Local
+        only: all network options (-u, -l, --ssl, --proxy, -e/-c, --jn-* network modes...) are
+        rejected. Exit codes: 0 success, 1 error (network, usage, configuration, mismatch).
 
         Pivoting: jnc --jn-forward 8080=10.0.0.5:80 relays TCP clients to a fixed target;
         jnc --jn-proxy-server 1080 --jn-bind 127.0.0.1 serves SOCKS5 and HTTP CONNECT on one

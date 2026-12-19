@@ -2,8 +2,10 @@ package com.ioleak.jnetcat.cli;
 
 import com.ioleak.jnetcat.config.AccessPolicy;
 import com.ioleak.jnetcat.config.AddressFamily;
+import com.ioleak.jnetcat.config.CodecFormat;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.ForwardSpec;
+import com.ioleak.jnetcat.config.HashAlgorithm;
 import com.ioleak.jnetcat.config.HttpClientOptions;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.PortRange;
@@ -117,7 +119,11 @@ public record CliOptions(
     String pingTemplate,
     String pingRange,
     boolean pingIcmp,
-    String pingIcmpBin) {
+    String pingIcmpBin,
+    HashAlgorithm hashAlgorithm,
+    String hashCheck,
+    CodecFormat encodeFormat,
+    CodecFormat decodeFormat) {
 
   private static final int DEFAULT_NMAP_TOP_PORTS = 100;
 
@@ -328,6 +334,18 @@ public record CliOptions(
     if (pingIcmpBin != null) {
       builder.pingIcmpBinary(pingIcmpBin);
     }
+    if (hashAlgorithm != null) {
+      builder.hashAlgorithm(hashAlgorithm);
+    }
+    if (hashCheck != null) {
+      builder.hashCheck(hashCheck);
+    }
+    if (encodeFormat != null) {
+      builder.encodeFormat(encodeFormat);
+    }
+    if (decodeFormat != null) {
+      builder.decodeFormat(decodeFormat);
+    }
     if (!forwards.isEmpty()) {
       builder.forwards(forwards);
     }
@@ -368,9 +386,14 @@ public record CliOptions(
     }
     validateScanOptions(effectiveMode);
     validatePingOptions(builder, effectiveMode);
+    validateFilterOptions(effectiveMode);
     validateProxyOptions(builder, effectiveMode);
     if (effectiveMode == Mode.HTTP_CLIENT) {
       applyHttpClientOptions(builder);
+      return;
+    }
+    if (effectiveMode == Mode.FILTER) {
+      applyFilterOptions(builder);
       return;
     }
     boolean nmapMode = builder.isScanNmap();
@@ -487,6 +510,166 @@ public record CliOptions(
     }
     if (builder.pingIcmp() && portsSpec != null) {
       throw new CliException("--jn-ports is not used with --jn-ping-icmp (ICMP has no port)");
+    }
+  }
+
+  private void validateFilterOptions(Mode effectiveMode) {
+    if (effectiveMode == Mode.FILTER) {
+      return;
+    }
+    if (hashCheck != null) {
+      throw new CliException("--jn-hash-check requires --jn-hash <algorithm>");
+    }
+    List<String> filterOnly = new ArrayList<>();
+    if (hashAlgorithm != null) {
+      filterOnly.add("--jn-hash");
+    }
+    if (encodeFormat != null) {
+      filterOnly.add("--jn-encode");
+    }
+    if (decodeFormat != null) {
+      filterOnly.add("--jn-decode");
+    }
+    if (!filterOnly.isEmpty()) {
+      throw new CliException(
+          "Options "
+              + String.join(", ", filterOnly)
+              + " require --jn-hash, --jn-encode or --jn-decode");
+    }
+  }
+
+  private void applyFilterOptions(RunConfig.Builder builder) {
+    rejectUnsupportedFilterOptions();
+    builder.filterInputs(positionals);
+  }
+
+  private void rejectUnsupportedFilterOptions() {
+    List<String> unsupported = new ArrayList<>();
+    if (protocol == Protocol.UDP) {
+      unsupported.add("-u/--udp");
+    }
+    if (family != null) {
+      unsupported.add("-4/-6");
+    }
+    if (Boolean.TRUE.equals(nodns)) {
+      unsupported.add("-n/--nodns");
+    }
+    if (Boolean.TRUE.equals(keepOpen)) {
+      unsupported.add("-k/--keep-open");
+    }
+    if (Boolean.TRUE.equals(noShutdown)) {
+      unsupported.add("--no-shutdown");
+    }
+    if (Boolean.TRUE.equals(recvOnly)) {
+      unsupported.add("--recv-only");
+    }
+    if (Boolean.TRUE.equals(sendOnly)) {
+      unsupported.add("--send-only");
+    }
+    if (Boolean.TRUE.equals(crlf)) {
+      unsupported.add("-C/--crlf");
+    }
+    if (source != null) {
+      unsupported.add("-s/--source");
+    }
+    if (sourcePort != null) {
+      unsupported.add("-p/--source-port");
+    }
+    if (idleTimeout != null) {
+      unsupported.add("-i/--idle-timeout");
+    }
+    if (delay != null) {
+      unsupported.add("-d/--delay");
+    }
+    if (quitAfterEof != null) {
+      unsupported.add("-q");
+    }
+    if (execMode != null) {
+      unsupported.add("-e/-c");
+    }
+    if (hexDumpFile != null) {
+      unsupported.add("-x/--hex-dump");
+    }
+    if (outputFormat != null) {
+      unsupported.add("--jn-format");
+    }
+    if (handlerKind != null) {
+      unsupported.add("--jn-handler");
+    }
+    if (quotesFile != null) {
+      unsupported.add("--jn-quotes");
+    }
+    if (httpRoot != null) {
+      unsupported.add("--jn-root");
+    }
+    if (maxConnections != null) {
+      unsupported.add("-m/--max-conns");
+    }
+    if (receiveBufferSize != null) {
+      unsupported.add("-I/--receive-buffer");
+    }
+    if (sendBufferSize != null) {
+      unsupported.add("-O/--send-buffer");
+    }
+    if (broadcast) {
+      unsupported.add("-b");
+    }
+    if (allow != null || allowFile != null) {
+      unsupported.add("--allow/--allowfile");
+    }
+    if (deny != null || denyFile != null) {
+      unsupported.add("--deny/--denyfile");
+    }
+    if (ssl) {
+      unsupported.add("--ssl");
+    }
+    if (sslServername != null) {
+      unsupported.add("--ssl-servername");
+    }
+    if (sslAlpn != null) {
+      unsupported.add("--ssl-alpn");
+    }
+    if (sendFile != null) {
+      unsupported.add("--jn-send");
+    }
+    if (receiveFile != null) {
+      unsupported.add("--jn-receive");
+    }
+    if (timestamp) {
+      unsupported.add("--jn-timestamp");
+    }
+    if (sslInfo) {
+      unsupported.add("--jn-tls-info");
+    }
+    if (receiveLimit != null) {
+      unsupported.add("-W/--recv-limit");
+    }
+    if (proxyHost != null) {
+      unsupported.add("--proxy");
+    }
+    if (proxyType != null) {
+      unsupported.add("--proxy-type");
+    }
+    if (proxyUsername != null) {
+      unsupported.add("--proxy-auth");
+    }
+    if (proxyServerPort != null) {
+      unsupported.add("--jn-proxy-server");
+    }
+    if (!forwards.isEmpty()) {
+      unsupported.add("--jn-forward");
+    }
+    if (httpMethod != null || httpData != null || httpHeaders != null) {
+      unsupported.add("-X/--data/-H");
+    }
+    if (httpTimeout != null) {
+      unsupported.add("--timeout");
+    }
+    if (!unsupported.isEmpty()) {
+      throw new CliException(
+          "Options "
+              + String.join(", ", unsupported)
+              + " are not supported with --jn-hash/--jn-encode/--jn-decode");
     }
   }
 
@@ -936,6 +1119,7 @@ public record CliOptions(
           throw new CliException(
               "HTTP request mode accepts a single URL argument (use --jn-curl <url>)");
       case PING -> throw new CliException("Ping mode arguments are handled as multi-targets");
+      case FILTER -> throw new CliException("Filter mode arguments are handled separately");
     };
   }
 

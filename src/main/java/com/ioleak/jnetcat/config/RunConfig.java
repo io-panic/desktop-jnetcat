@@ -26,7 +26,8 @@ public record RunConfig(
     PingOptions ping,
     ForwardConfig forward,
     ProxyConfig proxy,
-    HttpClientOptions http) {
+    HttpClientOptions http,
+    FilterOptions filter) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
@@ -54,13 +55,15 @@ public record RunConfig(
         || ping == null
         || forward == null
         || proxy == null
-        || http == null) {
+        || http == null
+        || filter == null) {
       throw new IllegalArgumentException(
-          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, ping, forward, proxy and http configurations are required");
+          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, ping, forward, proxy, http and filter configurations are required");
     }
     if (endpoint.ports().isEmpty()
         && mode != Mode.FORWARD
         && mode != Mode.HTTP_CLIENT
+        && mode != Mode.FILTER
         && !(mode == Mode.PING && ping.icmp())) {
       throw new IllegalArgumentException("port is required");
     }
@@ -201,6 +204,29 @@ public record RunConfig(
               "-I/-O socket buffers are not supported with --jn-ping-icmp");
         }
       }
+    }
+
+    if (mode == Mode.FILTER) {
+      if (filter.algorithm() == null && filter.codec() == null) {
+        throw new IllegalArgumentException(
+            "filter mode requires --jn-hash <algorithm>, --jn-encode <format> or --jn-decode <format>");
+      }
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("--jn-hash/--jn-encode/--jn-decode do not use -u/--udp");
+      }
+      if (tls.enabled()) {
+        throw new IllegalArgumentException(
+            "--ssl is not supported with --jn-hash/--jn-encode/--jn-decode");
+      }
+      if (proxy.enabled()) {
+        throw new IllegalArgumentException(
+            "--proxy is not supported with --jn-hash/--jn-encode/--jn-decode");
+      }
+    }
+    if (mode != Mode.FILTER && filter.hasOptions()) {
+      throw new IllegalArgumentException(
+          "hash and codec options (--jn-hash, --jn-hash-check, --jn-encode, --jn-decode) require "
+              + "--jn-hash, --jn-encode or --jn-decode");
     }
 
     if (!forward.specs().isEmpty() && mode != Mode.FORWARD) {
@@ -464,6 +490,10 @@ public record RunConfig(
     return mode == Mode.PING;
   }
 
+  public boolean isFilter() {
+    return mode == Mode.FILTER;
+  }
+
   /** Single destination or listen port (client and server modes). */
   public int port() {
     return endpoint.ports().get(0).low();
@@ -559,6 +589,11 @@ public record RunConfig(
     private HostTemplate pingTemplate;
     private boolean pingIcmp;
     private String pingIcmpBinary;
+    private HashAlgorithm filterHash;
+    private String filterHashCheck;
+    private CodecFormat filterEncode;
+    private CodecFormat filterDecode;
+    private List<String> filterInputs;
     private List<ForwardSpec> forwards;
     private ProxyType proxyType;
     private String proxyHost;
@@ -918,6 +953,31 @@ public record RunConfig(
       return this;
     }
 
+    public Builder hashAlgorithm(HashAlgorithm v) {
+      this.filterHash = v;
+      return this;
+    }
+
+    public Builder hashCheck(String v) {
+      this.filterHashCheck = v;
+      return this;
+    }
+
+    public Builder encodeFormat(CodecFormat v) {
+      this.filterEncode = v;
+      return this;
+    }
+
+    public Builder decodeFormat(CodecFormat v) {
+      this.filterDecode = v;
+      return this;
+    }
+
+    public Builder filterInputs(List<String> v) {
+      this.filterInputs = v == null ? null : List.copyOf(v);
+      return this;
+    }
+
     public Builder forwards(List<ForwardSpec> v) {
       this.forwards = v == null ? null : List.copyOf(v);
       return this;
@@ -1015,7 +1075,18 @@ public record RunConfig(
               pingIcmpBinary),
           new ForwardConfig(forwards),
           new ProxyConfig(proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword),
-          httpClient);
+          httpClient,
+          filterOptions());
+    }
+
+    private FilterOptions filterOptions() {
+      if (filterEncode != null && filterDecode != null) {
+        throw new IllegalArgumentException(
+            "Options --jn-encode and --jn-decode are mutually exclusive");
+      }
+      CodecFormat codec = filterEncode != null ? filterEncode : filterDecode;
+      boolean decode = filterDecode != null;
+      return new FilterOptions(filterHash, filterHashCheck, codec, decode, filterInputs);
     }
   }
 }
