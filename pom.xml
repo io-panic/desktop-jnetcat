@@ -246,6 +246,7 @@
                 <buildArg>--no-fallback</buildArg>
                 <buildArg>-H:+ReportExceptionStackTraces</buildArg>
                 <buildArg>-Djnetcat.version=${project.version}</buildArg>
+                <buildArg>--initialize-at-build-time=com.ioleak.jnetcat.BuildInfo</buildArg>
               </buildArgs>
             </configuration>
           </plugin>
