@@ -245,6 +245,7 @@
               <buildArgs>
                 <buildArg>--no-fallback</buildArg>
                 <buildArg>-H:+ReportExceptionStackTraces</buildArg>
+                <buildArg>-Djnetcat.version=${project.version}</buildArg>
               </buildArgs>
             </configuration>
           </plugin>

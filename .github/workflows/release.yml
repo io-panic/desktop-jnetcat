@@ -54,7 +54,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw '--help failed' }
 
           $echoLog = Join-Path $env:RUNNER_TEMP 'echo-server.log'
-          $server = Start-Process -FilePath $exe -ArgumentList @('-l', '-k', '--jn-handler', 'echo', '127.0.0.1', '19001') -PassThru -RedirectStandardOutput $echoLog -RedirectStandardError "$echoLog.err"
+          $server = Start-Process -FilePath $exe -ArgumentList @('-l', '-k', '--jn-handler', 'echo', '--jn-bind', '127.0.0.1', '19001') -PassThru -RedirectStandardOutput $echoLog -RedirectStandardError "$echoLog.err"
           try {
             $reply = ''
             for ($i = 0; $i -lt 5 -and $reply -notmatch 'hello-native'; $i++) {
@@ -70,7 +70,7 @@ jobs:
           }
 
           $tlsLog = Join-Path $env:RUNNER_TEMP 'tls-server.log'
-          $tlsServer = Start-Process -FilePath $exe -ArgumentList @('-l', '-k', '--ssl', '--ssl-cert', 'src/test/resources/tls/server.crt', '--ssl-key', 'src/test/resources/tls/server.key', '--jn-handler', 'echo', '127.0.0.1', '19443') -PassThru -RedirectStandardOutput $tlsLog -RedirectStandardError "$tlsLog.err"
+          $tlsServer = Start-Process -FilePath $exe -ArgumentList @('-l', '-k', '--ssl', '--ssl-cert', 'src/test/resources/tls/server.crt', '--ssl-key', 'src/test/resources/tls/server.key', '--jn-handler', 'echo', '--jn-bind', '127.0.0.1', '19443') -PassThru -RedirectStandardOutput $tlsLog -RedirectStandardError "$tlsLog.err"
           try {
             $tlsReply = ''
             for ($i = 0; $i -lt 5 -and $tlsReply -notmatch 'hello-tls'; $i++) {

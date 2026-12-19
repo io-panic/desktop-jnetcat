@@ -244,6 +244,10 @@ public final class JNetcat {
 
   public static String version() {
     String version = JNetcat.class.getPackage().getImplementationVersion();
+    if (version == null) {
+      // Set at native-image build time (-Djnetcat.version), absent from the jar manifest
+      version = System.getProperty("jnetcat.version");
+    }
     return version == null ? DEV_VERSION : version;
   }
 }
