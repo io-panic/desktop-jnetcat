@@ -12,6 +12,5 @@ public interface OutputSink {
   void flush();
 
   /** Releases the underlying resources (file dumps). Default: nothing to do. */
-  default void close() {
-  }
+  default void close() {}
 }

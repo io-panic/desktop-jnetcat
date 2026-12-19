@@ -2,9 +2,7 @@ package com.ioleak.jnetcat.config;
 
 import java.util.stream.IntStream;
 
-/**
- * A single port ({@code low == high}) or an inclusive port range (used with {@code -z}).
- */
+/** A single port ({@code low == high}) or an inclusive port range (used with {@code -z}). */
 public record PortRange(int low, int high) {
 
   public PortRange {
@@ -15,7 +13,8 @@ public record PortRange(int low, int high) {
       throw new IllegalArgumentException("port must be between 0 and 65535 (got " + high + ")");
     }
     if (low > high) {
-      throw new IllegalArgumentException("invalid port range " + low + "-" + high + " (start is greater than end)");
+      throw new IllegalArgumentException(
+          "invalid port range " + low + "-" + high + " (start is greater than end)");
     }
   }
 

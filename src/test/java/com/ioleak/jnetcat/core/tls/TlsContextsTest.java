@@ -1,18 +1,5 @@
 package com.ioleak.jnetcat.core.tls;
 
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.List;
-
-import javax.net.ssl.SNIHostName;
-import javax.net.ssl.SSLParameters;
-import javax.net.ssl.SNIServerName;
-
-import org.junit.jupiter.api.Test;
-
-import com.ioleak.jnetcat.config.TlsConfig;
-import com.ioleak.jnetcat.testsupport.TlsFixtures;
-
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,11 +8,22 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ioleak.jnetcat.config.TlsConfig;
+import com.ioleak.jnetcat.testsupport.TlsFixtures;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import javax.net.ssl.SNIHostName;
+import javax.net.ssl.SNIServerName;
+import javax.net.ssl.SSLParameters;
+import org.junit.jupiter.api.Test;
+
 class TlsContextsTest {
 
   @Test
   void verificationName_serverNameOverridesTarget() {
-    TlsConfig withName = new TlsConfig(true, null, null, null, true, List.of(), "www.example.com", List.of());
+    TlsConfig withName =
+        new TlsConfig(true, null, null, null, true, List.of(), "www.example.com", List.of());
     TlsConfig noName = new TlsConfig(true, null, null, null, true, List.of(), null, List.of());
 
     assertEquals("www.example.com", TlsContexts.verificationName(withName, "10.0.0.1"));
@@ -34,8 +32,16 @@ class TlsContextsTest {
 
   @Test
   void parameters_client_setsAlpnCiphersEndpointIdentificationAndSni() {
-    TlsConfig tls = new TlsConfig(true, null, null, null, true,
-            List.of("TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256"), "example.com", List.of("h2", "http/1.1"));
+    TlsConfig tls =
+        new TlsConfig(
+            true,
+            null,
+            null,
+            null,
+            true,
+            List.of("TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256"),
+            "example.com",
+            List.of("h2", "http/1.1"));
 
     SSLParameters parameters = TlsContexts.parameters(tls, false, "example.com");
 
@@ -71,10 +77,19 @@ class TlsContextsTest {
 
   @Test
   void parameters_server_needsClientAuthOnlyWithTrustFile() {
-    TlsConfig withTrust = new TlsConfig(true, TlsFixtures.cert(), TlsFixtures.key(), TlsFixtures.cert(),
-            true, List.of(), null, List.of());
-    TlsConfig withoutTrust = new TlsConfig(true, TlsFixtures.cert(), TlsFixtures.key(), null,
-            true, List.of(), null, List.of());
+    TlsConfig withTrust =
+        new TlsConfig(
+            true,
+            TlsFixtures.cert(),
+            TlsFixtures.key(),
+            TlsFixtures.cert(),
+            true,
+            List.of(),
+            null,
+            List.of());
+    TlsConfig withoutTrust =
+        new TlsConfig(
+            true, TlsFixtures.cert(), TlsFixtures.key(), null, true, List.of(), null, List.of());
 
     assertTrue(TlsContexts.parameters(withTrust, true, null).getNeedClientAuth());
     assertFalse(TlsContexts.parameters(withoutTrust, true, null).getNeedClientAuth());
@@ -91,7 +106,9 @@ class TlsContextsTest {
 
   @Test
   void context_serverWithFixtures_isCreated() throws Exception {
-    TlsConfig tls = new TlsConfig(true, TlsFixtures.cert(), TlsFixtures.key(), null, true, List.of(), null, List.of());
+    TlsConfig tls =
+        new TlsConfig(
+            true, TlsFixtures.cert(), TlsFixtures.key(), null, true, List.of(), null, List.of());
 
     assertNotNull(TlsContexts.context(tls, true));
     assertNotNull(TlsContexts.context(tls, false));
@@ -99,8 +116,16 @@ class TlsContextsTest {
 
   @Test
   void context_missingCertFile_throwsIOException() {
-    TlsConfig tls = new TlsConfig(true, Path.of("missing.crt"), TlsFixtures.key(), null,
-            true, List.of(), null, List.of());
+    TlsConfig tls =
+        new TlsConfig(
+            true,
+            Path.of("missing.crt"),
+            TlsFixtures.key(),
+            null,
+            true,
+            List.of(),
+            null,
+            List.of());
 
     IOException ex = assertThrows(IOException.class, () -> TlsContexts.context(tls, true));
 

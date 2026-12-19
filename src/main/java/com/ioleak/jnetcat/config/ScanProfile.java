@@ -4,8 +4,8 @@ import java.util.Locale;
 
 /**
  * Scan timing profiles (Nmap-style {@code -T0..-T5}): concurrency, delay between probes and
- * service-probe read timeout. Explicit {@code --jn-scan-threads}, {@code -d} and {@code -i}
- * values always take precedence over the profile.
+ * service-probe read timeout. Explicit {@code --jn-scan-threads}, {@code -d} and {@code -i} values
+ * always take precedence over the profile.
  */
 public enum ScanProfile {
 
@@ -53,11 +53,14 @@ public enum ScanProfile {
   public static ScanProfile parse(String value) {
     String candidate = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     for (ScanProfile profile : values()) {
-      if (profile.name().toLowerCase(Locale.ROOT).equals(candidate) || profile.label.equals(candidate)) {
+      if (profile.name().toLowerCase(Locale.ROOT).equals(candidate)
+          || profile.label.equals(candidate)) {
         return profile;
       }
     }
-    throw new IllegalArgumentException("Invalid scan profile '" + value
+    throw new IllegalArgumentException(
+        "Invalid scan profile '"
+            + value
             + "' (expected T0-T5 or paranoid, sneaky, polite, normal, aggressive, insane)");
   }
 }

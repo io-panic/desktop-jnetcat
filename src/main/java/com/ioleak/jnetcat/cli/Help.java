@@ -4,8 +4,7 @@ import com.ioleak.jnetcat.util.PortServices;
 
 public final class Help {
 
-  private Help() {
-  }
+  private Help() {}
 
   public static String usage(String version) {
     return """
@@ -126,6 +125,7 @@ public final class Help {
         Note: -m is --max-conns as in Ncat (not the OpenBSD minttl option).
 
         Exit codes: 0 success, 1 error (network, usage or configuration, scan with no open port).
-        """.formatted(version, PortServices.size());
+        """
+        .formatted(version, PortServices.size());
   }
 }

@@ -1,27 +1,24 @@
 package com.ioleak.jnetcat.config;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.cli.CliParser;
+import com.ioleak.jnetcat.format.OutputFormat;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.ioleak.jnetcat.cli.CliParser;
-import com.ioleak.jnetcat.format.OutputFormat;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class ProfileLoaderTest {
 
-  @TempDir
-  Path tempDir;
+  @TempDir Path tempDir;
 
   private Path writeProfile(String name, String content) throws IOException {
     Path file = tempDir.resolve(name);
@@ -31,7 +28,10 @@ class ProfileLoaderTest {
 
   @Test
   void apply_scanProfile_appliesNmapFields() throws IOException {
-    Path file = writeProfile("scan.properties", """
+    Path file =
+        writeProfile(
+            "scan.properties",
+            """
         mode = scan
         nmap = true
         service = true
@@ -51,36 +51,49 @@ class ProfileLoaderTest {
     assertTrue(config.scan().nmap());
     assertTrue(config.scan().service());
     assertEquals(ScanProfile.T4, config.scan().effectiveProfile());
-    assertEquals(List.of(80, 443, 22, 21, 25), config.endpoint().ports().stream()
-            .flatMap(range -> range.ports().boxed()).toList());
+    assertEquals(
+        List.of(80, 443, 22, 21, 25),
+        config.endpoint().ports().stream().flatMap(range -> range.ports().boxed()).toList());
     assertEquals(List.of("10.0.0.1", "10.0.0.2"), config.scan().targets());
     assertEquals("10.0.0.1", config.endpoint().host());
     assertEquals(List.of("10.0.0.1"), config.scan().exclude());
     assertEquals(Path.of("scan.json"), config.scan().reportFile());
-    assertEquals(com.ioleak.jnetcat.format.ReportFormat.JSON, config.scan().effectiveReportFormat());
+    assertEquals(
+        com.ioleak.jnetcat.format.ReportFormat.JSON, config.scan().effectiveReportFormat());
   }
 
   @Test
   void apply_scanProfileInvalidValues_throwProfileException() throws IOException {
-    Path badProfile = writeProfile("bad-scan.properties", "mode=scan\nscanProfile=T9\nhost=h\nports=80\n");
-    ProfileLoader.ProfileException profileEx = assertThrows(ProfileLoader.ProfileException.class,
+    Path badProfile =
+        writeProfile("bad-scan.properties", "mode=scan\nscanProfile=T9\nhost=h\nports=80\n");
+    ProfileLoader.ProfileException profileEx =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(badProfile, RunConfig.builder()));
     assertTrue(profileEx.getMessage().contains("scanProfile"), profileEx.getMessage());
 
     Path badTop = writeProfile("bad-top.properties", "mode=scan\ntopPorts=9999\nhost=h\n");
-    ProfileLoader.ProfileException topEx = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException topEx =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(badTop, RunConfig.builder()));
     assertTrue(topEx.getMessage().contains("topPorts"), topEx.getMessage());
 
-    Path badFormat = writeProfile("bad-format.properties", "mode=scan\nreportFormat=xml\nhost=h\nports=80\n");
-    ProfileLoader.ProfileException formatEx = assertThrows(ProfileLoader.ProfileException.class,
+    Path badFormat =
+        writeProfile("bad-format.properties", "mode=scan\nreportFormat=xml\nhost=h\nports=80\n");
+    ProfileLoader.ProfileException formatEx =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(badFormat, RunConfig.builder()));
     assertTrue(formatEx.getMessage().contains("reportFormat"), formatEx.getMessage());
   }
 
   @Test
   void apply_pivotProfileKeys_applied() throws IOException {
-    Path proxyProfile = writeProfile("proxy.properties", """
+    Path proxyProfile =
+        writeProfile(
+            "proxy.properties",
+            """
         mode = proxy
         host = 127.0.0.1
         ports = 1080
@@ -97,7 +110,10 @@ class ProfileLoaderTest {
     assertEquals("user", proxy.proxy().username());
     assertEquals("pass", proxy.proxy().password());
 
-    Path forwardProfile = writeProfile("forward.properties", """
+    Path forwardProfile =
+        writeProfile(
+            "forward.properties",
+            """
         forward = 127.0.0.1:8080=10.0.0.5:80,8443=10.0.0.6:443
         """);
     RunConfig.Builder forwardBuilder = RunConfig.builder();
@@ -109,7 +125,10 @@ class ProfileLoaderTest {
     assertEquals("127.0.0.1", forward.forward().specs().get(0).bindHost());
     assertEquals(8443, forward.forward().specs().get(1).bindPort());
 
-    Path clientProfile = writeProfile("client-proxy.properties", """
+    Path clientProfile =
+        writeProfile(
+            "client-proxy.properties",
+            """
         host = target
         ports = 443
         proxy = corp:8080
@@ -126,7 +145,10 @@ class ProfileLoaderTest {
     assertEquals(8080, client.proxy().port());
     assertTrue(client.proxy().hasAuth());
 
-    Path reverseProfile = writeProfile("reverse.properties", """
+    Path reverseProfile =
+        writeProfile(
+            "reverse.properties",
+            """
         mode = scan
         nmap = true
         host = 127.0.0.1
@@ -142,29 +164,41 @@ class ProfileLoaderTest {
   @Test
   void apply_pivotInvalidProfileValues_throwProfileException() throws IOException {
     Path badProxy = writeProfile("bad-proxy.properties", "proxy=nocolon\n");
-    ProfileLoader.ProfileException proxyEx = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException proxyEx =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(badProxy, RunConfig.builder()));
     assertTrue(proxyEx.getMessage().contains("proxy"), proxyEx.getMessage());
 
     Path badType = writeProfile("bad-proxy-type.properties", "proxy=auth:8080\nproxyType=socks4\n");
-    ProfileLoader.ProfileException typeEx = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException typeEx =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(badType, RunConfig.builder()));
     assertTrue(typeEx.getMessage().contains("SOCKS4"), typeEx.getMessage());
 
-    Path badAuth = writeProfile("bad-proxy-auth.properties", "proxy=auth:8080\nproxyAuth=nocolon\n");
-    ProfileLoader.ProfileException authEx = assertThrows(ProfileLoader.ProfileException.class,
+    Path badAuth =
+        writeProfile("bad-proxy-auth.properties", "proxy=auth:8080\nproxyAuth=nocolon\n");
+    ProfileLoader.ProfileException authEx =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(badAuth, RunConfig.builder()));
     assertTrue(authEx.getMessage().contains("proxyAuth"), authEx.getMessage());
 
     Path badForward = writeProfile("bad-forward.properties", "forward=8080\n");
-    ProfileLoader.ProfileException forwardEx = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException forwardEx =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(badForward, RunConfig.builder()));
     assertTrue(forwardEx.getMessage().contains("forward"), forwardEx.getMessage());
   }
 
   @Test
   void apply_fullProfile_appliesEveryField() throws IOException {
-    Path file = writeProfile("full.properties", """
+    Path file =
+        writeProfile(
+            "full.properties",
+            """
         # full profile
         mode = server
         protocol = udp
@@ -224,7 +258,10 @@ class ProfileLoaderTest {
 
   @Test
   void apply_portsListWithNumbersAndRanges_isParsed() throws IOException {
-    Path file = writeProfile("ports.properties", """
+    Path file =
+        writeProfile(
+            "ports.properties",
+            """
         mode=scan
         host=127.0.0.1
         ports=80, 8000-8002
@@ -256,7 +293,8 @@ class ProfileLoaderTest {
   void apply_bothExecAndShExec_throws() throws IOException {
     Path file = writeProfile("both.properties", "mode=server\nports=9000\nexec=a\nshExec=b\n");
 
-    assertThrows(ProfileLoader.ProfileException.class, () -> ProfileLoader.apply(file, RunConfig.builder()));
+    assertThrows(
+        ProfileLoader.ProfileException.class, () -> ProfileLoader.apply(file, RunConfig.builder()));
   }
 
   @Test
@@ -293,7 +331,9 @@ class ProfileLoaderTest {
   void apply_invalidDuration_throwsWithFieldName() throws IOException {
     Path file = writeProfile("duration.properties", "connectTimeout=abc\n");
 
-    ProfileLoader.ProfileException ex = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(file, RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("connectTimeout"), ex.getMessage());
@@ -303,7 +343,9 @@ class ProfileLoaderTest {
   void apply_invalidPorts_throwsWithFieldName() throws IOException {
     Path file = writeProfile("ports.properties", "ports=abc\n");
 
-    ProfileLoader.ProfileException ex = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(file, RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("ports"), ex.getMessage());
@@ -313,7 +355,9 @@ class ProfileLoaderTest {
   void apply_invalidBoolean_throwsWithFieldName() throws IOException {
     Path file = writeProfile("bool.properties", "crlf=yes\n");
 
-    ProfileLoader.ProfileException ex = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(file, RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("crlf"), ex.getMessage());
@@ -323,7 +367,9 @@ class ProfileLoaderTest {
   void apply_invalidInteger_throwsWithFieldName() throws IOException {
     Path file = writeProfile("int.properties", "maxConnections=many\n");
 
-    ProfileLoader.ProfileException ex = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(file, RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("maxConnections"), ex.getMessage());
@@ -333,14 +379,17 @@ class ProfileLoaderTest {
   void apply_unknownHandler_throws() throws IOException {
     Path file = writeProfile("handler.properties", "handler=telnet\n");
 
-    assertThrows(ProfileLoader.ProfileException.class, () -> ProfileLoader.apply(file, RunConfig.builder()));
+    assertThrows(
+        ProfileLoader.ProfileException.class, () -> ProfileLoader.apply(file, RunConfig.builder()));
   }
 
   @Test
   void apply_unknownField_throwsWithFieldName() throws IOException {
     Path file = writeProfile("unknown.properties", "ports=8080\nbogus=true\n");
 
-    ProfileLoader.ProfileException ex = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(file, RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("bogus"), ex.getMessage());
@@ -350,7 +399,9 @@ class ProfileLoaderTest {
   void apply_blankValue_throwsWithFieldName() throws IOException {
     Path file = writeProfile("blank.properties", "ports=8080\nhost=\n");
 
-    ProfileLoader.ProfileException ex = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(file, RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("host"), ex.getMessage());
@@ -360,12 +411,15 @@ class ProfileLoaderTest {
   void apply_listWithEmptyEntry_throws() throws IOException {
     Path file = writeProfile("emptyentry.properties", "host=h\nports=80,\n");
 
-    assertThrows(ProfileLoader.ProfileException.class, () -> ProfileLoader.apply(file, RunConfig.builder()));
+    assertThrows(
+        ProfileLoader.ProfileException.class, () -> ProfileLoader.apply(file, RunConfig.builder()));
   }
 
   @Test
   void apply_missingFile_throws() {
-    ProfileLoader.ProfileException ex = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(tempDir.resolve("nope.properties"), RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("not found"), ex.getMessage());
@@ -375,7 +429,9 @@ class ProfileLoaderTest {
   void apply_malformedEscape_throws() throws IOException {
     Path file = writeProfile("escape.properties", "mode=\\uZZZZ\n");
 
-    ProfileLoader.ProfileException ex = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(file, RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("Invalid profile"), ex.getMessage());
@@ -394,7 +450,10 @@ class ProfileLoaderTest {
   void apply_concurrencyAccessAndTuningFields() throws IOException {
     Path allowFile = writeProfile("allow.txt", "# allowed\n127.0.0.0/8\n\n");
     String allowPath = allowFile.toString().replace("\\", "/");
-    Path file = writeProfile("limited.properties", """
+    Path file =
+        writeProfile(
+            "limited.properties",
+            """
         mode=server
         ports=9000
         keepOpen=true
@@ -403,7 +462,8 @@ class ProfileLoaderTest {
         receiveBufferSize=16384
         sendBufferSize=32768
         broadcast=false
-        """.formatted(allowPath));
+        """
+                .formatted(allowPath));
 
     RunConfig.Builder builder = RunConfig.builder();
     ProfileLoader.apply(file, builder);
@@ -418,17 +478,22 @@ class ProfileLoaderTest {
 
   @Test
   void apply_allowAndDenyInProfile_throws() throws IOException {
-    Path file = writeProfile("conflict.properties",
-            "mode=server\nports=9000\nallow=127.0.0.1\ndeny=10.0.0.0/8\n");
+    Path file =
+        writeProfile(
+            "conflict.properties", "mode=server\nports=9000\nallow=127.0.0.1\ndeny=10.0.0.0/8\n");
 
-    assertThrows(ProfileLoader.ProfileException.class, () -> ProfileLoader.apply(file, RunConfig.builder()));
+    assertThrows(
+        ProfileLoader.ProfileException.class, () -> ProfileLoader.apply(file, RunConfig.builder()));
   }
 
   @Test
   void apply_missingAllowFile_throws() throws IOException {
-    Path file = writeProfile("nofile.properties", "mode=server\nports=9000\nallowFile=nope/missing.txt\n");
+    Path file =
+        writeProfile("nofile.properties", "mode=server\nports=9000\nallowFile=nope/missing.txt\n");
 
-    ProfileLoader.ProfileException ex = assertThrows(ProfileLoader.ProfileException.class,
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
             () -> ProfileLoader.apply(file, RunConfig.builder()));
 
     assertTrue(ex.getMessage().contains("allowFile"), ex.getMessage());
@@ -436,7 +501,10 @@ class ProfileLoaderTest {
 
   @Test
   void apply_tlsFields_areMapped() throws IOException {
-    Path file = writeProfile("tls.properties", """
+    Path file =
+        writeProfile(
+            "tls.properties",
+            """
         mode=server
         ports=8443
         ssl=true
@@ -458,14 +526,18 @@ class ProfileLoaderTest {
     assertEquals(Path.of("conf", "server.key"), config.tls().keyFile());
     assertEquals(Path.of("conf", "clients.pem"), config.tls().trustFile());
     assertFalse(config.tls().verify());
-    assertEquals(List.of("TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256"), config.tls().ciphers());
+    assertEquals(
+        List.of("TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256"), config.tls().ciphers());
     assertEquals("www.example.com", config.tls().serverName());
     assertEquals(List.of("h2", "http/1.1"), config.tls().alpn());
   }
 
   @Test
   void apply_commentsBlankLinesAndSpaces_areIgnored() throws IOException {
-    Path file = writeProfile("comments.properties", """
+    Path file =
+        writeProfile(
+            "comments.properties",
+            """
         # comment line
         ! another comment
 
@@ -483,7 +555,10 @@ class ProfileLoaderTest {
 
   @Test
   void apply_v21Fields_areMapped() throws IOException {
-    Path clientFile = writeProfile("v21-client.properties", """
+    Path clientFile =
+        writeProfile(
+            "v21-client.properties",
+            """
         host=example.com
         ports=443
         format=hex
@@ -499,17 +574,20 @@ class ProfileLoaderTest {
     assertTrue(client.tls().info());
     assertEquals(64, client.io().receiveLimit());
 
-    Path scanFile = writeProfile("v21-scan.properties", "mode=scan\nhost=127.0.0.1\nports=80\nscanThreads=8\n");
+    Path scanFile =
+        writeProfile("v21-scan.properties", "mode=scan\nhost=127.0.0.1\nports=80\nscanThreads=8\n");
     RunConfig.Builder scanBuilder = RunConfig.builder();
     ProfileLoader.apply(scanFile, scanBuilder);
     assertEquals(8, scanBuilder.build().io().scanThreads());
 
-    Path serverFile = writeProfile("v21-server.properties", "mode=server\nports=9000\nreceiveFile=out.bin\n");
+    Path serverFile =
+        writeProfile("v21-server.properties", "mode=server\nports=9000\nreceiveFile=out.bin\n");
     RunConfig.Builder serverBuilder = RunConfig.builder();
     ProfileLoader.apply(serverFile, serverBuilder);
     assertEquals(Path.of("out.bin"), serverBuilder.build().transfer().receiveFile());
 
-    Path sendFile = writeProfile("v21-send.properties", "host=example.com\nports=9000\nsendFile=in.bin\n");
+    Path sendFile =
+        writeProfile("v21-send.properties", "host=example.com\nports=9000\nsendFile=in.bin\n");
     RunConfig.Builder sendBuilder = RunConfig.builder();
     ProfileLoader.apply(sendFile, sendBuilder);
     assertEquals(Path.of("in.bin"), sendBuilder.build().transfer().sendFile());
@@ -517,7 +595,10 @@ class ProfileLoaderTest {
 
   @Test
   void apply_httpFields_areMapped() throws IOException {
-    Path file = writeProfile("http.properties", """
+    Path file =
+        writeProfile(
+            "http.properties",
+            """
         mode=server
         ports=8080
         handler=http

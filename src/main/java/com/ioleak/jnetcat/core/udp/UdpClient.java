@@ -1,5 +1,13 @@
 package com.ioleak.jnetcat.core.udp;
 
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.format.Direction;
+import com.ioleak.jnetcat.format.OutputSink;
+import com.ioleak.jnetcat.util.AddressResolver;
+import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
+import com.ioleak.jnetcat.util.SocketTunings;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,15 +22,6 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
-
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.core.NetworkTool;
-import com.ioleak.jnetcat.format.Direction;
-import com.ioleak.jnetcat.format.OutputSink;
-import com.ioleak.jnetcat.util.AddressResolver;
-import com.ioleak.jnetcat.util.Io;
-import com.ioleak.jnetcat.util.Log;
-import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
  * UDP client on an ephemeral (or {@code -p}/{@code -s}) local port. UDP having no connection end,
@@ -45,8 +44,12 @@ public final class UdpClient implements NetworkTool {
   private volatile boolean closed;
   private Thread stdinPump;
 
-  private UdpClient(RunConfig config, OutputSink sink, InputStream stdin, DatagramSocket socket,
-                    InetSocketAddress target) {
+  private UdpClient(
+      RunConfig config,
+      OutputSink sink,
+      InputStream stdin,
+      DatagramSocket socket,
+      InetSocketAddress target) {
     this.config = config;
     this.sink = sink;
     this.stdin = stdin;
@@ -58,26 +61,30 @@ public final class UdpClient implements NetworkTool {
     return open(config, sink, System.in);
   }
 
-  public static UdpClient open(RunConfig config, OutputSink sink, InputStream stdin) throws IOException {
+  public static UdpClient open(RunConfig config, OutputSink sink, InputStream stdin)
+      throws IOException {
     if (config.isServer() || config.isScan()) {
       throw new IllegalArgumentException("UdpClient requires a client configuration");
     }
 
     InetAddress destination;
     try {
-      destination = AddressResolver.resolveDestination(config.endpoint().host(),
-                                                      config.endpoint().family(),
-                                                      config.endpoint().resolveDns());
+      destination =
+          AddressResolver.resolveDestination(
+              config.endpoint().host(), config.endpoint().family(), config.endpoint().resolveDns());
     } catch (UnknownHostException ex) {
-      throw new IOException("Cannot resolve host " + config.endpoint().host() + " (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot resolve host " + config.endpoint().host() + " (" + ex.getMessage() + ")", ex);
     }
 
     DatagramSocket socket = new DatagramSocket(null);
     try {
       SocketTunings.apply(socket, config.tuning());
       String sourceAddress = config.io().sourceAddress();
-      InetAddress local = sourceAddress != null
-              ? AddressResolver.resolveLocal(sourceAddress, config.endpoint().family(), config.endpoint().resolveDns())
+      InetAddress local =
+          sourceAddress != null
+              ? AddressResolver.resolveLocal(
+                  sourceAddress, config.endpoint().family(), config.endpoint().resolveDns())
               : AddressResolver.wildcard(config.endpoint().family());
       Integer sourcePort = config.io().sourcePort();
       socket.bind(new InetSocketAddress(local, sourcePort == null ? 0 : sourcePort));
@@ -87,7 +94,8 @@ public final class UdpClient implements NetworkTool {
       throw new IOException("Cannot open UDP socket (" + ex.getMessage() + ")", ex);
     }
 
-    return new UdpClient(config, sink, stdin, socket, new InetSocketAddress(destination, config.port()));
+    return new UdpClient(
+        config, sink, stdin, socket, new InetSocketAddress(destination, config.port()));
   }
 
   @Override
@@ -96,8 +104,11 @@ public final class UdpClient implements NetworkTool {
       return;
     }
 
-    LOG.info("UDP client sending to {}:{} (local port {})",
-             config.endpoint().host(), config.port(), socket.getLocalPort());
+    LOG.info(
+        "UDP client sending to {}:{} (local port {})",
+        config.endpoint().host(),
+        config.port(),
+        socket.getLocalPort());
 
     try {
       if (config.io().readStdin()) {
@@ -122,7 +133,8 @@ public final class UdpClient implements NetworkTool {
       try {
         socket.receive(packet);
       } catch (SocketTimeoutException ex) {
-        LOG.info("Idle timeout ({} ms) reached, closing UDP client", config.timing().idleTimeoutMs());
+        LOG.info(
+            "Idle timeout ({} ms) reached, closing UDP client", config.timing().idleTimeoutMs());
         return;
       } catch (SocketException ex) {
         if (!closed) {
@@ -148,7 +160,8 @@ public final class UdpClient implements NetworkTool {
   }
 
   private void pumpStdin() {
-    BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+    BufferedReader reader =
+        new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
 
     try {
       String line;

@@ -1,12 +1,11 @@
 package com.ioleak.jnetcat.format;
 
-import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
-
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.Test;
 
 class HexOutputTest {
 
@@ -28,8 +27,9 @@ class HexOutputTest {
 
     hex.onData(Direction.IN, data, 0, data.length);
 
-    assertEquals("IN  00000000  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F  ................" + NL,
-                 output());
+    assertEquals(
+        "IN  00000000  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F  ................" + NL,
+        output());
   }
 
   @Test
@@ -96,7 +96,9 @@ class HexOutputTest {
     timed.onData(Direction.IN, "AB".getBytes(StandardCharsets.US_ASCII), 0, 2);
 
     String line = timedOut.toString(StandardCharsets.UTF_8);
-    assertTrue(line.matches("\\[\\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\+0\\.000s\\] IN  00000000  41 42.*" + NL), line);
+    assertTrue(
+        line.matches("\\[\\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\+0\\.000s\\] IN  00000000  41 42.*" + NL),
+        line);
   }
 
   @Test
@@ -109,7 +111,10 @@ class HexOutputTest {
 
     String[] lines = timedOut.toString(StandardCharsets.UTF_8).split("\\R");
     assertEquals(2, lines.length);
-    assertTrue(lines[1].matches("\\[\\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\+\\d+\\.\\d{3}s\\] OUT 00000000  02.*"), lines[1]);
+    assertTrue(
+        lines[1].matches(
+            "\\[\\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\+\\d+\\.\\d{3}s\\] OUT 00000000  02.*"),
+        lines[1]);
   }
 
   @Test
@@ -123,7 +128,8 @@ class HexOutputTest {
     assertEquals(2, lines.length);
     int prefixLength = lines[0].indexOf("IN ");
     assertEquals(23, prefixLength, lines[0]);
-    assertEquals(" ".repeat(prefixLength) + "IN  00000010",
-                 lines[1].substring(0, prefixLength + "IN  00000010".length()));
+    assertEquals(
+        " ".repeat(prefixLength) + "IN  00000010",
+        lines[1].substring(0, prefixLength + "IN  00000010".length()));
   }
 }

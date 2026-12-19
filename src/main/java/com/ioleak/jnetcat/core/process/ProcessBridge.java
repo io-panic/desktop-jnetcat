@@ -1,5 +1,11 @@
 package com.ioleak.jnetcat.core.process;
 
+import com.ioleak.jnetcat.config.ExecMode;
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.format.Direction;
+import com.ioleak.jnetcat.format.OutputSink;
+import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -9,25 +15,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-import com.ioleak.jnetcat.config.ExecMode;
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.format.Direction;
-import com.ioleak.jnetcat.format.OutputSink;
-import com.ioleak.jnetcat.util.Io;
-import com.ioleak.jnetcat.util.Log;
-
 /**
- * Ncat-like {@code -e} / {@code -c}: runs a process connected to a socket.
- * Process stdin receives the socket input, socket output receives the process stdout
- * (stderr is merged into stdout). Returns when the process exits or the socket is closed.
+ * Ncat-like {@code -e} / {@code -c}: runs a process connected to a socket. Process stdin receives
+ * the socket input, socket output receives the process stdout (stderr is merged into stdout).
+ * Returns when the process exits or the socket is closed.
  */
 public final class ProcessBridge {
 
   private static final Log LOG = Log.of(ProcessBridge.class);
   private static final int BUFFER_SIZE = 8192;
 
-  private ProcessBridge() {
-  }
+  private ProcessBridge() {}
 
   public static void run(Socket socket, RunConfig config, OutputSink sink) {
     String command = config.handler().execCommand();
@@ -42,7 +40,8 @@ public final class ProcessBridge {
       return;
     }
 
-    Thread outputPump = new Thread(() -> pumpToSocket(process, socket, sink), "exec-process-output");
+    Thread outputPump =
+        new Thread(() -> pumpToSocket(process, socket, sink), "exec-process-output");
     outputPump.setDaemon(true);
     outputPump.start();
 

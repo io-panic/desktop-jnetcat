@@ -6,8 +6,8 @@ import java.io.UncheckedIOException;
 import java.util.Objects;
 
 /**
- * Writes raw bytes to the output stream. By default only received bytes are written
- * (pipe friendly); {@code includeSent} also writes the bytes sent to the network (session dump).
+ * Writes raw bytes to the output stream. By default only received bytes are written (pipe
+ * friendly); {@code includeSent} also writes the bytes sent to the network (session dump).
  */
 public final class RawOutput implements OutputSink {
 

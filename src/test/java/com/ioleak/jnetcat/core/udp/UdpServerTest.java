@@ -1,5 +1,18 @@
 package com.ioleak.jnetcat.core.udp;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.config.AccessPolicy;
+import com.ioleak.jnetcat.config.Mode;
+import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.config.ServerKind;
+import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.testsupport.RecordingSink;
 import java.io.IOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
@@ -17,33 +30,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.ioleak.jnetcat.config.AccessPolicy;
-import com.ioleak.jnetcat.config.Mode;
-import com.ioleak.jnetcat.config.Protocol;
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.config.ServerKind;
-import com.ioleak.jnetcat.format.OutputFormat;
-import com.ioleak.jnetcat.testsupport.RecordingSink;
-
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class UdpServerTest {
 
   private static final int TIMEOUT_SECONDS = 3;
   private static final String LOOPBACK = "127.0.0.1";
 
-  @TempDir
-  Path tempDir;
+  @TempDir Path tempDir;
 
   private ExecutorService executor;
   private InetAddress loopback;
@@ -60,7 +57,8 @@ class UdpServerTest {
   }
 
   private static RunConfig serverConfig(ServerKind kind, Path quotesFile) {
-    RunConfig.Builder builder = RunConfig.builder()
+    RunConfig.Builder builder =
+        RunConfig.builder()
             .mode(Mode.SERVER)
             .protocol(Protocol.UDP)
             .host(LOOPBACK)
@@ -75,10 +73,11 @@ class UdpServerTest {
   }
 
   private Future<?> startAsync(UdpServer server) {
-    return executor.submit(() -> {
-      server.start();
-      return null;
-    });
+    return executor.submit(
+        () -> {
+          server.start();
+          return null;
+        });
   }
 
   private static byte[] receive(DatagramSocket client, int timeoutMs) throws IOException {
@@ -133,7 +132,8 @@ class UdpServerTest {
     Path quotesFile = tempDir.resolve("quotes.txt");
     Files.writeString(quotesFile, "Only quote\n", StandardCharsets.UTF_8);
 
-    UdpServer server = UdpServer.bind(serverConfig(ServerKind.QUOTE, quotesFile), new RecordingSink());
+    UdpServer server =
+        UdpServer.bind(serverConfig(ServerKind.QUOTE, quotesFile), new RecordingSink());
     Future<?> future = startAsync(server);
 
     try (DatagramSocket client = new DatagramSocket()) {
@@ -189,21 +189,31 @@ class UdpServerTest {
   void bind_quoteServerWithMissingFile_throws() {
     Path missing = tempDir.resolve("missing.txt");
 
-    assertThrows(IllegalArgumentException.class,
-            () -> UdpServer.bind(serverConfig(ServerKind.QUOTE, missing), new RecordingSink()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> UdpServer.bind(serverConfig(ServerKind.QUOTE, missing), new RecordingSink()));
   }
 
   @Test
   void bind_withClientConfig_throwsIllegalArgument() {
-    RunConfig clientConfig = RunConfig.builder().protocol(Protocol.UDP).host(LOOPBACK).port(8080).build();
+    RunConfig clientConfig =
+        RunConfig.builder().protocol(Protocol.UDP).host(LOOPBACK).port(8080).build();
 
-    assertThrows(IllegalArgumentException.class, () -> UdpServer.bind(clientConfig, new RecordingSink()));
+    assertThrows(
+        IllegalArgumentException.class, () -> UdpServer.bind(clientConfig, new RecordingSink()));
   }
 
   @Test
   void stdin_isSentToLastPeer() throws Exception {
-    RunConfig config = RunConfig.builder().mode(Mode.SERVER).protocol(Protocol.UDP).host(LOOPBACK).port(0)
-            .serverKind(ServerKind.ECHO).outputFormat(OutputFormat.SILENT).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .protocol(Protocol.UDP)
+            .host(LOOPBACK)
+            .port(0)
+            .serverKind(ServerKind.ECHO)
+            .outputFormat(OutputFormat.SILENT)
+            .build();
     PipedOutputStream stdinOut = new PipedOutputStream();
     PipedInputStream stdinIn = new PipedInputStream(stdinOut);
     UdpServer server = UdpServer.bind(config, new RecordingSink(), stdinIn);
@@ -224,9 +234,17 @@ class UdpServerTest {
 
   @Test
   void denyLocalhost_ignoresDatagrams() throws Exception {
-    RunConfig config = RunConfig.builder().mode(Mode.SERVER).protocol(Protocol.UDP).host(LOOPBACK).port(0)
-            .serverKind(ServerKind.ECHO).readStdin(false).outputFormat(OutputFormat.SILENT)
-            .accessPolicy(new AccessPolicy(List.of(), List.of("127.0.0.1"))).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .protocol(Protocol.UDP)
+            .host(LOOPBACK)
+            .port(0)
+            .serverKind(ServerKind.ECHO)
+            .readStdin(false)
+            .outputFormat(OutputFormat.SILENT)
+            .accessPolicy(new AccessPolicy(List.of(), List.of("127.0.0.1")))
+            .build();
     UdpServer server = UdpServer.bind(config, new RecordingSink());
     Future<?> future = startAsync(server);
 

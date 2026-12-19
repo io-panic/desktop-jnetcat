@@ -2,8 +2,7 @@ package com.ioleak.jnetcat.util;
 
 public final class Io {
 
-  private Io() {
-  }
+  private Io() {}
 
   public static void closeQuietly(AutoCloseable closeable) {
     if (closeable == null) {

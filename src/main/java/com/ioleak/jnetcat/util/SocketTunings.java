@@ -1,16 +1,14 @@
 package com.ioleak.jnetcat.util;
 
+import com.ioleak.jnetcat.config.SocketTuning;
 import java.net.DatagramSocket;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 
-import com.ioleak.jnetcat.config.SocketTuning;
-
 public final class SocketTunings {
 
-  private SocketTunings() {
-  }
+  private SocketTunings() {}
 
   public static void apply(Socket socket, SocketTuning tuning) throws SocketException {
     if (tuning == null) {

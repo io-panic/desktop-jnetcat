@@ -1,5 +1,6 @@
 package com.ioleak.jnetcat.core.tls;
 
+import com.ioleak.jnetcat.config.TlsConfig;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.file.Path;
@@ -9,7 +10,6 @@ import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.util.List;
-
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SNIHostName;
@@ -20,18 +20,13 @@ import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 
-import com.ioleak.jnetcat.config.TlsConfig;
-
-/**
- * Builds the JDK {@link SSLContext} and {@link SSLParameters} from a {@link TlsConfig}.
- */
+/** Builds the JDK {@link SSLContext} and {@link SSLParameters} from a {@link TlsConfig}. */
 public final class TlsContexts {
 
   private static final char[] KEYSTORE_PASSWORD = "jnetcat".toCharArray();
   private static final String ENDPOINT_IDENTIFICATION = "HTTPS";
 
-  private TlsContexts() {
-  }
+  private TlsContexts() {}
 
   /** Name used for SNI and host name verification: {@code --ssl-servername} or the target host. */
   public static String verificationName(TlsConfig tls, String targetHost) {
@@ -124,7 +119,8 @@ public final class TlsContexts {
     }
 
     SSLContext context = context(tls, true);
-    SSLServerSocket socket = (SSLServerSocket) context.getServerSocketFactory().createServerSocket();
+    SSLServerSocket socket =
+        (SSLServerSocket) context.getServerSocketFactory().createServerSocket();
     socket.setSSLParameters(parameters(tls, true, null));
     return socket;
   }
@@ -168,9 +164,11 @@ public final class TlsContexts {
   }
 
   private static KeyManager[] keyManagers(TlsConfig tls, boolean server)
-          throws IOException, GeneralSecurityException {
+      throws IOException, GeneralSecurityException {
     if (tls.certFile() == null || tls.keyFile() == null) {
-      throw new IOException("TLS " + (server ? "listen mode" : "client certificate")
+      throw new IOException(
+          "TLS "
+              + (server ? "listen mode" : "client certificate")
               + " requires both certificate and private key");
     }
 
@@ -181,12 +179,14 @@ public final class TlsContexts {
     keyStore.load(null, null);
     keyStore.setKeyEntry("jnetcat", key, KEYSTORE_PASSWORD, chain.toArray(X509Certificate[]::new));
 
-    KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+    KeyManagerFactory factory =
+        KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
     factory.init(keyStore, KEYSTORE_PASSWORD);
     return factory.getKeyManagers();
   }
 
-  private static TrustManager[] trustManagers(Path trustFile) throws IOException, GeneralSecurityException {
+  private static TrustManager[] trustManagers(Path trustFile)
+      throws IOException, GeneralSecurityException {
     List<X509Certificate> certificates = Pem.readCertificates(trustFile);
 
     KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -195,7 +195,8 @@ public final class TlsContexts {
       trustStore.setCertificateEntry("trust-" + index, certificates.get(index));
     }
 
-    TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+    TrustManagerFactory factory =
+        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
     factory.init(trustStore);
     return factory.getTrustManagers();
   }

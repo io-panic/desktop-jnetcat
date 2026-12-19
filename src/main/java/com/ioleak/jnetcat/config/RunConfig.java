@@ -1,30 +1,29 @@
 package com.ioleak.jnetcat.config;
 
+import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.format.ReportFormat;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 
-import com.ioleak.jnetcat.format.OutputFormat;
-import com.ioleak.jnetcat.format.ReportFormat;
-
 /**
- * Immutable, validated configuration of one JNetcat run.
- * Built from built-in defaults, then an optional profile file, then the command line.
+ * Immutable, validated configuration of one JNetcat run. Built from built-in defaults, then an
+ * optional profile file, then the command line.
  */
 public record RunConfig(
-        Mode mode,
-        Protocol protocol,
-        Endpoint endpoint,
-        HandlerConfig handler,
-        IoOptions io,
-        Timing timing,
-        SocketTuning tuning,
-        TlsConfig tls,
-        TransferConfig transfer,
-        OutputOptions output,
-        ScanOptions scan,
-        ForwardConfig forward,
-        ProxyConfig proxy) {
+    Mode mode,
+    Protocol protocol,
+    Endpoint endpoint,
+    HandlerConfig handler,
+    IoOptions io,
+    Timing timing,
+    SocketTuning tuning,
+    TlsConfig tls,
+    TransferConfig transfer,
+    OutputOptions output,
+    ScanOptions scan,
+    ForwardConfig forward,
+    ProxyConfig proxy) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
@@ -33,15 +32,25 @@ public record RunConfig(
 
   public RunConfig {
     if (mode == null) {
-      throw new IllegalArgumentException("mode is required (client, server, scan, forward or proxy)");
+      throw new IllegalArgumentException(
+          "mode is required (client, server, scan, forward or proxy)");
     }
     if (protocol == null) {
       throw new IllegalArgumentException("protocol is required (tcp or udp)");
     }
-    if (endpoint == null || handler == null || io == null || timing == null || tuning == null
-            || tls == null || transfer == null || output == null || scan == null
-            || forward == null || proxy == null) {
-      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning, tls, transfer, output, scan, forward and proxy configurations are required");
+    if (endpoint == null
+        || handler == null
+        || io == null
+        || timing == null
+        || tuning == null
+        || tls == null
+        || transfer == null
+        || output == null
+        || scan == null
+        || forward == null
+        || proxy == null) {
+      throw new IllegalArgumentException(
+          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, forward and proxy configurations are required");
     }
     if (endpoint.ports().isEmpty() && mode != Mode.FORWARD) {
       throw new IllegalArgumentException("port is required");
@@ -65,24 +74,28 @@ public record RunConfig(
         }
         for (PortRange range : endpoint.ports()) {
           if (range.low() < 1) {
-            throw new IllegalArgumentException("port must be between 1 and 65535 in scan mode (got " + range.low() + ")");
+            throw new IllegalArgumentException(
+                "port must be between 1 and 65535 in scan mode (got " + range.low() + ")");
           }
         }
       }
       case FORWARD -> {
         if (forward.specs().isEmpty()) {
-          throw new IllegalArgumentException("forward mode requires at least one --jn-forward <local>=<host>:<port>");
+          throw new IllegalArgumentException(
+              "forward mode requires at least one --jn-forward <local>=<host>:<port>");
         }
       }
       case PROXY -> {
         if (endpoint.ports().size() != 1 || endpoint.ports().get(0).isRange()) {
-          throw new IllegalArgumentException("proxy mode requires a single port (--jn-proxy-server <port>)");
+          throw new IllegalArgumentException(
+              "proxy mode requires a single port (--jn-proxy-server <port>)");
         }
       }
     }
 
     if (mode != Mode.SCAN && scan.hasOptions()) {
-      throw new IllegalArgumentException("scan options (--jn-nmap, --jn-service, --jn-reverse-dns, "
+      throw new IllegalArgumentException(
+          "scan options (--jn-nmap, --jn-service, --jn-reverse-dns, "
               + "--jn-scan-profile, --jn-target-file, --jn-exclude, --jn-report) require -z (scan mode)");
     }
     if (mode == Mode.SCAN) {
@@ -114,7 +127,8 @@ public record RunConfig(
     }
     if (mode == Mode.FORWARD || mode == Mode.PROXY) {
       if (protocol != Protocol.TCP) {
-        throw new IllegalArgumentException((mode == Mode.FORWARD ? "--jn-forward" : "--jn-proxy-server")
+        throw new IllegalArgumentException(
+            (mode == Mode.FORWARD ? "--jn-forward" : "--jn-proxy-server")
                 + " is only supported over TCP");
       }
       if (handler.hasExec()) {
@@ -124,7 +138,8 @@ public record RunConfig(
         throw new IllegalArgumentException("-o/-x are not supported in forward or proxy mode yet");
       }
       if (io.sourcePort() != null) {
-        throw new IllegalArgumentException("-p/--source-port is not supported in forward or proxy mode");
+        throw new IllegalArgumentException(
+            "-p/--source-port is not supported in forward or proxy mode");
       }
     }
     if (proxy.enabled() && !(mode == Mode.CLIENT || mode == Mode.SCAN)) {
@@ -138,8 +153,8 @@ public record RunConfig(
     }
 
     if (mode != Mode.SERVER && handler.kind() != ServerKind.BASIC) {
-      throw new IllegalArgumentException(handler.kind().name().toLowerCase()
-              + " handler is only available in listen mode (-l)");
+      throw new IllegalArgumentException(
+          handler.kind().name().toLowerCase() + " handler is only available in listen mode (-l)");
     }
     if (handler.kind() == ServerKind.QUOTE && protocol != Protocol.UDP) {
       throw new IllegalArgumentException("the quote server is only available over UDP");
@@ -152,11 +167,13 @@ public record RunConfig(
         throw new IllegalArgumentException("the http handler cannot be combined with -e/-c");
       }
       if (!io.keepListening()) {
-        throw new IllegalArgumentException("the http handler requires -k/--keep-open (or use --jn-http)");
+        throw new IllegalArgumentException(
+            "the http handler requires -k/--keep-open (or use --jn-http)");
       }
     }
     if (handler.httpRoot() != null && handler.kind() != ServerKind.HTTP) {
-      throw new IllegalArgumentException("--jn-root requires the http handler (use --jn-http or --jn-handler http)");
+      throw new IllegalArgumentException(
+          "--jn-root requires the http handler (use --jn-http or --jn-handler http)");
     }
     if (handler.hasExec() && (handler.execCommand() == null || handler.execCommand().isBlank())) {
       throw new IllegalArgumentException("-e/-c requires a non-empty command");
@@ -165,17 +182,21 @@ public record RunConfig(
       throw new IllegalArgumentException("exec (-e/-c) is only supported over TCP");
     }
     if (!io.readStdin() && !io.readSocket()) {
-      throw new IllegalArgumentException("options --recv-only and --send-only are mutually exclusive");
+      throw new IllegalArgumentException(
+          "options --recv-only and --send-only are mutually exclusive");
     }
     if (io.sourcePort() != null && (io.sourcePort() < 0 || io.sourcePort() > 65535)) {
-      throw new IllegalArgumentException("source port must be between 0 and 65535 (got " + io.sourcePort() + ")");
+      throw new IllegalArgumentException(
+          "source port must be between 0 and 65535 (got " + io.sourcePort() + ")");
     }
     if (io.keepListening() && !mode.isListener()) {
-      throw new IllegalArgumentException("-k/--keep-open is only valid in listen mode (-l), forward mode (--jn-forward) or proxy mode (--jn-proxy-server)");
+      throw new IllegalArgumentException(
+          "-k/--keep-open is only valid in listen mode (-l), forward mode (--jn-forward) or proxy mode (--jn-proxy-server)");
     }
     if (io.maxConnections() != null) {
       if (!mode.isListener()) {
-        throw new IllegalArgumentException("-m/--max-conns is only valid in listen mode (-l), forward mode or proxy mode");
+        throw new IllegalArgumentException(
+            "-m/--max-conns is only valid in listen mode (-l), forward mode or proxy mode");
       }
       if (mode == Mode.SERVER && !io.keepListening()) {
         throw new IllegalArgumentException("-m/--max-conns requires -k/--keep-open");
@@ -184,27 +205,32 @@ public record RunConfig(
         throw new IllegalArgumentException("-m/--max-conns is only supported over TCP");
       }
       if (io.maxConnections() < 1) {
-        throw new IllegalArgumentException("max connections must be >= 1 (got " + io.maxConnections() + ")");
+        throw new IllegalArgumentException(
+            "max connections must be >= 1 (got " + io.maxConnections() + ")");
       }
     }
     if (!io.access().isEmpty() && !mode.isListener()) {
-      throw new IllegalArgumentException("--allow/--deny are only valid in listen mode (-l), forward mode or proxy mode");
+      throw new IllegalArgumentException(
+          "--allow/--deny are only valid in listen mode (-l), forward mode or proxy mode");
     }
     if (tuning.broadcast() && protocol != Protocol.UDP) {
       throw new IllegalArgumentException("-b is only valid with -u (UDP)");
     }
     if (tls.hasOptionsWithoutTls()) {
-      throw new IllegalArgumentException("TLS options (--ssl-cert, --ssl-key, --ssl-trustfile, --ssl-verify/"
+      throw new IllegalArgumentException(
+          "TLS options (--ssl-cert, --ssl-key, --ssl-trustfile, --ssl-verify/"
               + "--ssl-noverify, --ssl-ciphers, --ssl-servername, --ssl-alpn) require --ssl");
     }
     if (tls.enabled() && protocol != Protocol.TCP) {
       throw new IllegalArgumentException("--ssl is only supported over TCP");
     }
     if (tls.enabled() && mode == Mode.FORWARD) {
-      throw new IllegalArgumentException("--ssl is not supported in forward mode yet (tunnels are plain TCP)");
+      throw new IllegalArgumentException(
+          "--ssl is not supported in forward mode yet (tunnels are plain TCP)");
     }
-    if (tls.enabled() && (mode == Mode.SERVER || mode == Mode.PROXY)
-            && (tls.certFile() == null || tls.keyFile() == null)) {
+    if (tls.enabled()
+        && (mode == Mode.SERVER || mode == Mode.PROXY)
+        && (tls.certFile() == null || tls.keyFile() == null)) {
       throw new IllegalArgumentException("TLS listen mode requires --ssl-cert and --ssl-key");
     }
     if (output.timestamp() && output.format() != OutputFormat.HEX) {
@@ -215,7 +241,8 @@ public record RunConfig(
         throw new IllegalArgumentException("--jn-scan-threads is only valid with -z (scan mode)");
       }
       if (io.scanThreads() < 1 || io.scanThreads() > 1024) {
-        throw new IllegalArgumentException("scan threads must be between 1 and 1024 (got " + io.scanThreads() + ")");
+        throw new IllegalArgumentException(
+            "scan threads must be between 1 and 1024 (got " + io.scanThreads() + ")");
       }
     }
     if (transfer.sendFile() != null && transfer.receiveFile() != null) {
@@ -244,31 +271,50 @@ public record RunConfig(
         throw new IllegalArgumentException("-W/--recv-limit is only supported for TCP clients");
       }
       if (io.receiveLimit() < 1) {
-        throw new IllegalArgumentException("receive limit must be >= 1 byte (got " + io.receiveLimit() + ")");
+        throw new IllegalArgumentException(
+            "receive limit must be >= 1 byte (got " + io.receiveLimit() + ")");
       }
       if (transfer.isActive()) {
-        throw new IllegalArgumentException("-W/--recv-limit cannot be used with --jn-send/--jn-receive");
+        throw new IllegalArgumentException(
+            "-W/--recv-limit cannot be used with --jn-send/--jn-receive");
       }
     }
 
-    String host = endpoint.host() == null || endpoint.host().isBlank() ? null : endpoint.host().trim();
+    String host =
+        endpoint.host() == null || endpoint.host().isBlank() ? null : endpoint.host().trim();
     endpoint = new Endpoint(host, endpoint.ports(), endpoint.family(), endpoint.resolveDns());
 
-    String source = io.sourceAddress() == null || io.sourceAddress().isBlank() ? null : io.sourceAddress().trim();
-    io = new IoOptions(io.keepListening(), io.maxConnections(), io.access(), source, io.sourcePort(),
-                       io.readStdin(), io.readSocket(), io.shutdownOnEof(), io.crlf(), io.quitAfterEof(),
-                       io.scanThreads(), io.receiveLimit());
+    String source =
+        io.sourceAddress() == null || io.sourceAddress().isBlank()
+            ? null
+            : io.sourceAddress().trim();
+    io =
+        new IoOptions(
+            io.keepListening(),
+            io.maxConnections(),
+            io.access(),
+            source,
+            io.sourcePort(),
+            io.readStdin(),
+            io.readSocket(),
+            io.shutdownOnEof(),
+            io.crlf(),
+            io.quitAfterEof(),
+            io.scanThreads(),
+            io.receiveLimit());
   }
 
   private static void requireBasicHandler(HandlerConfig handler, String option) {
     if (handler.kind() != ServerKind.BASIC || handler.hasExec()) {
-      throw new IllegalArgumentException(option + " cannot be combined with a server handler or -e/-c");
+      throw new IllegalArgumentException(
+          option + " cannot be combined with a server handler or -e/-c");
     }
   }
 
   private static void validateSingleConcretePort(String label, List<PortRange> ports) {
     if (ports.size() != 1 || ports.get(0).isRange()) {
-      throw new IllegalArgumentException("multiple ports or ranges are only supported with -z (scan mode)");
+      throw new IllegalArgumentException(
+          "multiple ports or ranges are only supported with -z (scan mode)");
     }
     if (ports.get(0).low() < 1) {
       throw new IllegalArgumentException("port is required in " + label + " mode (1-65535)");
@@ -304,7 +350,9 @@ public record RunConfig(
     return handler.httpRoot() != null ? handler.httpRoot() : DEFAULT_HTTP_ROOT;
   }
 
-  /** Effective maximum number of simultaneous listen-mode connections (100 with -k, 1 otherwise). */
+  /**
+   * Effective maximum number of simultaneous listen-mode connections (100 with -k, 1 otherwise).
+   */
   public int maxConnections() {
     if (io.maxConnections() != null) {
       return io.maxConnections();
@@ -382,8 +430,7 @@ public record RunConfig(
     private String proxyUsername;
     private String proxyPassword;
 
-    private Builder() {
-    }
+    private Builder() {}
 
     public Mode mode() {
       return mode;
@@ -401,157 +448,368 @@ public record RunConfig(
       return scanNmap;
     }
 
-    public Builder mode(Mode v) { this.mode = v; return this; }
+    public Builder mode(Mode v) {
+      this.mode = v;
+      return this;
+    }
 
-    public Builder protocol(Protocol v) { this.protocol = v; return this; }
+    public Builder protocol(Protocol v) {
+      this.protocol = v;
+      return this;
+    }
 
-    public Builder host(String v) { this.host = v; return this; }
+    public Builder host(String v) {
+      this.host = v;
+      return this;
+    }
 
-    public Builder port(int v) { this.ports = List.of(PortRange.of(v)); return this; }
+    public Builder port(int v) {
+      this.ports = List.of(PortRange.of(v));
+      return this;
+    }
 
-    public Builder ports(List<PortRange> v) { this.ports = v == null ? null : List.copyOf(v); return this; }
+    public Builder ports(List<PortRange> v) {
+      this.ports = v == null ? null : List.copyOf(v);
+      return this;
+    }
 
-    public Builder family(AddressFamily v) { this.family = v; return this; }
+    public Builder family(AddressFamily v) {
+      this.family = v;
+      return this;
+    }
 
-    public Builder resolveDns(boolean v) { this.resolveDns = v; return this; }
+    public Builder resolveDns(boolean v) {
+      this.resolveDns = v;
+      return this;
+    }
 
-    public Builder keepListening(boolean v) { this.keepListening = v; return this; }
+    public Builder keepListening(boolean v) {
+      this.keepListening = v;
+      return this;
+    }
 
-    public Builder maxConnections(Integer v) { this.maxConnections = v; return this; }
+    public Builder maxConnections(Integer v) {
+      this.maxConnections = v;
+      return this;
+    }
 
-    public Builder accessPolicy(AccessPolicy v) { this.accessPolicy = v == null ? AccessPolicy.none() : v; return this; }
+    public Builder accessPolicy(AccessPolicy v) {
+      this.accessPolicy = v == null ? AccessPolicy.none() : v;
+      return this;
+    }
 
-    public Builder receiveBufferSize(Integer v) { this.receiveBufferSize = v; return this; }
+    public Builder receiveBufferSize(Integer v) {
+      this.receiveBufferSize = v;
+      return this;
+    }
 
-    public Builder sendBufferSize(Integer v) { this.sendBufferSize = v; return this; }
+    public Builder sendBufferSize(Integer v) {
+      this.sendBufferSize = v;
+      return this;
+    }
 
-    public Builder broadcast(boolean v) { this.broadcast = v; return this; }
+    public Builder broadcast(boolean v) {
+      this.broadcast = v;
+      return this;
+    }
 
-    public Builder ssl(boolean v) { this.ssl = v; return this; }
+    public Builder ssl(boolean v) {
+      this.ssl = v;
+      return this;
+    }
 
-    public Builder sslCert(Path v) { this.sslCert = v; return this; }
+    public Builder sslCert(Path v) {
+      this.sslCert = v;
+      return this;
+    }
 
-    public Builder sslKey(Path v) { this.sslKey = v; return this; }
+    public Builder sslKey(Path v) {
+      this.sslKey = v;
+      return this;
+    }
 
-    public Builder sslTrustfile(Path v) { this.sslTrustfile = v; return this; }
+    public Builder sslTrustfile(Path v) {
+      this.sslTrustfile = v;
+      return this;
+    }
 
-    public Builder sslVerify(Boolean v) { this.sslVerify = v; return this; }
+    public Builder sslVerify(Boolean v) {
+      this.sslVerify = v;
+      return this;
+    }
 
-    public Builder sslCiphers(List<String> v) { this.sslCiphers = v == null ? null : List.copyOf(v); return this; }
+    public Builder sslCiphers(List<String> v) {
+      this.sslCiphers = v == null ? null : List.copyOf(v);
+      return this;
+    }
 
-    public Builder sslServername(String v) { this.sslServername = v; return this; }
+    public Builder sslServername(String v) {
+      this.sslServername = v;
+      return this;
+    }
 
-    public Builder sslAlpn(List<String> v) { this.sslAlpn = v == null ? null : List.copyOf(v); return this; }
+    public Builder sslAlpn(List<String> v) {
+      this.sslAlpn = v == null ? null : List.copyOf(v);
+      return this;
+    }
 
-    public Builder sourceAddress(String v) { this.sourceAddress = v; return this; }
+    public Builder sourceAddress(String v) {
+      this.sourceAddress = v;
+      return this;
+    }
 
-    public Builder sourcePort(Integer v) { this.sourcePort = v; return this; }
+    public Builder sourcePort(Integer v) {
+      this.sourcePort = v;
+      return this;
+    }
 
-    public Builder readStdin(boolean v) { this.readStdin = v; return this; }
+    public Builder readStdin(boolean v) {
+      this.readStdin = v;
+      return this;
+    }
 
-    public Builder readSocket(boolean v) { this.readSocket = v; return this; }
+    public Builder readSocket(boolean v) {
+      this.readSocket = v;
+      return this;
+    }
 
-    public Builder shutdownOnEof(boolean v) { this.shutdownOnEof = v; return this; }
+    public Builder shutdownOnEof(boolean v) {
+      this.shutdownOnEof = v;
+      return this;
+    }
 
-    public Builder crlf(boolean v) { this.crlf = v; return this; }
+    public Builder crlf(boolean v) {
+      this.crlf = v;
+      return this;
+    }
 
-    public Builder quitAfterEof(Duration v) { this.quitAfterEof = v; return this; }
+    public Builder quitAfterEof(Duration v) {
+      this.quitAfterEof = v;
+      return this;
+    }
 
-    public Builder serverKind(ServerKind v) { this.serverKind = v; return this; }
+    public Builder serverKind(ServerKind v) {
+      this.serverKind = v;
+      return this;
+    }
 
-    public Builder execMode(ExecMode v) { this.execMode = v; return this; }
+    public Builder execMode(ExecMode v) {
+      this.execMode = v;
+      return this;
+    }
 
-    public Builder execCommand(String v) { this.execCommand = v; return this; }
+    public Builder execCommand(String v) {
+      this.execCommand = v;
+      return this;
+    }
 
-    public Builder quotesFile(Path v) { this.quotesFile = v; return this; }
+    public Builder quotesFile(Path v) {
+      this.quotesFile = v;
+      return this;
+    }
 
-    public Builder httpRoot(Path v) { this.httpRoot = v; return this; }
+    public Builder httpRoot(Path v) {
+      this.httpRoot = v;
+      return this;
+    }
 
     /** True when a port (or port list) has been configured on this builder. */
     public boolean hasPorts() {
       return ports != null && !ports.isEmpty();
     }
 
-    public Builder connectTimeout(Duration v) { this.connectTimeout = v; return this; }
+    public Builder connectTimeout(Duration v) {
+      this.connectTimeout = v;
+      return this;
+    }
 
-    public Builder idleTimeout(Duration v) { this.idleTimeout = v; return this; }
+    public Builder idleTimeout(Duration v) {
+      this.idleTimeout = v;
+      return this;
+    }
 
-    public Builder delay(Duration v) { this.delay = v; return this; }
+    public Builder delay(Duration v) {
+      this.delay = v;
+      return this;
+    }
 
-    public Builder outputFormat(OutputFormat v) { this.outputFormat = v; return this; }
+    public Builder outputFormat(OutputFormat v) {
+      this.outputFormat = v;
+      return this;
+    }
 
-    public Builder outputFile(Path v) { this.outputFile = v; return this; }
+    public Builder outputFile(Path v) {
+      this.outputFile = v;
+      return this;
+    }
 
-    public Builder hexDumpFile(Path v) { this.hexDumpFile = v; return this; }
+    public Builder hexDumpFile(Path v) {
+      this.hexDumpFile = v;
+      return this;
+    }
 
-    public Builder appendOutput(boolean v) { this.appendOutput = v; return this; }
+    public Builder appendOutput(boolean v) {
+      this.appendOutput = v;
+      return this;
+    }
 
-    public Builder verbosity(int v) { this.verbosity = v; return this; }
+    public Builder verbosity(int v) {
+      this.verbosity = v;
+      return this;
+    }
 
-    public Builder timestamp(boolean v) { this.timestamp = v; return this; }
+    public Builder timestamp(boolean v) {
+      this.timestamp = v;
+      return this;
+    }
 
-    public Builder sslInfo(boolean v) { this.sslInfo = v; return this; }
+    public Builder sslInfo(boolean v) {
+      this.sslInfo = v;
+      return this;
+    }
 
-    public Builder sendFile(Path v) { this.sendFile = v; return this; }
+    public Builder sendFile(Path v) {
+      this.sendFile = v;
+      return this;
+    }
 
-    public Builder receiveFile(Path v) { this.receiveFile = v; return this; }
+    public Builder receiveFile(Path v) {
+      this.receiveFile = v;
+      return this;
+    }
 
-    public Builder scanThreads(Integer v) { this.scanThreads = v; return this; }
+    public Builder scanThreads(Integer v) {
+      this.scanThreads = v;
+      return this;
+    }
 
-    public Builder receiveLimit(Integer v) { this.receiveLimit = v; return this; }
+    public Builder receiveLimit(Integer v) {
+      this.receiveLimit = v;
+      return this;
+    }
 
-    public Builder scanNmap(boolean v) { this.scanNmap = v; return this; }
+    public Builder scanNmap(boolean v) {
+      this.scanNmap = v;
+      return this;
+    }
 
-    public Builder scanService(boolean v) { this.scanService = v; return this; }
+    public Builder scanService(boolean v) {
+      this.scanService = v;
+      return this;
+    }
 
-    public Builder scanProfile(ScanProfile v) { this.scanProfile = v; return this; }
+    public Builder scanProfile(ScanProfile v) {
+      this.scanProfile = v;
+      return this;
+    }
 
-    public Builder scanTargets(List<String> v) { this.scanTargets = v; return this; }
+    public Builder scanTargets(List<String> v) {
+      this.scanTargets = v == null ? null : List.copyOf(v);
+      return this;
+    }
 
-    public Builder scanExclude(List<String> v) { this.scanExclude = v; return this; }
+    public Builder scanExclude(List<String> v) {
+      this.scanExclude = v == null ? null : List.copyOf(v);
+      return this;
+    }
 
-    public Builder scanReportFile(Path v) { this.scanReportFile = v; return this; }
+    public Builder scanReportFile(Path v) {
+      this.scanReportFile = v;
+      return this;
+    }
 
-    public Builder scanReportFormat(ReportFormat v) { this.scanReportFormat = v; return this; }
+    public Builder scanReportFormat(ReportFormat v) {
+      this.scanReportFormat = v;
+      return this;
+    }
 
-    public Builder scanReverseDns(boolean v) { this.scanReverseDns = v; return this; }
+    public Builder scanReverseDns(boolean v) {
+      this.scanReverseDns = v;
+      return this;
+    }
 
-    public Builder forwards(List<ForwardSpec> v) { this.forwards = v; return this; }
+    public Builder forwards(List<ForwardSpec> v) {
+      this.forwards = v == null ? null : List.copyOf(v);
+      return this;
+    }
 
-    public Builder proxyType(ProxyType v) { this.proxyType = v; return this; }
+    public Builder proxyType(ProxyType v) {
+      this.proxyType = v;
+      return this;
+    }
 
-    public Builder proxyHost(String v) { this.proxyHost = v; return this; }
+    public Builder proxyHost(String v) {
+      this.proxyHost = v;
+      return this;
+    }
 
-    public Builder proxyPort(Integer v) { this.proxyPort = v; return this; }
+    public Builder proxyPort(Integer v) {
+      this.proxyPort = v;
+      return this;
+    }
 
-    public Builder proxyUsername(String v) { this.proxyUsername = v; return this; }
+    public Builder proxyUsername(String v) {
+      this.proxyUsername = v;
+      return this;
+    }
 
-    public Builder proxyPassword(String v) { this.proxyPassword = v; return this; }
+    public Builder proxyPassword(String v) {
+      this.proxyPassword = v;
+      return this;
+    }
 
     public String proxyHost() {
       return proxyHost;
     }
 
     public RunConfig build() {
-      TlsConfig tlsConfig = new TlsConfig(ssl, sslCert, sslKey, sslTrustfile,
-              sslVerify == null || sslVerify, sslCiphers, sslServername, sslAlpn, sslInfo);
+      TlsConfig tlsConfig =
+          new TlsConfig(
+              ssl,
+              sslCert,
+              sslKey,
+              sslTrustfile,
+              sslVerify == null || sslVerify,
+              sslCiphers,
+              sslServername,
+              sslAlpn,
+              sslInfo);
 
       return new RunConfig(
-              mode,
-              protocol,
-              new Endpoint(host, ports, family, resolveDns),
-              new HandlerConfig(serverKind, execMode, execCommand, quotesFile, httpRoot),
-              new IoOptions(keepListening, maxConnections, accessPolicy, sourceAddress, sourcePort,
-                            readStdin, readSocket, shutdownOnEof, crlf, quitAfterEof, scanThreads, receiveLimit),
-              new Timing(connectTimeout, idleTimeout, delay),
-              new SocketTuning(receiveBufferSize, sendBufferSize, broadcast),
-              tlsConfig,
-              new TransferConfig(sendFile, receiveFile),
-              new OutputOptions(outputFormat, outputFile, hexDumpFile, appendOutput, verbosity, timestamp),
-              new ScanOptions(scanNmap, scanService, scanProfile, scanTargets, scanExclude,
-                      scanReportFile, scanReportFormat, scanReverseDns),
-              new ForwardConfig(forwards),
-              new ProxyConfig(proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword));
+          mode,
+          protocol,
+          new Endpoint(host, ports, family, resolveDns),
+          new HandlerConfig(serverKind, execMode, execCommand, quotesFile, httpRoot),
+          new IoOptions(
+              keepListening,
+              maxConnections,
+              accessPolicy,
+              sourceAddress,
+              sourcePort,
+              readStdin,
+              readSocket,
+              shutdownOnEof,
+              crlf,
+              quitAfterEof,
+              scanThreads,
+              receiveLimit),
+          new Timing(connectTimeout, idleTimeout, delay),
+          new SocketTuning(receiveBufferSize, sendBufferSize, broadcast),
+          tlsConfig,
+          new TransferConfig(sendFile, receiveFile),
+          new OutputOptions(
+              outputFormat, outputFile, hexDumpFile, appendOutput, verbosity, timestamp),
+          new ScanOptions(
+              scanNmap,
+              scanService,
+              scanProfile,
+              scanTargets,
+              scanExclude,
+              scanReportFile,
+              scanReportFormat,
+              scanReverseDns),
+          new ForwardConfig(forwards),
+          new ProxyConfig(proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword));
     }
   }
 }

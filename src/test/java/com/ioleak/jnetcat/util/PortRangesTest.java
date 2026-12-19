@@ -1,15 +1,13 @@
 package com.ioleak.jnetcat.util;
 
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-
-import com.ioleak.jnetcat.config.PortRange;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.config.PortRange;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 
 class PortRangesTest {
 
@@ -61,7 +59,8 @@ class PortRangesTest {
 
   @Test
   void parse_reversedRange_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> PortRanges.parse("90-80"));
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> PortRanges.parse("90-80"));
 
     assertTrue(ex.getMessage().contains("start is greater than end"), ex.getMessage());
   }

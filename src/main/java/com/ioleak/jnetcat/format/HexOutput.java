@@ -10,11 +10,10 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Human readable hexdump of both directions:
- * {@code IN  00000000  41 42 43 ...  ABC...}
- * With {@code timestamp}, each chunk is prefixed by {@code [HH:mm:ss.SSS +D.DDDs]} (wall clock time
- * and delta since the previous chunk); continuation lines of the same chunk are indented so the
- * hex columns stay aligned.
+ * Human readable hexdump of both directions: {@code IN 00000000 41 42 43 ... ABC...} With {@code
+ * timestamp}, each chunk is prefixed by {@code [HH:mm:ss.SSS +D.DDDs]} (wall clock time and delta
+ * since the previous chunk); continuation lines of the same chunk are indented so the hex columns
+ * stay aligned.
  */
 public final class HexOutput implements OutputSink {
 
@@ -49,7 +48,9 @@ public final class HexOutput implements OutputSink {
       long now = System.nanoTime();
       double deltaSeconds = lastChunkNanos == null ? 0.0 : (now - lastChunkNanos) / 1_000_000_000.0;
       lastChunkNanos = now;
-      firstPrefix = String.format(Locale.ROOT, "[%s +%.3fs] ", LocalTime.now().format(TIME_FORMAT), deltaSeconds);
+      firstPrefix =
+          String.format(
+              Locale.ROOT, "[%s +%.3fs] ", LocalTime.now().format(TIME_FORMAT), deltaSeconds);
       continuationPrefix = " ".repeat(firstPrefix.length());
     }
 

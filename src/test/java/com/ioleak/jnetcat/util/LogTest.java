@@ -1,5 +1,9 @@
 package com.ioleak.jnetcat.util;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -9,14 +13,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LogTest {
 
@@ -42,7 +41,8 @@ class LogTest {
   void info_defaultLevel_writesSingleFormattedLine() {
     log.info("hello");
 
-    assertTrue(output().matches("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} INFO  LogTest - hello\\R"), output());
+    assertTrue(
+        output().matches("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} INFO  LogTest - hello\\R"), output());
   }
 
   @Test
@@ -146,13 +146,15 @@ class LogTest {
       List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
       for (int thread = 0; thread < threads; thread++) {
         int id = thread;
-        futures.add(executor.submit(() -> {
-          start.await();
-          for (int line = 0; line < linesPerThread; line++) {
-            log.info("thread={} line={}", id, line);
-          }
-          return null;
-        }));
+        futures.add(
+            executor.submit(
+                () -> {
+                  start.await();
+                  for (int line = 0; line < linesPerThread; line++) {
+                    log.info("thread={} line={}", id, line);
+                  }
+                  return null;
+                }));
       }
       start.countDown();
       for (java.util.concurrent.Future<?> future : futures) {
@@ -165,7 +167,9 @@ class LogTest {
     String[] lines = output().split("\\R");
     assertEquals(threads * linesPerThread, lines.length);
     for (String line : lines) {
-      assertTrue(line.matches("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} INFO  LogTest - thread=\\d+ line=\\d+"), line);
+      assertTrue(
+          line.matches("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} INFO  LogTest - thread=\\d+ line=\\d+"),
+          line);
     }
   }
 }

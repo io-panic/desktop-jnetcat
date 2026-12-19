@@ -1,5 +1,7 @@
 package com.ioleak.jnetcat.core.scan;
 
+import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.util.PortServices;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,19 +14,15 @@ import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
-
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
 
-import com.ioleak.jnetcat.core.tls.TlsContexts;
-import com.ioleak.jnetcat.util.PortServices;
-
 /**
- * Lightweight, read-only service detection for {@code --jn-service}: a passive banner read,
- * an HTTP/1.0 {@code GET /} on web ports and a TLS handshake on TLS ports. No mutating probe
- * is ever sent, every read is capped and bounded by the profile read timeout.
+ * Lightweight, read-only service detection for {@code --jn-service}: a passive banner read, an
+ * HTTP/1.0 {@code GET /} on web ports and a TLS handshake on TLS ports. No mutating probe is ever
+ * sent, every read is capped and bounded by the profile read timeout.
  */
 public final class ServiceProbes {
 
@@ -34,17 +32,27 @@ public final class ServiceProbes {
   private static final String HEADER_END = "\r\n\r\n";
 
   private static final Set<Integer> TLS_PORTS = Set.of(443, 465, 636, 989, 990, 993, 995, 8443);
-  private static final Set<String> TLS_NAMES = Set.of("https", "https-alt", "imaps", "pop3s", "smtps",
-          "ldaps", "ftps", "ftps-data", "docker-tls", "wsmans");
-  private static final Set<Integer> WEB_PORTS = Set.of(80, 81, 3000, 5000, 7001, 8000, 8008, 8080, 8081,
-          8088, 8888, 9000, 9090, 10000, 15672);
-  private static final Set<String> WEB_NAMES = Set.of("http", "http-proxy", "http-alt", "amqp-mgmt");
+  private static final Set<String> TLS_NAMES =
+      Set.of(
+          "https",
+          "https-alt",
+          "imaps",
+          "pop3s",
+          "smtps",
+          "ldaps",
+          "ftps",
+          "ftps-data",
+          "docker-tls",
+          "wsmans");
+  private static final Set<Integer> WEB_PORTS =
+      Set.of(
+          80, 81, 3000, 5000, 7001, 8000, 8008, 8080, 8081, 8088, 8888, 9000, 9090, 10000, 15672);
+  private static final Set<String> WEB_NAMES =
+      Set.of("http", "http-proxy", "http-alt", "amqp-mgmt");
 
-  private record HttpResult(String product, String version, String banner) {
-  }
+  private record HttpResult(String product, String version, String banner) {}
 
-  private ServiceProbes() {
-  }
+  private ServiceProbes() {}
 
   /**
    * Probes an already connected socket. Returns {@code null} when nothing is known about the
@@ -86,7 +94,8 @@ public final class ServiceProbes {
       ssl.startHandshake();
       String tls = describe(ssl);
 
-      boolean webTls = port == 443 || port == 8443 || "https".equals(named) || "https-alt".equals(named);
+      boolean webTls =
+          port == 443 || port == 8443 || "https".equals(named) || "https-alt".equals(named);
       HttpResult http = webTls ? probeHttp(ssl, host) : null;
       if (http != null) {
         return new ServiceInfo("ssl/http", http.product(), http.version(), http.banner(), tls);
@@ -180,7 +189,9 @@ public final class ServiceProbes {
   private static HttpResult probeHttp(Socket socket, String host) {
     try {
       OutputStream output = socket.getOutputStream();
-      String request = "GET / HTTP/1.0\r\nHost: " + headerHost(host)
+      String request =
+          "GET / HTTP/1.0\r\nHost: "
+              + headerHost(host)
               + "\r\nUser-Agent: jnetcat\r\nConnection: close\r\n\r\n";
       output.write(request.getBytes(StandardCharsets.US_ASCII));
       output.flush();
@@ -320,7 +331,10 @@ public final class ServiceProbes {
 
   private static String describe(SSLSocket socket) {
     SSLSession session = socket.getSession();
-    StringBuilder text = new StringBuilder().append(session.getProtocol()).append(", ")
+    StringBuilder text =
+        new StringBuilder()
+            .append(session.getProtocol())
+            .append(", ")
             .append(session.getCipherSuite());
     String alpn = socket.getApplicationProtocol();
     if (alpn != null && !alpn.isEmpty()) {

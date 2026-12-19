@@ -1,18 +1,16 @@
 package com.ioleak.jnetcat.util;
 
-import java.net.Inet4Address;
-import java.net.Inet6Address;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
-
-import org.junit.jupiter.api.Test;
-
-import com.ioleak.jnetcat.config.AddressFamily;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.config.AddressFamily;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import org.junit.jupiter.api.Test;
 
 class AddressResolverTest {
 
@@ -34,7 +32,9 @@ class AddressResolverTest {
 
   @Test
   void resolveDestination_nodnsRefusesHostname() {
-    UnknownHostException ex = assertThrows(UnknownHostException.class,
+    UnknownHostException ex =
+        assertThrows(
+            UnknownHostException.class,
             () -> AddressResolver.resolveDestination("localhost", AddressFamily.ANY, false));
 
     assertTrue(ex.getMessage().contains("-n"), ex.getMessage());
@@ -42,22 +42,27 @@ class AddressResolverTest {
 
   @Test
   void resolveDestination_nodnsAcceptsLiteral() throws Exception {
-    assertEquals("127.0.0.1",
-            AddressResolver.resolveDestination("127.0.0.1", AddressFamily.IPV4, false).getHostAddress());
+    assertEquals(
+        "127.0.0.1",
+        AddressResolver.resolveDestination("127.0.0.1", AddressFamily.IPV4, false)
+            .getHostAddress());
   }
 
   @Test
   void resolveDestination_familyMismatch_throws() {
-    assertThrows(UnknownHostException.class,
-            () -> AddressResolver.resolveDestination("127.0.0.1", AddressFamily.IPV6, false));
-    assertThrows(UnknownHostException.class,
-            () -> AddressResolver.resolveDestination("::1", AddressFamily.IPV4, false));
+    assertThrows(
+        UnknownHostException.class,
+        () -> AddressResolver.resolveDestination("127.0.0.1", AddressFamily.IPV6, false));
+    assertThrows(
+        UnknownHostException.class,
+        () -> AddressResolver.resolveDestination("::1", AddressFamily.IPV4, false));
   }
 
   @Test
   void resolveDestination_blankHost_throws() {
-    assertThrows(UnknownHostException.class,
-            () -> AddressResolver.resolveDestination(" ", AddressFamily.ANY, true));
+    assertThrows(
+        UnknownHostException.class,
+        () -> AddressResolver.resolveDestination(" ", AddressFamily.ANY, true));
   }
 
   @Test

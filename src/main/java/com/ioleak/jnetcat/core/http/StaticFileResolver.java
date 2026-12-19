@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Maps an HTTP request target to a file or directory below the web root.
- * Rejects {@code ..} segments, NUL bytes, Windows separators / drive prefixes and symlinks
- * that escape the root ({@code toRealPath()} check).
+ * Maps an HTTP request target to a file or directory below the web root. Rejects {@code ..}
+ * segments, NUL bytes, Windows separators / drive prefixes and symlinks that escape the root
+ * ({@code toRealPath()} check).
  */
 public final class StaticFileResolver {
 
@@ -26,12 +26,12 @@ public final class StaticFileResolver {
   }
 
   /**
-   * @param kind        what the server should do
-   * @param path        resolved path on disk (FILE, DIRECTORY and REDIRECT)
-   * @param requestPath normalized request path: decoded, leading slash, trailing slash for directories
+   * @param kind what the server should do
+   * @param path resolved path on disk (FILE, DIRECTORY and REDIRECT)
+   * @param requestPath normalized request path: decoded, leading slash, trailing slash for
+   *     directories
    */
-  public record Resolution(Kind kind, Path path, String requestPath) {
-  }
+  public record Resolution(Kind kind, Path path, String requestPath) {}
 
   private static final boolean WINDOWS = File.separatorChar == '\\';
 

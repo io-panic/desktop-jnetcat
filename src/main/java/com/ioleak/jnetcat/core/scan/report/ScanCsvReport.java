@@ -1,38 +1,48 @@
 package com.ioleak.jnetcat.core.scan.report;
 
-import java.util.List;
-import java.util.Locale;
-
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.core.scan.ScanResult;
 import com.ioleak.jnetcat.core.scan.ServiceInfo;
+import java.util.List;
+import java.util.Locale;
 
 /** RFC 4180 CSV report: one row per scanned port, empty fields when unknown. */
 public final class ScanCsvReport {
 
   private static final String HEADER =
-          "host,port,protocol,state,latencyMs,service,product,version,banner,tls,address,ptr";
+      "host,port,protocol,state,latencyMs,service,product,version,banner,tls,address,ptr";
 
-  private ScanCsvReport() {
-  }
+  private ScanCsvReport() {}
 
   public static String render(List<ScanResult> results, Protocol protocol) {
     String protocolName = protocol.name().toLowerCase(Locale.ROOT);
     StringBuilder csv = new StringBuilder(HEADER).append('\n');
     for (ScanResult result : results) {
       ServiceInfo service = result.service();
-      csv.append(quote(result.host())).append(',')
-              .append(result.port()).append(',')
-              .append(protocolName).append(',')
-              .append(ScanTextReport.state(result)).append(',')
-              .append(result.elapsedMs()).append(',')
-              .append(quote(service == null ? null : service.name())).append(',')
-              .append(quote(service == null ? null : service.product())).append(',')
-              .append(quote(service == null ? null : service.version())).append(',')
-              .append(quote(service == null ? null : service.banner())).append(',')
-              .append(quote(service == null ? null : service.tls())).append(',')
-              .append(quote(result.address())).append(',')
-              .append(quote(result.ptr())).append('\n');
+      csv.append(quote(result.host()))
+          .append(',')
+          .append(result.port())
+          .append(',')
+          .append(protocolName)
+          .append(',')
+          .append(ScanTextReport.state(result))
+          .append(',')
+          .append(result.elapsedMs())
+          .append(',')
+          .append(quote(service == null ? null : service.name()))
+          .append(',')
+          .append(quote(service == null ? null : service.product()))
+          .append(',')
+          .append(quote(service == null ? null : service.version()))
+          .append(',')
+          .append(quote(service == null ? null : service.banner()))
+          .append(',')
+          .append(quote(service == null ? null : service.tls()))
+          .append(',')
+          .append(quote(result.address()))
+          .append(',')
+          .append(quote(result.ptr()))
+          .append('\n');
     }
     return csv.toString();
   }

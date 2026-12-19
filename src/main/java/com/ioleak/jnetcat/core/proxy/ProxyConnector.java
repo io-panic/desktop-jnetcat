@@ -1,5 +1,9 @@
 package com.ioleak.jnetcat.core.proxy;
 
+import com.ioleak.jnetcat.config.AddressFamily;
+import com.ioleak.jnetcat.config.ProxyConfig;
+import com.ioleak.jnetcat.config.ProxyType;
+import com.ioleak.jnetcat.util.AddressResolver;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -11,37 +15,38 @@ import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 
-import com.ioleak.jnetcat.config.AddressFamily;
-import com.ioleak.jnetcat.config.ProxyConfig;
-import com.ioleak.jnetcat.config.ProxyType;
-import com.ioleak.jnetcat.util.AddressResolver;
-
 /**
- * Outbound proxy handshake used by client and scan modes: opens the tunnel to the target
- * through an HTTP {@code CONNECT} or SOCKS5 proxy. On return the socket is tunnelled to the
- * target; {@link SocketTimeoutException} is propagated unchanged so scan results stay typed.
+ * Outbound proxy handshake used by client and scan modes: opens the tunnel to the target through an
+ * HTTP {@code CONNECT} or SOCKS5 proxy. On return the socket is tunnelled to the target; {@link
+ * SocketTimeoutException} is propagated unchanged so scan results stay typed.
  */
 public final class ProxyConnector {
 
-  private ProxyConnector() {
-  }
+  private ProxyConnector() {}
 
-  public static InetAddress resolveProxy(ProxyConfig proxy, AddressFamily family, boolean resolveDns)
-          throws IOException {
+  public static InetAddress resolveProxy(
+      ProxyConfig proxy, AddressFamily family, boolean resolveDns) throws IOException {
     try {
       return AddressResolver.resolveDestination(proxy.host(), family, resolveDns);
     } catch (UnknownHostException ex) {
-      throw new IOException("Cannot resolve proxy host " + proxy.host() + " (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot resolve proxy host " + proxy.host() + " (" + ex.getMessage() + ")", ex);
     }
   }
 
   /**
-   * Connects the socket to the proxy and performs the CONNECT handshake for
-   * {@code target:targetPort}. The socket timeout is left at {@code timeoutMs} during the
-   * handshake; callers restore their idle timeout afterwards.
+   * Connects the socket to the proxy and performs the CONNECT handshake for {@code
+   * target:targetPort}. The socket timeout is left at {@code timeoutMs} during the handshake;
+   * callers restore their idle timeout afterwards.
    */
-  public static void connect(Socket socket, ProxyConfig proxy, InetAddress proxyAddress,
-                             InetAddress target, int targetPort, int timeoutMs) throws IOException {
+  public static void connect(
+      Socket socket,
+      ProxyConfig proxy,
+      InetAddress proxyAddress,
+      InetAddress target,
+      int targetPort,
+      int timeoutMs)
+      throws IOException {
     InetSocketAddress proxyEndpoint = new InetSocketAddress(proxyAddress, proxy.port());
     if (timeoutMs > 0) {
       socket.connect(proxyEndpoint, timeoutMs);
@@ -58,7 +63,7 @@ public final class ProxyConnector {
   }
 
   private static void socks5(Socket socket, ProxyConfig proxy, InetAddress target, int targetPort)
-          throws IOException {
+      throws IOException {
     InputStream input = socket.getInputStream();
     OutputStream output = socket.getOutputStream();
     boolean auth = proxy.hasAuth();
@@ -74,8 +79,14 @@ public final class ProxyConnector {
       throw new IOException("SOCKS5 proxy rejected all authentication methods");
     }
     if (method == 2) {
-      byte[] username = proxy.username() == null ? new byte[0] : proxy.username().getBytes(StandardCharsets.UTF_8);
-      byte[] password = proxy.password() == null ? new byte[0] : proxy.password().getBytes(StandardCharsets.UTF_8);
+      byte[] username =
+          proxy.username() == null
+              ? new byte[0]
+              : proxy.username().getBytes(StandardCharsets.UTF_8);
+      byte[] password =
+          proxy.password() == null
+              ? new byte[0]
+              : proxy.password().getBytes(StandardCharsets.UTF_8);
       if (username.length > 255 || password.length > 255) {
         throw new IOException("SOCKS5 credentials are too long");
       }
@@ -130,16 +141,18 @@ public final class ProxyConnector {
     ProxyIo.readFully(input, skip + 2);
   }
 
-  private static void httpConnect(Socket socket, ProxyConfig proxy, InetAddress target, int targetPort)
-          throws IOException {
+  private static void httpConnect(
+      Socket socket, ProxyConfig proxy, InetAddress target, int targetPort) throws IOException {
     String authority = ProxyIo.hostForUrl(target.getHostAddress()) + ":" + targetPort;
     StringBuilder request = new StringBuilder();
     request.append("CONNECT ").append(authority).append(" HTTP/1.1\r\n");
     request.append("Host: ").append(authority).append("\r\n");
     request.append("User-Agent: jnetcat\r\n");
     if (proxy.hasAuth()) {
-      request.append("Proxy-Authorization: Basic ")
-              .append(ProxyIo.basicAuth(proxy.username(), proxy.password())).append("\r\n");
+      request
+          .append("Proxy-Authorization: Basic ")
+          .append(ProxyIo.basicAuth(proxy.username(), proxy.password()))
+          .append("\r\n");
     }
     request.append("\r\n");
     ProxyIo.writeAscii(socket.getOutputStream(), request.toString());

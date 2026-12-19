@@ -1,19 +1,17 @@
 package com.ioleak.jnetcat.util;
 
+import com.ioleak.jnetcat.config.PortRange;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import com.ioleak.jnetcat.config.PortRange;
 
 public final class PortRanges {
 
   private static final Pattern SINGLE = Pattern.compile("^\\d{1,6}$");
   private static final Pattern RANGE = Pattern.compile("^(\\d{1,6})-(\\d{1,6})$");
 
-  private PortRanges() {
-  }
+  private PortRanges() {}
 
   public static PortRange parse(String token) {
     if (token == null || token.isBlank()) {
@@ -31,7 +29,8 @@ public final class PortRanges {
       return new PortRange(Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2)));
     }
 
-    throw new IllegalArgumentException("Invalid port or range: '" + token + "' (expected a port or low-high)");
+    throw new IllegalArgumentException(
+        "Invalid port or range: '" + token + "' (expected a port or low-high)");
   }
 
   public static List<PortRange> parseAll(List<String> tokens) {
@@ -43,8 +42,9 @@ public final class PortRanges {
   }
 
   /**
-   * Parses an Nmap-style port list ({@code --jn-ports}): comma separated items, each a port,
-   * an inclusive {@code low-high} range or a service name from {@link PortServices} (e.g. {@code ssh}).
+   * Parses an Nmap-style port list ({@code --jn-ports}): comma separated items, each a port, an
+   * inclusive {@code low-high} range or a service name from {@link PortServices} (e.g. {@code
+   * ssh}).
    */
   public static List<PortRange> parseSpec(String spec) {
     if (spec == null || spec.isBlank()) {
@@ -71,7 +71,9 @@ public final class PortRanges {
     if (port != null) {
       return PortRange.of(port);
     }
-    throw new IllegalArgumentException("Invalid port or range: '" + token
+    throw new IllegalArgumentException(
+        "Invalid port or range: '"
+            + token
             + "' (expected a port, low-high or a known service name)");
   }
 }

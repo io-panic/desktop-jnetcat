@@ -1,25 +1,22 @@
 package com.ioleak.jnetcat.format;
 
-import java.io.ByteArrayOutputStream;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import com.ioleak.jnetcat.config.OutputOptions;
-
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ioleak.jnetcat.config.OutputOptions;
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 class RawOutputTest {
 
-  @TempDir
-  Path tempDir;
+  @TempDir Path tempDir;
 
   private final ByteArrayOutputStream out = new ByteArrayOutputStream();
   private final RawOutput raw = new RawOutput(out);
@@ -83,7 +80,8 @@ class RawOutputTest {
   void create_withDumpFiles_writesRawAndHexSessionFiles() throws Exception {
     Path outputFile = tempDir.resolve("nested/session.bin");
     Path hexDumpFile = tempDir.resolve("session.hex");
-    OutputOptions options = new OutputOptions(OutputFormat.SILENT, outputFile, hexDumpFile, false, 0);
+    OutputOptions options =
+        new OutputOptions(OutputFormat.SILENT, outputFile, hexDumpFile, false, 0);
     ByteArrayOutputStream stdout = new ByteArrayOutputStream();
 
     OutputSink sink = OutputSinks.create(options, stdout);

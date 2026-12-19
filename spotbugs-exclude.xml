@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+  <!-- InetAddress is immutable by contract (its byte[] accessors return defensive copies). -->
+  <Match>
+    <Class name="com.ioleak.jnetcat.util.TargetSpecs$Target"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- ClosingOutput takes ownership of the OutputStream it closes with the session. -->
+  <Match>
+    <Class name="com.ioleak.jnetcat.format.ClosingOutput"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- Help.usage is a text block: its line endings are literal newlines, not a %n format. -->
+  <Match>
+    <Class name="com.ioleak.jnetcat.cli.Help"/>
+    <Method name="usage"/>
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+  </Match>
+</FindBugsFilter>

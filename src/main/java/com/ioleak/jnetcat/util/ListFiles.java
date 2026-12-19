@@ -7,11 +7,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Reads pattern files ({@code --allowfile}, {@code --denyfile}): one entry per line, '#' comments. */
+/**
+ * Reads pattern files ({@code --allowfile}, {@code --denyfile}): one entry per line, '#' comments.
+ */
 public final class ListFiles {
 
-  private ListFiles() {
-  }
+  private ListFiles() {}
 
   public static List<String> readLines(Path file) throws IOException {
     List<String> result = new ArrayList<>();

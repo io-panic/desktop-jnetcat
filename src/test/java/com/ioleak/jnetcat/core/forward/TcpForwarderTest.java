@@ -1,5 +1,16 @@
 package com.ioleak.jnetcat.core.forward;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.config.AccessPolicy;
+import com.ioleak.jnetcat.config.ForwardSpec;
+import com.ioleak.jnetcat.config.Mode;
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.testsupport.EchoServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -9,20 +20,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
-
-import com.ioleak.jnetcat.config.AccessPolicy;
-import com.ioleak.jnetcat.config.ForwardSpec;
-import com.ioleak.jnetcat.config.Mode;
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.format.OutputFormat;
-import com.ioleak.jnetcat.testsupport.EchoServer;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TcpForwarderTest {
 
@@ -34,21 +32,24 @@ class TcpForwarderTest {
 
   private static RunConfig.Builder baseConfig(ForwardSpec... specs) {
     return RunConfig.builder()
-            .mode(Mode.FORWARD)
-            .forwards(List.of(specs))
-            .connectTimeout(Duration.ofSeconds(2))
-            .outputFormat(OutputFormat.SILENT);
+        .mode(Mode.FORWARD)
+        .forwards(List.of(specs))
+        .connectTimeout(Duration.ofSeconds(2))
+        .outputFormat(OutputFormat.SILENT);
   }
 
   private static TcpForwarder startForwarder(RunConfig config) throws IOException {
     TcpForwarder forwarder = TcpForwarder.bind(config);
-    Thread thread = new Thread(() -> {
-      try {
-        forwarder.start();
-      } catch (IOException ignored) {
-        // closed
-      }
-    }, "forwarder-test");
+    Thread thread =
+        new Thread(
+            () -> {
+              try {
+                forwarder.start();
+              } catch (IOException ignored) {
+                // closed
+              }
+            },
+            "forwarder-test");
     thread.setDaemon(true);
     thread.start();
     return forwarder;
@@ -82,8 +83,9 @@ class TcpForwarderTest {
   @Test
   void start_relaysDataBothWays() throws Exception {
     try (EchoServer echo = new EchoServer();
-         TcpForwarder forwarder = startForwarder(baseConfig(localTo(LOOPBACK, echo.port())).build());
-         Socket client = new Socket(LOOPBACK, forwarder.localPort())) {
+        TcpForwarder forwarder =
+            startForwarder(baseConfig(localTo(LOOPBACK, echo.port())).build());
+        Socket client = new Socket(LOOPBACK, forwarder.localPort())) {
       client.setSoTimeout(3000);
       OutputStream output = client.getOutputStream();
       InputStream input = client.getInputStream();
@@ -104,27 +106,34 @@ class TcpForwarderTest {
   @Test
   void start_halfClosePropagatesEofAndReturnsFinalReply() throws Exception {
     try (ServerSocket target = new ServerSocket(0, 5, InetAddress.getByName(LOOPBACK))) {
-      Thread responder = new Thread(() -> {
-        try (Socket socket = target.accept()) {
-          String request = new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
-          socket.getOutputStream().write(("reply:" + request).getBytes(StandardCharsets.US_ASCII));
-          socket.getOutputStream().flush();
-        } catch (IOException ignored) {
-          // test helper
-        }
-      }, "half-close-responder");
+      Thread responder =
+          new Thread(
+              () -> {
+                try (Socket socket = target.accept()) {
+                  String request =
+                      new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+                  socket
+                      .getOutputStream()
+                      .write(("reply:" + request).getBytes(StandardCharsets.US_ASCII));
+                  socket.getOutputStream().flush();
+                } catch (IOException ignored) {
+                  // test helper
+                }
+              },
+              "half-close-responder");
       responder.setDaemon(true);
       responder.start();
 
-      try (TcpForwarder forwarder = startForwarder(baseConfig(
-              localTo(LOOPBACK, target.getLocalPort())).build());
-           Socket client = new Socket(LOOPBACK, forwarder.localPort())) {
+      try (TcpForwarder forwarder =
+              startForwarder(baseConfig(localTo(LOOPBACK, target.getLocalPort())).build());
+          Socket client = new Socket(LOOPBACK, forwarder.localPort())) {
         client.setSoTimeout(3000);
         client.getOutputStream().write("ping".getBytes(StandardCharsets.US_ASCII));
         client.getOutputStream().flush();
         client.shutdownOutput();
 
-        String response = new String(client.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+        String response =
+            new String(client.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
         assertEquals("reply:ping", response);
         responder.join(2000);
       }
@@ -134,9 +143,10 @@ class TcpForwarderTest {
   @Test
   void start_concurrentClients_areRelayedIndependently() throws Exception {
     try (EchoServer echo = new EchoServer();
-         TcpForwarder forwarder = startForwarder(baseConfig(localTo(LOOPBACK, echo.port())).build());
-         Socket first = new Socket(LOOPBACK, forwarder.localPort());
-         Socket second = new Socket(LOOPBACK, forwarder.localPort())) {
+        TcpForwarder forwarder =
+            startForwarder(baseConfig(localTo(LOOPBACK, echo.port())).build());
+        Socket first = new Socket(LOOPBACK, forwarder.localPort());
+        Socket second = new Socket(LOOPBACK, forwarder.localPort())) {
       first.setSoTimeout(3000);
       second.setSoTimeout(3000);
       first.getOutputStream().write("one".getBytes(StandardCharsets.US_ASCII));
@@ -160,8 +170,10 @@ class TcpForwarderTest {
       closedPort = probe.getLocalPort();
     }
     try (EchoServer echo = new EchoServer();
-         TcpForwarder forwarder = startForwarder(baseConfig(
-                 localTo(LOOPBACK, closedPort), localTo(LOOPBACK, echo.port())).build())) {
+        TcpForwarder forwarder =
+            startForwarder(
+                baseConfig(localTo(LOOPBACK, closedPort), localTo(LOOPBACK, echo.port()))
+                    .build())) {
       List<Integer> ports = forwarder.localPorts();
       assertEquals(2, ports.size());
 
@@ -184,11 +196,12 @@ class TcpForwarderTest {
   @Test
   void start_accessPolicy_deniesClientFromDisallowedHost() throws Exception {
     try (EchoServer echo = new EchoServer()) {
-      RunConfig config = baseConfig(localTo(LOOPBACK, echo.port()))
+      RunConfig config =
+          baseConfig(localTo(LOOPBACK, echo.port()))
               .accessPolicy(new AccessPolicy(List.of("10.255.255.0/24"), List.of()))
               .build();
       try (TcpForwarder forwarder = startForwarder(config);
-           Socket client = new Socket(LOOPBACK, forwarder.localPort())) {
+          Socket client = new Socket(LOOPBACK, forwarder.localPort())) {
         client.setSoTimeout(3000);
         assertEquals(-1, client.getInputStream().read());
       }
@@ -198,11 +211,10 @@ class TcpForwarderTest {
   @Test
   void start_idleTimeout_closesQuietSession() throws Exception {
     try (EchoServer echo = new EchoServer()) {
-      RunConfig config = baseConfig(localTo(LOOPBACK, echo.port()))
-              .idleTimeout(Duration.ofMillis(200))
-              .build();
+      RunConfig config =
+          baseConfig(localTo(LOOPBACK, echo.port())).idleTimeout(Duration.ofMillis(200)).build();
       try (TcpForwarder forwarder = startForwarder(config);
-           Socket client = new Socket(LOOPBACK, forwarder.localPort())) {
+          Socket client = new Socket(LOOPBACK, forwarder.localPort())) {
         client.setSoTimeout(3000);
         client.getOutputStream().write("x".getBytes(StandardCharsets.US_ASCII));
         client.getOutputStream().flush();
@@ -214,8 +226,10 @@ class TcpForwarderTest {
 
   @Test
   void start_multipleSpecs_routeEachListenerToItsTarget() throws Exception {
-    try (EchoServer first = new EchoServer("A:"); EchoServer second = new EchoServer("B:")) {
-      RunConfig config = baseConfig(localTo(LOOPBACK, first.port()), localTo(LOOPBACK, second.port())).build();
+    try (EchoServer first = new EchoServer("A:");
+        EchoServer second = new EchoServer("B:")) {
+      RunConfig config =
+          baseConfig(localTo(LOOPBACK, first.port()), localTo(LOOPBACK, second.port())).build();
       try (TcpForwarder forwarder = startForwarder(config)) {
         List<Integer> ports = forwarder.localPorts();
         assertEquals(2, ports.size());
@@ -231,15 +245,18 @@ class TcpForwarderTest {
 
     IOException ex = assertThrows(IOException.class, () -> TcpForwarder.bind(config));
 
-    assertTrue(ex.getMessage().contains("Cannot resolve forward target no-such-host.invalid"), ex.getMessage());
+    assertTrue(
+        ex.getMessage().contains("Cannot resolve forward target no-such-host.invalid"),
+        ex.getMessage());
   }
 
   @Test
   void bind_portAlreadyInUse_throws() throws Exception {
     try (ServerSocket blocker = new ServerSocket(0, 5, InetAddress.getByName(LOOPBACK));
-         EchoServer echo = new EchoServer()) {
-      RunConfig config = baseConfig(new ForwardSpec(LOOPBACK, blocker.getLocalPort(),
-              LOOPBACK, echo.port())).build();
+        EchoServer echo = new EchoServer()) {
+      RunConfig config =
+          baseConfig(new ForwardSpec(LOOPBACK, blocker.getLocalPort(), LOOPBACK, echo.port()))
+              .build();
 
       IOException ex = assertThrows(IOException.class, () -> TcpForwarder.bind(config));
 
@@ -250,14 +267,18 @@ class TcpForwarderTest {
   @Test
   void close_unblocksStartAndReleasesPorts() throws Exception {
     try (EchoServer echo = new EchoServer()) {
-      TcpForwarder forwarder = TcpForwarder.bind(baseConfig(localTo(LOOPBACK, echo.port())).build());
-      Thread thread = new Thread(() -> {
-        try {
-          forwarder.start();
-        } catch (IOException ignored) {
-          // closed
-        }
-      }, "forwarder-close-test");
+      TcpForwarder forwarder =
+          TcpForwarder.bind(baseConfig(localTo(LOOPBACK, echo.port())).build());
+      Thread thread =
+          new Thread(
+              () -> {
+                try {
+                  forwarder.start();
+                } catch (IOException ignored) {
+                  // closed
+                }
+              },
+              "forwarder-close-test");
       thread.start();
 
       assertTrue(forwarder.isRunning());

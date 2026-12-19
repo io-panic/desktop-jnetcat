@@ -3,34 +3,39 @@ package com.ioleak.jnetcat.config;
 import com.ioleak.jnetcat.util.HostPort;
 
 /**
- * One TCP port-forward rule ({@code --jn-forward}): {@code <local>=<host>:<port>} where
- * {@code local} is a port (all interfaces) or {@code addr:port} (IPv6 {@code [addr]:port}).
- * The {@code =} separator is shell-safe on Windows and Unix (no {@code >} redirection).
+ * One TCP port-forward rule ({@code --jn-forward}): {@code <local>=<host>:<port>} where {@code
+ * local} is a port (all interfaces) or {@code addr:port} (IPv6 {@code [addr]:port}). The {@code =}
+ * separator is shell-safe on Windows and Unix (no {@code >} redirection).
  */
 public record ForwardSpec(String bindHost, int bindPort, String targetHost, int targetPort) {
 
   public ForwardSpec {
     bindHost = bindHost == null || bindHost.isBlank() ? null : bindHost.trim();
     if (bindPort < 0 || bindPort > 65535) {
-      throw new IllegalArgumentException("Forward listen port must be between 0 and 65535 (got " + bindPort + ")");
+      throw new IllegalArgumentException(
+          "Forward listen port must be between 0 and 65535 (got " + bindPort + ")");
     }
     if (targetHost == null || targetHost.isBlank()) {
       throw new IllegalArgumentException("Forward target host is required");
     }
     targetHost = targetHost.trim();
     if (targetPort < 1 || targetPort > 65535) {
-      throw new IllegalArgumentException("Forward target port must be between 1 and 65535 (got " + targetPort + ")");
+      throw new IllegalArgumentException(
+          "Forward target port must be between 1 and 65535 (got " + targetPort + ")");
     }
   }
 
   public static ForwardSpec parse(String text) {
     if (text == null || text.isBlank()) {
-      throw new IllegalArgumentException("Forward specification is required (<local>=<host>:<port>)");
+      throw new IllegalArgumentException(
+          "Forward specification is required (<local>=<host>:<port>)");
     }
     String value = text.trim();
     int separator = value.indexOf('=');
     if (separator <= 0 || separator == value.length() - 1) {
-      throw new IllegalArgumentException("Invalid forward specification '" + text
+      throw new IllegalArgumentException(
+          "Invalid forward specification '"
+              + text
               + "' (expected <local>=<host>:<port>, e.g. 8080=10.0.0.5:80)");
     }
 
@@ -41,7 +46,8 @@ public record ForwardSpec(String bindHost, int bindPort, String targetHost, int 
     try {
       target = HostPort.parse(remote, "--jn-forward");
     } catch (IllegalArgumentException ex) {
-      throw new IllegalArgumentException("Invalid forward target in '" + text + "': " + ex.getMessage());
+      throw new IllegalArgumentException(
+          "Invalid forward target in '" + text + "': " + ex.getMessage());
     }
 
     String bindHost;
@@ -54,7 +60,8 @@ public record ForwardSpec(String bindHost, int bindPort, String targetHost, int 
       try {
         listener = HostPort.parse(local, "--jn-forward");
       } catch (IllegalArgumentException ex) {
-        throw new IllegalArgumentException("Invalid forward listen address in '" + text + "': " + ex.getMessage());
+        throw new IllegalArgumentException(
+            "Invalid forward listen address in '" + text + "': " + ex.getMessage());
       }
       bindHost = listener.host();
       bindPort = listener.port();

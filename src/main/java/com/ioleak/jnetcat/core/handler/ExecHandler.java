@@ -1,5 +1,6 @@
 package com.ioleak.jnetcat.core.handler;
 
+import com.ioleak.jnetcat.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -8,8 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-
-import com.ioleak.jnetcat.util.Log;
 
 /**
  * Executes the received text as an OS command and returns its output (stdout and stderr merged).
@@ -38,9 +37,8 @@ public final class ExecHandler implements SocketHandler, DatagramHandler {
     }
 
     boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-    List<String> commandLine = windows
-            ? List.of("cmd.exe", "/c", command)
-            : List.of("sh", "-c", command);
+    List<String> commandLine =
+        windows ? List.of("cmd.exe", "/c", command) : List.of("sh", "-c", command);
 
     LOG.warn("Executing command: {}", command);
 

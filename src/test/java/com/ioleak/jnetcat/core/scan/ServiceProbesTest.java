@@ -1,5 +1,14 @@
 package com.ioleak.jnetcat.core.scan;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.config.TlsConfig;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.testsupport.TlsFixtures;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
@@ -8,21 +17,9 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
-
 import org.junit.jupiter.api.Test;
-
-import com.ioleak.jnetcat.config.TlsConfig;
-import com.ioleak.jnetcat.core.tls.TlsContexts;
-import com.ioleak.jnetcat.testsupport.TlsFixtures;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ServiceProbesTest {
 
@@ -42,7 +39,9 @@ class ServiceProbesTest {
     return request.toString();
   }
 
-  /** Server that sends a fixed payload on accept (or nothing), then drains until the client closes. */
+  /**
+   * Server that sends a fixed payload on accept (or nothing), then drains until the client closes.
+   */
   private static final class BannerServer implements AutoCloseable {
 
     private final ServerSocket server;
@@ -52,20 +51,23 @@ class ServiceProbesTest {
     BannerServer(byte[] payload) throws IOException {
       server = new ServerSocket(0, 5, InetAddress.getByName(LOOPBACK));
       port = server.getLocalPort();
-      thread = new Thread(() -> {
-        try (Socket client = server.accept()) {
-          client.setSoTimeout(2000);
-          if (payload != null && payload.length > 0) {
-            client.getOutputStream().write(payload);
-            client.getOutputStream().flush();
-          }
-          while (client.getInputStream().read() >= 0) {
-            // drain until the client closes
-          }
-        } catch (IOException ignored) {
-          // client closed or timed out
-        }
-      }, "banner-test-server");
+      thread =
+          new Thread(
+              () -> {
+                try (Socket client = server.accept()) {
+                  client.setSoTimeout(2000);
+                  if (payload != null && payload.length > 0) {
+                    client.getOutputStream().write(payload);
+                    client.getOutputStream().flush();
+                  }
+                  while (client.getInputStream().read() >= 0) {
+                    // drain until the client closes
+                  }
+                } catch (IOException ignored) {
+                  // client closed or timed out
+                }
+              },
+              "banner-test-server");
       thread.setDaemon(true);
       thread.start();
     }
@@ -96,16 +98,19 @@ class ServiceProbesTest {
     HttpServer(String response) throws IOException {
       server = new ServerSocket(0, 5, InetAddress.getByName(LOOPBACK));
       port = server.getLocalPort();
-      thread = new Thread(() -> {
-        try (Socket client = server.accept()) {
-          client.setSoTimeout(2000);
-          request = readHeaders(client);
-          client.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
-          client.getOutputStream().flush();
-        } catch (IOException ignored) {
-          // best effort
-        }
-      }, "http-test-server");
+      thread =
+          new Thread(
+              () -> {
+                try (Socket client = server.accept()) {
+                  client.setSoTimeout(2000);
+                  request = readHeaders(client);
+                  client.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
+                  client.getOutputStream().flush();
+                } catch (IOException ignored) {
+                  // best effort
+                }
+              },
+              "http-test-server");
       thread.setDaemon(true);
       thread.start();
     }
@@ -137,26 +142,30 @@ class ServiceProbesTest {
     private final int port;
 
     TlsServer(String response) throws IOException {
-      TlsConfig tls = new TlsConfig(true, TlsFixtures.cert(), TlsFixtures.key(), null, true,
-              List.of(), null, List.of());
+      TlsConfig tls =
+          new TlsConfig(
+              true, TlsFixtures.cert(), TlsFixtures.key(), null, true, List.of(), null, List.of());
       SSLServerSocket created = (SSLServerSocket) TlsContexts.createServerSocket(tls);
       created.bind(new InetSocketAddress(InetAddress.getByName(LOOPBACK), 0));
       server = created;
       port = server.getLocalPort();
-      thread = new Thread(() -> {
-        try (Socket client = server.accept()) {
-          client.setSoTimeout(3000);
-          if (response == null) {
-            ((SSLSocket) client).startHandshake();
-            return;
-          }
-          readHeaders(client);
-          client.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
-          client.getOutputStream().flush();
-        } catch (IOException ignored) {
-          // best effort
-        }
-      }, "tls-test-server");
+      thread =
+          new Thread(
+              () -> {
+                try (Socket client = server.accept()) {
+                  client.setSoTimeout(3000);
+                  if (response == null) {
+                    ((SSLSocket) client).startHandshake();
+                    return;
+                  }
+                  readHeaders(client);
+                  client.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
+                  client.getOutputStream().flush();
+                } catch (IOException ignored) {
+                  // best effort
+                }
+              },
+              "tls-test-server");
       thread.setDaemon(true);
       thread.start();
     }
@@ -178,9 +187,10 @@ class ServiceProbesTest {
 
   @Test
   void detect_sshBanner_identifiesProductAndVersion() throws Exception {
-    byte[] banner = "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13\r\n".getBytes(StandardCharsets.US_ASCII);
+    byte[] banner =
+        "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13\r\n".getBytes(StandardCharsets.US_ASCII);
     try (BannerServer server = new BannerServer(banner);
-         Socket socket = new Socket(LOOPBACK, server.port())) {
+        Socket socket = new Socket(LOOPBACK, server.port())) {
       ServiceInfo info = ServiceProbes.detect(socket, LOOPBACK, server.port(), TIMEOUT_MS);
 
       assertNotNull(info);
@@ -196,7 +206,7 @@ class ServiceProbesTest {
   void detect_smtpBanner_identifiesSmtp() throws Exception {
     byte[] banner = "220 mail.example.com ESMTP Postfix\r\n".getBytes(StandardCharsets.US_ASCII);
     try (BannerServer server = new BannerServer(banner);
-         Socket socket = new Socket(LOOPBACK, server.port())) {
+        Socket socket = new Socket(LOOPBACK, server.port())) {
       ServiceInfo info = ServiceProbes.detect(socket, LOOPBACK, server.port(), TIMEOUT_MS);
 
       assertNotNull(info);
@@ -207,9 +217,11 @@ class ServiceProbesTest {
 
   @Test
   void detect_mysqlGreeting_extractsVersion() throws Exception {
-    byte[] greeting = {0x50, 0x00, 0x00, 0x00, 0x0A, '5', '.', '7', '.', '4', '2', 0x00, 'r', '4', 'x'};
+    byte[] greeting = {
+      0x50, 0x00, 0x00, 0x00, 0x0A, '5', '.', '7', '.', '4', '2', 0x00, 'r', '4', 'x'
+    };
     try (BannerServer server = new BannerServer(greeting);
-         Socket socket = new Socket(LOOPBACK, server.port())) {
+        Socket socket = new Socket(LOOPBACK, server.port())) {
       ServiceInfo info = ServiceProbes.detect(socket, LOOPBACK, server.port(), TIMEOUT_MS);
 
       assertNotNull(info);
@@ -224,7 +236,7 @@ class ServiceProbesTest {
   void detect_unknownPortHttp_sendsOnlyGetAndParsesServerHeader() throws Exception {
     String response = "HTTP/1.1 200 OK\r\nServer: nginx/1.25.3\r\nContent-Length: 2\r\n\r\nok";
     try (HttpServer server = new HttpServer(response);
-         Socket socket = new Socket(LOOPBACK, server.port())) {
+        Socket socket = new Socket(LOOPBACK, server.port())) {
       ServiceInfo info = ServiceProbes.detect(socket, "example.com", server.port(), 200);
 
       assertNotNull(info);
@@ -246,7 +258,7 @@ class ServiceProbesTest {
   void detectHttp_direct_parsesApacheServerHeader() throws Exception {
     String response = "HTTP/1.0 200 OK\r\nServer: Apache/2.4.57 (Ubuntu)\r\n\r\n";
     try (HttpServer server = new HttpServer(response);
-         Socket socket = new Socket(LOOPBACK, server.port())) {
+        Socket socket = new Socket(LOOPBACK, server.port())) {
       socket.setSoTimeout(TIMEOUT_MS);
       ServiceInfo info = ServiceProbes.detectHttp(socket, LOOPBACK, null);
 
@@ -260,7 +272,7 @@ class ServiceProbesTest {
   @Test
   void detect_silentUnknownPort_returnsNull() throws Exception {
     try (BannerServer server = new BannerServer(null);
-         Socket socket = new Socket(LOOPBACK, server.port())) {
+        Socket socket = new Socket(LOOPBACK, server.port())) {
       ServiceInfo info = ServiceProbes.detect(socket, LOOPBACK, server.port(), 100);
 
       assertNull(info);
@@ -271,7 +283,7 @@ class ServiceProbesTest {
   void detectTls_webTlsPort_identifiesTlsHttpAndCertificate() throws Exception {
     String response = "HTTP/1.1 200 OK\r\nServer: nginx/1.25.3\r\n\r\n";
     try (TlsServer server = new TlsServer(response);
-         Socket socket = new Socket(LOOPBACK, server.port())) {
+        Socket socket = new Socket(LOOPBACK, server.port())) {
       socket.setSoTimeout(TIMEOUT_MS);
       ServiceInfo info = ServiceProbes.detectTls(socket, "localhost", server.port(), "https");
 
@@ -288,7 +300,7 @@ class ServiceProbesTest {
   @Test
   void detectTls_handshakeOnlyPort_reportsTlsServiceWithoutHttpProbe() throws Exception {
     try (TlsServer server = new TlsServer(null);
-         Socket socket = new Socket(LOOPBACK, server.port())) {
+        Socket socket = new Socket(LOOPBACK, server.port())) {
       socket.setSoTimeout(TIMEOUT_MS);
       ServiceInfo info = ServiceProbes.detectTls(socket, "localhost", server.port(), "imaps");
 
@@ -302,7 +314,7 @@ class ServiceProbesTest {
   @Test
   void detectTls_plainServer_fallsBackToPortTableName() throws Exception {
     try (BannerServer server = new BannerServer(null);
-         Socket socket = new Socket(LOOPBACK, server.port())) {
+        Socket socket = new Socket(LOOPBACK, server.port())) {
       socket.setSoTimeout(200);
       ServiceInfo info = ServiceProbes.detectTls(socket, "localhost", server.port(), "imaps");
 

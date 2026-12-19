@@ -1,5 +1,15 @@
 package com.ioleak.jnetcat.core.proxy;
 
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.AccessPolicyMatcher;
+import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.SocketPump;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.util.AddressResolver;
+import com.ioleak.jnetcat.util.HostPort;
+import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
+import com.ioleak.jnetcat.util.SocketTunings;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,23 +32,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.core.AccessPolicyMatcher;
-import com.ioleak.jnetcat.core.NetworkTool;
-import com.ioleak.jnetcat.core.SocketPump;
-import com.ioleak.jnetcat.core.tls.TlsContexts;
-import com.ioleak.jnetcat.util.AddressResolver;
-import com.ioleak.jnetcat.util.HostPort;
-import com.ioleak.jnetcat.util.Io;
-import com.ioleak.jnetcat.util.Log;
-import com.ioleak.jnetcat.util.SocketTunings;
-
 /**
- * SOCKS5 ({@code CONNECT} only) and HTTP {@code CONNECT} proxy server
- * ({@code --jn-proxy-server <port>}). Both protocols share one listener: a first byte of
- * {@code 0x05} selects SOCKS5, anything else is parsed as an HTTP request. Optional
- * authentication ({@code --proxy-auth}), {@code --allow/--deny}, {@code -m}, {@code -w},
- * {@code -i}, {@code -s} and a TLS listener ({@code --ssl}) reuse the other tools.
+ * SOCKS5 ({@code CONNECT} only) and HTTP {@code CONNECT} proxy server ({@code --jn-proxy-server
+ * <port>}). Both protocols share one listener: a first byte of {@code 0x05} selects SOCKS5,
+ * anything else is parsed as an HTTP request. Optional authentication ({@code --proxy-auth}),
+ * {@code --allow/--deny}, {@code -m}, {@code -w}, {@code -i}, {@code -s} and a TLS listener ({@code
+ * --ssl}) reuse the other tools.
  */
 public final class ProxyServer implements NetworkTool {
 
@@ -47,8 +46,7 @@ public final class ProxyServer implements NetworkTool {
   private static final int MAX_LINE = 8192;
   private static final int MAX_HEADER_BYTES = 16384;
 
-  private record Tunnel(Socket target, String description) {
-  }
+  private record Tunnel(Socket target, String description) {}
 
   private final RunConfig config;
   private final ServerSocket serverSocket;
@@ -60,8 +58,11 @@ public final class ProxyServer implements NetworkTool {
 
   private volatile boolean closed;
 
-  private ProxyServer(RunConfig config, ServerSocket serverSocket, AccessPolicyMatcher access,
-                      InetAddress sourceAddress) {
+  private ProxyServer(
+      RunConfig config,
+      ServerSocket serverSocket,
+      AccessPolicyMatcher access,
+      InetAddress sourceAddress) {
     this.config = config;
     this.serverSocket = serverSocket;
     this.access = access;
@@ -73,26 +74,41 @@ public final class ProxyServer implements NetworkTool {
     if (!config.isProxy()) {
       throw new IllegalArgumentException("ProxyServer requires a proxy configuration");
     }
-    AccessPolicyMatcher access = AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
+    AccessPolicyMatcher access =
+        AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
 
     InetAddress source = null;
     if (config.io().sourceAddress() != null) {
       try {
-        source = AddressResolver.resolveLocal(config.io().sourceAddress(), config.endpoint().family(),
+        source =
+            AddressResolver.resolveLocal(
+                config.io().sourceAddress(),
+                config.endpoint().family(),
                 config.endpoint().resolveDns());
       } catch (UnknownHostException ex) {
-        throw new IOException("Cannot resolve source address '" + config.io().sourceAddress()
-                + "' (" + ex.getMessage() + ")", ex);
+        throw new IOException(
+            "Cannot resolve source address '"
+                + config.io().sourceAddress()
+                + "' ("
+                + ex.getMessage()
+                + ")",
+            ex);
       }
     }
 
     InetAddress bindAddress;
     try {
-      bindAddress = AddressResolver.resolveLocal(config.endpoint().host(),
-              config.endpoint().family(), config.endpoint().resolveDns());
+      bindAddress =
+          AddressResolver.resolveLocal(
+              config.endpoint().host(), config.endpoint().family(), config.endpoint().resolveDns());
     } catch (UnknownHostException ex) {
-      throw new IOException("Cannot resolve bind address '" + config.endpoint().host()
-              + "' (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot resolve bind address '"
+              + config.endpoint().host()
+              + "' ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
 
     ServerSocket socket = TlsContexts.createServerSocket(config.tls());
@@ -101,8 +117,15 @@ public final class ProxyServer implements NetworkTool {
       socket.bind(new InetSocketAddress(bindAddress, config.port()));
     } catch (IOException ex) {
       Io.closeQuietly(socket);
-      throw new IOException("Cannot bind proxy server on " + bindAddress.getHostAddress() + ":" + config.port()
-              + " (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot bind proxy server on "
+              + bindAddress.getHostAddress()
+              + ":"
+              + config.port()
+              + " ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
     if (config.tls().enabled()) {
       LOG.info("TLS enabled");
@@ -112,8 +135,11 @@ public final class ProxyServer implements NetworkTool {
 
   @Override
   public void start() throws IOException {
-    LOG.info("Proxy server listening on {}:{} (SOCKS5 + HTTP CONNECT, max {})",
-            serverSocket.getInetAddress().getHostAddress(), localPort(), config.maxConnections());
+    LOG.info(
+        "Proxy server listening on {}:{} (SOCKS5 + HTTP CONNECT, max {})",
+        serverSocket.getInetAddress().getHostAddress(),
+        localPort(),
+        config.maxConnections());
     while (!closed) {
       Socket client;
       try {
@@ -195,8 +221,12 @@ public final class ProxyServer implements NetworkTool {
       applyIdleTimeout(tunnel.target());
       LOG.info("Proxy {} from {}", tunnel.description(), clientAddress);
       SocketPump.Result result = SocketPump.relay(client, tunnel.target(), connections, "proxy");
-      LOG.info("Proxy {} closed for {} ({} bytes in, {} bytes out)",
-              tunnel.description(), clientAddress, result.firstToSecond(), result.secondToFirst());
+      LOG.info(
+          "Proxy {} closed for {} ({} bytes in, {} bytes out)",
+          tunnel.description(),
+          clientAddress,
+          result.firstToSecond(),
+          result.secondToFirst());
     } catch (SocketTimeoutException ex) {
       if (!closed) {
         LOG.warn("Proxy client {} timed out", clientAddress);
@@ -263,7 +293,8 @@ public final class ProxyServer implements NetworkTool {
     return false;
   }
 
-  private Tunnel handleSocks5(Socket client, InputStream input, String clientAddress) throws IOException {
+  private Tunnel handleSocks5(Socket client, InputStream input, String clientAddress)
+      throws IOException {
     OutputStream output = client.getOutputStream();
     int methodCount = ProxyIo.readByte(input);
     boolean offersNoAuth = false;
@@ -338,8 +369,9 @@ public final class ProxyServer implements NetworkTool {
 
     InetAddress targetAddress;
     try {
-      targetAddress = AddressResolver.resolveDestination(host, config.endpoint().family(),
-              config.endpoint().resolveDns());
+      targetAddress =
+          AddressResolver.resolveDestination(
+              host, config.endpoint().family(), config.endpoint().resolveDns());
     } catch (UnknownHostException ex) {
       socks5Reply(output, 0x04);
       LOG.warn("SOCKS5 CONNECT {}:{} failed: {}", host, port, ex.getMessage());
@@ -363,7 +395,7 @@ public final class ProxyServer implements NetworkTool {
   }
 
   private boolean socks5Authenticate(InputStream input, OutputStream output, String clientAddress)
-          throws IOException {
+      throws IOException {
     int version = ProxyIo.readByte(input);
     if (version != 1) {
       output.write(new byte[] {1, 1});
@@ -374,7 +406,8 @@ public final class ProxyServer implements NetworkTool {
     String username = new String(ProxyIo.readFully(input, userLength), StandardCharsets.UTF_8);
     int passLength = ProxyIo.readByte(input);
     String password = new String(ProxyIo.readFully(input, passLength), StandardCharsets.UTF_8);
-    boolean ok = ProxyIo.constantTimeEquals(username, config.proxy().username())
+    boolean ok =
+        ProxyIo.constantTimeEquals(username, config.proxy().username())
             && ProxyIo.constantTimeEquals(password, config.proxy().password());
     output.write(new byte[] {1, (byte) (ok ? 0 : 1)});
     output.flush();
@@ -402,7 +435,8 @@ public final class ProxyServer implements NetworkTool {
     return 0x01;
   }
 
-  private Tunnel handleHttpConnect(Socket client, InputStream input, String clientAddress) throws IOException {
+  private Tunnel handleHttpConnect(Socket client, InputStream input, String clientAddress)
+      throws IOException {
     OutputStream output = client.getOutputStream();
     String requestLine = ProxyIo.readLine(input, MAX_LINE);
     if (requestLine == null || requestLine.isBlank()) {
@@ -440,9 +474,12 @@ public final class ProxyServer implements NetworkTool {
     }
 
     if (config.proxy().hasAuth()) {
-      String expected = "Basic " + ProxyIo.basicAuth(config.proxy().username(), config.proxy().password());
+      String expected =
+          "Basic " + ProxyIo.basicAuth(config.proxy().username(), config.proxy().password());
       if (authorization == null || !ProxyIo.constantTimeEquals(authorization, expected)) {
-        ProxyIo.writeAscii(output, "HTTP/1.1 407 Proxy Authentication Required\r\n"
+        ProxyIo.writeAscii(
+            output,
+            "HTTP/1.1 407 Proxy Authentication Required\r\n"
                 + "Proxy-Authenticate: Basic realm=\"jnetcat\"\r\n"
                 + "Content-Length: 0\r\nConnection: close\r\n\r\n");
         LOG.warn("HTTP proxy authentication failed for {}", clientAddress);
@@ -460,11 +497,13 @@ public final class ProxyServer implements NetworkTool {
 
     InetAddress targetAddress;
     try {
-      targetAddress = AddressResolver.resolveDestination(authority.host(), config.endpoint().family(),
-              config.endpoint().resolveDns());
+      targetAddress =
+          AddressResolver.resolveDestination(
+              authority.host(), config.endpoint().family(), config.endpoint().resolveDns());
     } catch (UnknownHostException ex) {
       httpError(output, "502 Bad Gateway", null);
-      LOG.warn("HTTP CONNECT {}:{} failed: {}", authority.host(), authority.port(), ex.getMessage());
+      LOG.warn(
+          "HTTP CONNECT {}:{} failed: {}", authority.host(), authority.port(), ex.getMessage());
       return null;
     }
 
@@ -477,14 +516,16 @@ public final class ProxyServer implements NetworkTool {
       return null;
     } catch (IOException ex) {
       httpError(output, "502 Bad Gateway", null);
-      LOG.warn("HTTP CONNECT {}:{} failed: {}", authority.host(), authority.port(), ex.getMessage());
+      LOG.warn(
+          "HTTP CONNECT {}:{} failed: {}", authority.host(), authority.port(), ex.getMessage());
       return null;
     }
     ProxyIo.writeAscii(output, "HTTP/1.1 200 Connection Established\r\n\r\n");
     return new Tunnel(target, "HTTP CONNECT " + authority.host() + ":" + authority.port());
   }
 
-  private static void httpError(OutputStream output, String status, String extraHeader) throws IOException {
+  private static void httpError(OutputStream output, String status, String extraHeader)
+      throws IOException {
     StringBuilder response = new StringBuilder();
     response.append("HTTP/1.1 ").append(status).append("\r\n");
     if (extraHeader != null) {

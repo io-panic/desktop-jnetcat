@@ -2,9 +2,7 @@ package com.ioleak.jnetcat.core.handler;
 
 import java.util.Arrays;
 
-/**
- * Echo handler: sends back exactly the bytes that were received.
- */
+/** Echo handler: sends back exactly the bytes that were received. */
 public final class EchoHandler implements SocketHandler, DatagramHandler {
 
   @Override

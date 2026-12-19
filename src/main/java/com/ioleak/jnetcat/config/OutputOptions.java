@@ -1,18 +1,18 @@
 package com.ioleak.jnetcat.config;
 
+import com.ioleak.jnetcat.format.OutputFormat;
 import java.nio.file.Path;
 
-import com.ioleak.jnetcat.format.OutputFormat;
-
 public record OutputOptions(
-        OutputFormat format,
-        Path outputFile,
-        Path hexDumpFile,
-        boolean append,
-        int verbosity,
-        boolean timestamp) {
+    OutputFormat format,
+    Path outputFile,
+    Path hexDumpFile,
+    boolean append,
+    int verbosity,
+    boolean timestamp) {
 
-  public OutputOptions(OutputFormat format, Path outputFile, Path hexDumpFile, boolean append, int verbosity) {
+  public OutputOptions(
+      OutputFormat format, Path outputFile, Path hexDumpFile, boolean append, int verbosity) {
     this(format, outputFile, hexDumpFile, append, verbosity, false);
   }
 

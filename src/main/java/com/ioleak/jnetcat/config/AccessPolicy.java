@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Listen-mode peer filter: either an allow list or a deny list of patterns
- * ({@code *}, IP literal, CIDR or host name). Patterns are compiled when the server binds.
+ * Listen-mode peer filter: either an allow list or a deny list of patterns ({@code *}, IP literal,
+ * CIDR or host name). Patterns are compiled when the server binds.
  */
 public record AccessPolicy(List<String> allow, List<String> deny) {
 

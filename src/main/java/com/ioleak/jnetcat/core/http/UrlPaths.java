@@ -4,15 +4,14 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Percent-encoding helpers for URL paths ({@code %XX} in UTF-8; {@code +} stays a plus sign,
- * unlike form encoding).
+ * Percent-encoding helpers for URL paths ({@code %XX} in UTF-8; {@code +} stays a plus sign, unlike
+ * form encoding).
  */
 public final class UrlPaths {
 
   private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
-  private UrlPaths() {
-  }
+  private UrlPaths() {}
 
   /**
    * Decodes the {@code %XX} sequences of a raw request path.
@@ -58,9 +57,12 @@ public final class UrlPaths {
 
   private static boolean isUnreserved(int octet) {
     return (octet >= 'A' && octet <= 'Z')
-            || (octet >= 'a' && octet <= 'z')
-            || (octet >= '0' && octet <= '9')
-            || octet == '-' || octet == '.' || octet == '_' || octet == '~';
+        || (octet >= 'a' && octet <= 'z')
+        || (octet >= '0' && octet <= '9')
+        || octet == '-'
+        || octet == '.'
+        || octet == '_'
+        || octet == '~';
   }
 
   private static int hexValue(char character) {

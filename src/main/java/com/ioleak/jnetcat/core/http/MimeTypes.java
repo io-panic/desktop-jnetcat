@@ -3,12 +3,15 @@ package com.ioleak.jnetcat.core.http;
 import java.util.Locale;
 import java.util.Map;
 
-/** Small built-in MIME type table (deterministic across platforms, unlike Files.probeContentType). */
+/**
+ * Small built-in MIME type table (deterministic across platforms, unlike Files.probeContentType).
+ */
 public final class MimeTypes {
 
   private static final String OCTET_STREAM = "application/octet-stream";
 
-  private static final Map<String, String> BY_EXTENSION = Map.ofEntries(
+  private static final Map<String, String> BY_EXTENSION =
+      Map.ofEntries(
           Map.entry("html", "text/html; charset=utf-8"),
           Map.entry("htm", "text/html; charset=utf-8"),
           Map.entry("css", "text/css; charset=utf-8"),
@@ -45,8 +48,7 @@ public final class MimeTypes {
           Map.entry("ts", "video/mp2t"),
           Map.entry("bin", OCTET_STREAM));
 
-  private MimeTypes() {
-  }
+  private MimeTypes() {}
 
   public static String forFileName(String fileName) {
     int dot = fileName.lastIndexOf('.');

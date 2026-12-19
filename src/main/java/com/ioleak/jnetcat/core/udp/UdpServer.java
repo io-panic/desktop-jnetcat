@@ -1,5 +1,16 @@
 package com.ioleak.jnetcat.core.udp;
 
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.AccessPolicyMatcher;
+import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.handler.DatagramHandler;
+import com.ioleak.jnetcat.core.handler.Handlers;
+import com.ioleak.jnetcat.format.Direction;
+import com.ioleak.jnetcat.format.OutputSink;
+import com.ioleak.jnetcat.util.AddressResolver;
+import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
+import com.ioleak.jnetcat.util.SocketTunings;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,18 +24,6 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
-
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.core.AccessPolicyMatcher;
-import com.ioleak.jnetcat.core.NetworkTool;
-import com.ioleak.jnetcat.core.handler.DatagramHandler;
-import com.ioleak.jnetcat.core.handler.Handlers;
-import com.ioleak.jnetcat.format.Direction;
-import com.ioleak.jnetcat.format.OutputSink;
-import com.ioleak.jnetcat.util.AddressResolver;
-import com.ioleak.jnetcat.util.Io;
-import com.ioleak.jnetcat.util.Log;
-import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
  * UDP server: one datagram = one message. The reply (if any) is sent back to the sender address.
@@ -48,8 +47,13 @@ public final class UdpServer implements NetworkTool {
   private Thread stdinPump;
   private boolean stdinPumpStarted;
 
-  private UdpServer(RunConfig config, OutputSink sink, DatagramHandler handler, DatagramSocket socket,
-                    InputStream stdin, AccessPolicyMatcher access) {
+  private UdpServer(
+      RunConfig config,
+      OutputSink sink,
+      DatagramHandler handler,
+      DatagramSocket socket,
+      InputStream stdin,
+      AccessPolicyMatcher access) {
     this.config = config;
     this.sink = sink;
     this.handler = handler;
@@ -62,22 +66,29 @@ public final class UdpServer implements NetworkTool {
     return bind(config, sink, System.in);
   }
 
-  public static UdpServer bind(RunConfig config, OutputSink sink, InputStream stdin) throws IOException {
+  public static UdpServer bind(RunConfig config, OutputSink sink, InputStream stdin)
+      throws IOException {
     if (!config.isServer()) {
       throw new IllegalArgumentException("UdpServer requires a server configuration");
     }
 
     DatagramHandler handler = Handlers.datagramHandler(config);
-    AccessPolicyMatcher access = AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
+    AccessPolicyMatcher access =
+        AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
 
     InetAddress bindAddress;
     try {
-      bindAddress = AddressResolver.resolveLocal(config.endpoint().host(),
-                                                config.endpoint().family(),
-                                                config.endpoint().resolveDns());
+      bindAddress =
+          AddressResolver.resolveLocal(
+              config.endpoint().host(), config.endpoint().family(), config.endpoint().resolveDns());
     } catch (UnknownHostException ex) {
-      throw new IOException("Cannot resolve bind address '" + config.endpoint().host()
-              + "' (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot resolve bind address '"
+              + config.endpoint().host()
+              + "' ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
 
     DatagramSocket socket = new DatagramSocket(null);
@@ -86,8 +97,15 @@ public final class UdpServer implements NetworkTool {
       socket.bind(new InetSocketAddress(bindAddress, config.port()));
     } catch (IOException ex) {
       Io.closeQuietly(socket);
-      throw new IOException("Cannot bind UDP server on " + bindAddress.getHostAddress() + ":" + config.port()
-              + " (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot bind UDP server on "
+              + bindAddress.getHostAddress()
+              + ":"
+              + config.port()
+              + " ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
 
     return new UdpServer(config, sink, handler, socket, stdin, access);
@@ -98,7 +116,11 @@ public final class UdpServer implements NetworkTool {
     byte[] buffer = new byte[MAX_PACKET_SIZE];
 
     try {
-      LOG.info("UDP server listening on {}:{} ({})", config.endpoint().host(), localPort(), config.handler().kind());
+      LOG.info(
+          "UDP server listening on {}:{} ({})",
+          config.endpoint().host(),
+          localPort(),
+          config.handler().kind());
 
       while (!closed) {
         DatagramPacket request = new DatagramPacket(buffer, buffer.length);
@@ -120,13 +142,17 @@ public final class UdpServer implements NetworkTool {
         lastPeer = new InetSocketAddress(request.getAddress(), request.getPort());
         startStdinPumpOnce();
 
-        LOG.debug("Datagram from {}:{} ({} bytes)", request.getAddress().getHostAddress(),
-                  request.getPort(), request.getLength());
+        LOG.debug(
+            "Datagram from {}:{} ({} bytes)",
+            request.getAddress().getHostAddress(),
+            request.getPort(),
+            request.getLength());
 
         sink.onData(Direction.IN, request.getData(), request.getOffset(), request.getLength());
 
-        byte[] datagram = Arrays.copyOfRange(request.getData(), request.getOffset(),
-                                             request.getOffset() + request.getLength());
+        byte[] datagram =
+            Arrays.copyOfRange(
+                request.getData(), request.getOffset(), request.getOffset() + request.getLength());
         byte[] reply = handler.onData(datagram);
 
         if (reply != null && reply.length > 0) {
@@ -157,7 +183,8 @@ public final class UdpServer implements NetworkTool {
   }
 
   private void pumpStdin() {
-    BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+    BufferedReader reader =
+        new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
 
     try {
       String line;

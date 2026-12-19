@@ -1,10 +1,10 @@
 package com.ioleak.jnetcat.config;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
 
 class ScanProfileTest {
 
@@ -19,7 +19,8 @@ class ScanProfileTest {
 
   @Test
   void parse_invalid_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> ScanProfile.parse("T9"));
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> ScanProfile.parse("T9"));
 
     assertTrue(ex.getMessage().contains("T0-T5"), ex.getMessage());
     assertThrows(IllegalArgumentException.class, () -> ScanProfile.parse(null));

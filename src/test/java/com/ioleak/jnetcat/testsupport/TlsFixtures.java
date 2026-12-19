@@ -7,8 +7,7 @@ import java.nio.file.Path;
 /** Self-signed localhost certificate/key committed under {@code src/test/resources/tls}. */
 public final class TlsFixtures {
 
-  private TlsFixtures() {
-  }
+  private TlsFixtures() {}
 
   public static Path cert() {
     return resource("server.crt");

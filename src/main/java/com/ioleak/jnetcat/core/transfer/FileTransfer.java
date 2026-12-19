@@ -11,17 +11,16 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 
 /**
- * Streams a file over a TCP connection while computing its SHA-256 ({@code --jn-send} / {@code --jn-receive}).
+ * Streams a file over a TCP connection while computing its SHA-256 ({@code --jn-send} / {@code
+ * --jn-receive}).
  */
 public final class FileTransfer {
 
   private static final int BUFFER_SIZE = 8192;
 
-  public record Result(long bytes, String sha256) {
-  }
+  public record Result(long bytes, String sha256) {}
 
-  private FileTransfer() {
-  }
+  private FileTransfer() {}
 
   public static Result send(OutputStream out, Path file) throws IOException {
     if (file == null || !Files.isRegularFile(file)) {
@@ -58,8 +57,12 @@ public final class FileTransfer {
     MessageDigest digest = sha256();
     long total = 0;
 
-    try (OutputStream out = Files.newOutputStream(file, StandardOpenOption.CREATE,
-            StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+    try (OutputStream out =
+        Files.newOutputStream(
+            file,
+            StandardOpenOption.CREATE,
+            StandardOpenOption.TRUNCATE_EXISTING,
+            StandardOpenOption.WRITE)) {
       byte[] buffer = new byte[BUFFER_SIZE];
       int read;
       while ((read = in.read(buffer)) != -1) {

@@ -1,5 +1,17 @@
 package com.ioleak.jnetcat.core.proxy;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.config.AccessPolicy;
+import com.ioleak.jnetcat.config.AddressFamily;
+import com.ioleak.jnetcat.config.Mode;
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.testsupport.EchoServer;
+import com.ioleak.jnetcat.testsupport.TlsFixtures;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,23 +22,8 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-
 import javax.net.ssl.SSLSocket;
-
 import org.junit.jupiter.api.Test;
-
-import com.ioleak.jnetcat.config.AccessPolicy;
-import com.ioleak.jnetcat.config.AddressFamily;
-import com.ioleak.jnetcat.config.Mode;
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.core.tls.TlsContexts;
-import com.ioleak.jnetcat.format.OutputFormat;
-import com.ioleak.jnetcat.testsupport.EchoServer;
-import com.ioleak.jnetcat.testsupport.TlsFixtures;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProxyServerTest {
 
@@ -34,21 +31,24 @@ class ProxyServerTest {
 
   private static RunConfig.Builder baseConfig() {
     return RunConfig.builder()
-            .mode(Mode.PROXY)
-            .port(0)
-            .connectTimeout(Duration.ofSeconds(2))
-            .outputFormat(OutputFormat.SILENT);
+        .mode(Mode.PROXY)
+        .port(0)
+        .connectTimeout(Duration.ofSeconds(2))
+        .outputFormat(OutputFormat.SILENT);
   }
 
   private static ProxyServer startProxy(RunConfig config) throws IOException {
     ProxyServer proxy = ProxyServer.bind(config);
-    Thread thread = new Thread(() -> {
-      try {
-        proxy.start();
-      } catch (IOException ignored) {
-        // closed
-      }
-    }, "proxy-test");
+    Thread thread =
+        new Thread(
+            () -> {
+              try {
+                proxy.start();
+              } catch (IOException ignored) {
+                // closed
+              }
+            },
+            "proxy-test");
     thread.setDaemon(true);
     thread.start();
     return proxy;
@@ -93,7 +93,8 @@ class ProxyServerTest {
     return greeting[1] & 0xFF;
   }
 
-  private static void socks5Connect(Socket socket, InetAddress target, int port) throws IOException {
+  private static void socks5Connect(Socket socket, InetAddress target, int port)
+      throws IOException {
     OutputStream output = socket.getOutputStream();
     InputStream input = socket.getInputStream();
     output.write(new byte[] {5, 1, 0});
@@ -105,8 +106,8 @@ class ProxyServerTest {
     assertEquals(0, readFully(input, 10)[1] & 0xFF);
   }
 
-  private static void socks5Request(OutputStream output, int command,
-                                    byte[] address, int port) throws IOException {
+  private static void socks5Request(OutputStream output, int command, byte[] address, int port)
+      throws IOException {
     ByteArrayOutputStream request = new ByteArrayOutputStream();
     request.write(5);
     request.write(command);
@@ -133,7 +134,7 @@ class ProxyServerTest {
   }
 
   private static String connectThroughHttpProxy(Socket socket, String authority, String authHeader)
-          throws IOException {
+      throws IOException {
     socket.setSoTimeout(3000);
     StringBuilder request = new StringBuilder();
     request.append("CONNECT ").append(authority).append(" HTTP/1.1\r\n");
@@ -155,8 +156,8 @@ class ProxyServerTest {
   @Test
   void start_socks5NoAuth_tunnelsToTarget() throws Exception {
     try (EchoServer echo = new EchoServer();
-         ProxyServer proxy = startProxy(baseConfig().build());
-         Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+        ProxyServer proxy = startProxy(baseConfig().build());
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
       socks5Connect(client, InetAddress.getByName(LOOPBACK), echo.port());
 
       assertEquals("ping", echoThrough(client, "ping"));
@@ -166,8 +167,8 @@ class ProxyServerTest {
   @Test
   void start_socks5DomainName_resolvesAndTunnels() throws Exception {
     try (EchoServer echo = new EchoServer();
-         ProxyServer proxy = startProxy(baseConfig().family(AddressFamily.IPV4).build());
-         Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+        ProxyServer proxy = startProxy(baseConfig().family(AddressFamily.IPV4).build());
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
       assertEquals(0, socks5Greeting(client, true));
       OutputStream output = client.getOutputStream();
       InputStream input = client.getInputStream();
@@ -192,7 +193,8 @@ class ProxyServerTest {
   @Test
   void start_socks5Auth_requiresValidCredentials() throws Exception {
     try (EchoServer echo = new EchoServer();
-         ProxyServer proxy = startProxy(baseConfig().proxyUsername("user").proxyPassword("pass").build())) {
+        ProxyServer proxy =
+            startProxy(baseConfig().proxyUsername("user").proxyPassword("pass").build())) {
       try (Socket rejected = new Socket(LOOPBACK, proxy.localPort())) {
         rejected.setSoTimeout(3000);
         rejected.getOutputStream().write(new byte[] {5, 1, 0});
@@ -213,10 +215,16 @@ class ProxyServerTest {
       try (Socket accepted = new Socket(LOOPBACK, proxy.localPort())) {
         accepted.setSoTimeout(3000);
         assertEquals(2, socks5Greeting(accepted, false));
-        accepted.getOutputStream().write(new byte[] {1, 4, 'u', 's', 'e', 'r', 4, 'p', 'a', 's', 's'});
+        accepted
+            .getOutputStream()
+            .write(new byte[] {1, 4, 'u', 's', 'e', 'r', 4, 'p', 'a', 's', 's'});
         accepted.getOutputStream().flush();
         assertEquals(0, readFully(accepted.getInputStream(), 2)[1] & 0xFF);
-        socks5Request(accepted.getOutputStream(), 1, InetAddress.getByName(LOOPBACK).getAddress(), echo.port());
+        socks5Request(
+            accepted.getOutputStream(),
+            1,
+            InetAddress.getByName(LOOPBACK).getAddress(),
+            echo.port());
         assertEquals(0, readFully(accepted.getInputStream(), 10)[1] & 0xFF);
 
         assertEquals("auth", echoThrough(accepted, "auth"));
@@ -227,7 +235,7 @@ class ProxyServerTest {
   @Test
   void start_socks5UnsupportedCommand_repliesCommandNotSupported() throws Exception {
     try (ProxyServer proxy = startProxy(baseConfig().build());
-         Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
       client.setSoTimeout(3000);
       assertEquals(0, socks5Greeting(client, true));
       socks5Request(client.getOutputStream(), 2, InetAddress.getByName(LOOPBACK).getAddress(), 80);
@@ -244,10 +252,11 @@ class ProxyServerTest {
       closedPort = probe.getLocalPort();
     }
     try (ProxyServer proxy = startProxy(baseConfig().build());
-         Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
       client.setSoTimeout(3000);
       assertEquals(0, socks5Greeting(client, true));
-      socks5Request(client.getOutputStream(), 1, InetAddress.getByName(LOOPBACK).getAddress(), closedPort);
+      socks5Request(
+          client.getOutputStream(), 1, InetAddress.getByName(LOOPBACK).getAddress(), closedPort);
 
       byte[] reply = readFully(client.getInputStream(), 10);
       assertEquals(5, reply[1] & 0xFF);
@@ -257,8 +266,8 @@ class ProxyServerTest {
   @Test
   void start_httpConnectNoAuth_tunnelsToTarget() throws Exception {
     try (EchoServer echo = new EchoServer();
-         ProxyServer proxy = startProxy(baseConfig().build());
-         Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+        ProxyServer proxy = startProxy(baseConfig().build());
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
       String status = connectThroughHttpProxy(client, LOOPBACK + ":" + echo.port(), null);
 
       assertTrue(status.startsWith("HTTP/1.1 200"), status);
@@ -269,7 +278,8 @@ class ProxyServerTest {
   @Test
   void start_httpConnectAuth_enforcesBasicCredentials() throws Exception {
     try (EchoServer echo = new EchoServer();
-         ProxyServer proxy = startProxy(baseConfig().proxyUsername("user").proxyPassword("pass").build())) {
+        ProxyServer proxy =
+            startProxy(baseConfig().proxyUsername("user").proxyPassword("pass").build())) {
       try (Socket anonymous = new Socket(LOOPBACK, proxy.localPort())) {
         String status = connectThroughHttpProxy(anonymous, LOOPBACK + ":" + echo.port(), null);
         assertTrue(status.startsWith("HTTP/1.1 407"), status);
@@ -287,10 +297,13 @@ class ProxyServerTest {
   @Test
   void start_httpNonConnect_replies405WithAllowHeader() throws Exception {
     try (ProxyServer proxy = startProxy(baseConfig().build());
-         Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
       client.setSoTimeout(3000);
-      client.getOutputStream().write("GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n"
-              .getBytes(StandardCharsets.US_ASCII));
+      client
+          .getOutputStream()
+          .write(
+              "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n"
+                  .getBytes(StandardCharsets.US_ASCII));
       client.getOutputStream().flush();
       InputStream input = client.getInputStream();
       String status = readLine(input);
@@ -314,7 +327,7 @@ class ProxyServerTest {
       closedPort = probe.getLocalPort();
     }
     try (ProxyServer proxy = startProxy(baseConfig().build());
-         Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
       String status = connectThroughHttpProxy(client, LOOPBACK + ":" + closedPort, null);
 
       assertTrue(status.startsWith("HTTP/1.1 502"), status);
@@ -323,12 +336,11 @@ class ProxyServerTest {
 
   @Test
   void start_accessPolicy_deniesClientFromDisallowedHost() throws Exception {
-    RunConfig config = baseConfig()
-            .accessPolicy(new AccessPolicy(List.of("10.255.255.0/24"), List.of()))
-            .build();
+    RunConfig config =
+        baseConfig().accessPolicy(new AccessPolicy(List.of("10.255.255.0/24"), List.of())).build();
     try (EchoServer echo = new EchoServer();
-         ProxyServer proxy = startProxy(config);
-         Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+        ProxyServer proxy = startProxy(config);
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
       client.setSoTimeout(3000);
       assertEquals(-1, client.getInputStream().read());
     }
@@ -337,8 +349,8 @@ class ProxyServerTest {
   @Test
   void start_idleTimeout_closesTunnel() throws Exception {
     try (EchoServer echo = new EchoServer();
-         ProxyServer proxy = startProxy(baseConfig().idleTimeout(Duration.ofMillis(200)).build());
-         Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+        ProxyServer proxy = startProxy(baseConfig().idleTimeout(Duration.ofMillis(200)).build());
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
       socks5Connect(client, InetAddress.getByName(LOOPBACK), echo.port());
       assertEquals("x", echoThrough(client, "x"));
       assertEquals(-1, client.getInputStream().read());
@@ -347,13 +359,15 @@ class ProxyServerTest {
 
   @Test
   void start_tlsListener_socks5TunnelsThroughTls() throws Exception {
-    RunConfig config = baseConfig()
-            .ssl(true).sslCert(TlsFixtures.cert()).sslKey(TlsFixtures.key())
-            .build();
+    RunConfig config =
+        baseConfig().ssl(true).sslCert(TlsFixtures.cert()).sslKey(TlsFixtures.key()).build();
     try (EchoServer echo = new EchoServer();
-         ProxyServer proxy = startProxy(config);
-         SSLSocket client = (SSLSocket) TlsContexts.insecureContext().getSocketFactory()
-                 .createSocket(LOOPBACK, proxy.localPort())) {
+        ProxyServer proxy = startProxy(config);
+        SSLSocket client =
+            (SSLSocket)
+                TlsContexts.insecureContext()
+                    .getSocketFactory()
+                    .createSocket(LOOPBACK, proxy.localPort())) {
       client.setSoTimeout(5000);
       client.startHandshake();
       socks5Connect(client, InetAddress.getByName(LOOPBACK), echo.port());
@@ -365,9 +379,9 @@ class ProxyServerTest {
   @Test
   void start_concurrentSocksClients_areServedIndependently() throws Exception {
     try (EchoServer echo = new EchoServer();
-         ProxyServer proxy = startProxy(baseConfig().build());
-         Socket first = new Socket(LOOPBACK, proxy.localPort());
-         Socket second = new Socket(LOOPBACK, proxy.localPort())) {
+        ProxyServer proxy = startProxy(baseConfig().build());
+        Socket first = new Socket(LOOPBACK, proxy.localPort());
+        Socket second = new Socket(LOOPBACK, proxy.localPort())) {
       first.setSoTimeout(3000);
       second.setSoTimeout(3000);
       socks5Connect(first, InetAddress.getByName(LOOPBACK), echo.port());
@@ -380,13 +394,16 @@ class ProxyServerTest {
   @Test
   void close_unblocksStartAndReleasesPort() throws Exception {
     ProxyServer proxy = ProxyServer.bind(baseConfig().build());
-    Thread thread = new Thread(() -> {
-      try {
-        proxy.start();
-      } catch (IOException ignored) {
-        // closed
-      }
-    }, "proxy-close-test");
+    Thread thread =
+        new Thread(
+            () -> {
+              try {
+                proxy.start();
+              } catch (IOException ignored) {
+                // closed
+              }
+            },
+            "proxy-close-test");
     thread.start();
 
     assertTrue(proxy.isRunning());

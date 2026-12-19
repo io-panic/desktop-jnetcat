@@ -1,13 +1,12 @@
 package com.ioleak.jnetcat.util;
 
-import java.net.InetAddress;
-import java.net.UnknownHostException;
-
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import org.junit.jupiter.api.Test;
 
 class HostPatternTest {
 
@@ -79,7 +78,8 @@ class HostPatternTest {
 
   @Test
   void parse_hostname_rejectedWhenDnsDisabled() {
-    UnknownHostException ex = assertThrows(UnknownHostException.class, () -> HostPattern.parse("localhost", false));
+    UnknownHostException ex =
+        assertThrows(UnknownHostException.class, () -> HostPattern.parse("localhost", false));
 
     assertTrue(ex.getMessage().contains("-n"), ex.getMessage());
   }

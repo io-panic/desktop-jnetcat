@@ -1,15 +1,13 @@
 package com.ioleak.jnetcat.util;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.config.SocketTuning;
 import java.net.DatagramSocket;
 import java.net.ServerSocket;
 import java.net.Socket;
-
 import org.junit.jupiter.api.Test;
-
-import com.ioleak.jnetcat.config.SocketTuning;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SocketTuningsTest {
 
@@ -18,7 +16,8 @@ class SocketTuningsTest {
     try (Socket socket = new Socket()) {
       SocketTunings.apply(socket, new SocketTuning(16384, 32768, false));
 
-      assertTrue(socket.getReceiveBufferSize() >= 16384, "receive=" + socket.getReceiveBufferSize());
+      assertTrue(
+          socket.getReceiveBufferSize() >= 16384, "receive=" + socket.getReceiveBufferSize());
       assertTrue(socket.getSendBufferSize() >= 32768, "send=" + socket.getSendBufferSize());
     }
   }
@@ -28,7 +27,8 @@ class SocketTuningsTest {
     try (ServerSocket socket = new ServerSocket()) {
       SocketTunings.apply(socket, new SocketTuning(16384, 32768, false));
 
-      assertTrue(socket.getReceiveBufferSize() >= 16384, "receive=" + socket.getReceiveBufferSize());
+      assertTrue(
+          socket.getReceiveBufferSize() >= 16384, "receive=" + socket.getReceiveBufferSize());
     }
   }
 
@@ -37,7 +37,8 @@ class SocketTuningsTest {
     try (DatagramSocket socket = new DatagramSocket(null)) {
       SocketTunings.apply(socket, new SocketTuning(16384, 32768, true));
 
-      assertTrue(socket.getReceiveBufferSize() >= 16384, "receive=" + socket.getReceiveBufferSize());
+      assertTrue(
+          socket.getReceiveBufferSize() >= 16384, "receive=" + socket.getReceiveBufferSize());
       assertTrue(socket.getSendBufferSize() >= 32768, "send=" + socket.getSendBufferSize());
       assertTrue(socket.getBroadcast());
     }

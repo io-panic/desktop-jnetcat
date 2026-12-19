@@ -1,14 +1,13 @@
 package com.ioleak.jnetcat.util;
 
+import com.ioleak.jnetcat.config.AddressFamily;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Arrays;
 
-import com.ioleak.jnetcat.config.AddressFamily;
-
 /**
- * Peer address pattern: {@code *}, an IP literal, a CIDR block ({@code 10.0.0.0/8}, {@code fd00::/8})
- * or a host name resolved once when the pattern is created.
+ * Peer address pattern: {@code *}, an IP literal, a CIDR block ({@code 10.0.0.0/8}, {@code
+ * fd00::/8}) or a host name resolved once when the pattern is created.
  */
 public final class HostPattern {
 
@@ -55,7 +54,8 @@ public final class HostPattern {
 
       int maxBits = network.getAddress().length * 8;
       if (prefix < 0 || prefix > maxBits) {
-        throw new IllegalArgumentException("Invalid CIDR prefix in '" + pattern + "' (expected 0-" + maxBits + ")");
+        throw new IllegalArgumentException(
+            "Invalid CIDR prefix in '" + pattern + "' (expected 0-" + maxBits + ")");
       }
       return new HostPattern(false, network.getAddress(), prefix, null);
     }
@@ -66,7 +66,8 @@ public final class HostPattern {
     }
 
     if (!resolveDns) {
-      throw new UnknownHostException("Host name '" + pattern + "' cannot be resolved because DNS is disabled (-n)");
+      throw new UnknownHostException(
+          "Host name '" + pattern + "' cannot be resolved because DNS is disabled (-n)");
     }
 
     InetAddress[] addresses = InetAddress.getAllByName(pattern);

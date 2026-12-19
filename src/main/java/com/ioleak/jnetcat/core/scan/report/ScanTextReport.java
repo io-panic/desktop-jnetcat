@@ -1,24 +1,22 @@
 package com.ioleak.jnetcat.core.scan.report;
 
+import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.core.scan.ScanResult;
+import com.ioleak.jnetcat.core.scan.ServiceInfo;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import com.ioleak.jnetcat.config.Protocol;
-import com.ioleak.jnetcat.core.scan.ScanResult;
-import com.ioleak.jnetcat.core.scan.ServiceInfo;
-
 /**
  * Nmap-like text report: one block per host ({@code Scan report for <host>}, latency line and a
- * {@code PORT STATE SERVICE [VERSION]} table). With verbosity 0 only open ports and hosts with
- * at least one open port are shown; verbose output adds closed and filtered rows.
+ * {@code PORT STATE SERVICE [VERSION]} table). With verbosity 0 only open ports and hosts with at
+ * least one open port are shown; verbose output adds closed and filtered rows.
  */
 public final class ScanTextReport {
 
-  private ScanTextReport() {
-  }
+  private ScanTextReport() {}
 
   public static String render(List<ScanResult> results, Protocol protocol, int verbosity) {
     Map<String, List<ScanResult>> byHost = new LinkedHashMap<>();
@@ -31,7 +29,8 @@ public final class ScanTextReport {
     boolean verbose = verbosity > 0;
     for (Map.Entry<String, List<ScanResult>> entry : byHost.entrySet()) {
       List<ScanResult> hostResults = entry.getValue();
-      List<ScanResult> open = hostResults.stream()
+      List<ScanResult> open =
+          hostResults.stream()
               .filter(result -> result.status() == ScanResult.Status.SUCCEEDED)
               .toList();
       if (open.isEmpty() && !verbose) {
@@ -45,8 +44,9 @@ public final class ScanTextReport {
         text.append("Host appears down (no open port responded).\n");
       } else {
         long latencyMs = open.stream().mapToLong(ScanResult::elapsedMs).min().orElse(0L);
-        text.append("Host is up (").append(String.format(Locale.ROOT, "%.3fs", latencyMs / 1000.0))
-                .append(" latency).\n");
+        text.append("Host is up (")
+            .append(String.format(Locale.ROOT, "%.3fs", latencyMs / 1000.0))
+            .append(" latency).\n");
       }
       appendTable(text, verbose ? hostResults : open, suffix);
     }
@@ -88,12 +88,10 @@ public final class ScanTextReport {
     }
     List<String[]> cells = new ArrayList<>();
     for (ScanResult result : rows) {
-      cells.add(new String[] {
-        result.port() + suffix,
-        state(result),
-        serviceName(result),
-        serviceVersion(result)
-      });
+      cells.add(
+          new String[] {
+            result.port() + suffix, state(result), serviceName(result), serviceVersion(result)
+          });
     }
     boolean versions = cells.stream().anyMatch(row -> !row[3].isEmpty());
     String[] headers = {"PORT", "STATE", "SERVICE", "VERSION"};

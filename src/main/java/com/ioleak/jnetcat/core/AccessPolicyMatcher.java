@@ -1,17 +1,16 @@
 package com.ioleak.jnetcat.core;
 
+import com.ioleak.jnetcat.config.AccessPolicy;
+import com.ioleak.jnetcat.util.HostPattern;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.ioleak.jnetcat.config.AccessPolicy;
-import com.ioleak.jnetcat.util.HostPattern;
-
 /**
- * Compiled form of an {@link AccessPolicy}: patterns are validated and host names resolved
- * once, when the server binds.
+ * Compiled form of an {@link AccessPolicy}: patterns are validated and host names resolved once,
+ * when the server binds.
  */
 public final class AccessPolicyMatcher {
 
@@ -23,13 +22,14 @@ public final class AccessPolicyMatcher {
     this.deny = deny;
   }
 
-  public static AccessPolicyMatcher compile(AccessPolicy policy, boolean resolveDns) throws IOException {
+  public static AccessPolicyMatcher compile(AccessPolicy policy, boolean resolveDns)
+      throws IOException {
     if (policy == null || policy.isEmpty()) {
       return new AccessPolicyMatcher(List.of(), List.of());
     }
     return new AccessPolicyMatcher(
-            compileAll(policy.allow(), "allow", resolveDns),
-            compileAll(policy.deny(), "deny", resolveDns));
+        compileAll(policy.allow(), "allow", resolveDns),
+        compileAll(policy.deny(), "deny", resolveDns));
   }
 
   public boolean allows(InetAddress address) {
@@ -46,14 +46,15 @@ public final class AccessPolicyMatcher {
     return !allow.isEmpty() || !deny.isEmpty();
   }
 
-  private static List<HostPattern> compileAll(List<String> patterns, String option, boolean resolveDns)
-          throws IOException {
+  private static List<HostPattern> compileAll(
+      List<String> patterns, String option, boolean resolveDns) throws IOException {
     List<HostPattern> compiled = new ArrayList<>();
     for (String pattern : patterns) {
       try {
         compiled.add(HostPattern.parse(pattern, resolveDns));
       } catch (UnknownHostException | IllegalArgumentException ex) {
-        throw new IOException("Invalid --" + option + " entry '" + pattern + "': " + ex.getMessage(), ex);
+        throw new IOException(
+            "Invalid --" + option + " entry '" + pattern + "': " + ex.getMessage(), ex);
       }
     }
     return compiled;

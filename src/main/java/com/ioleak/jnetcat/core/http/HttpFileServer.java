@@ -1,5 +1,14 @@
 package com.ioleak.jnetcat.core.http;
 
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.AccessPolicyMatcher;
+import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.core.tls.TlsInfo;
+import com.ioleak.jnetcat.util.AddressResolver;
+import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
+import com.ioleak.jnetcat.util.SocketTunings;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
@@ -31,18 +40,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-
 import javax.net.ssl.SSLSocket;
-
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.core.AccessPolicyMatcher;
-import com.ioleak.jnetcat.core.NetworkTool;
-import com.ioleak.jnetcat.core.tls.TlsContexts;
-import com.ioleak.jnetcat.core.tls.TlsInfo;
-import com.ioleak.jnetcat.util.AddressResolver;
-import com.ioleak.jnetcat.util.Io;
-import com.ioleak.jnetcat.util.Log;
-import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
  * Static HTTP/1.x file server ({@code GET} and {@code HEAD}) serving a directory tree, like
@@ -57,7 +55,7 @@ public final class HttpFileServer implements NetworkTool {
   private static final long PERMIT_POLL_MS = 200;
   private static final int DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
   private static final DateTimeFormatter HTTP_DATE =
-          DateTimeFormatter.RFC_1123_DATE_TIME.withLocale(Locale.US);
+      DateTimeFormatter.RFC_1123_DATE_TIME.withLocale(Locale.US);
   private static final String CRLF = "\r\n";
 
   private final RunConfig config;
@@ -70,11 +68,13 @@ public final class HttpFileServer implements NetworkTool {
 
   private volatile boolean closed;
 
-  private record Sent(int status, long bytes) {
-  }
+  private record Sent(int status, long bytes) {}
 
-  private HttpFileServer(RunConfig config, ServerSocket serverSocket, AccessPolicyMatcher access,
-                         StaticFileResolver resolver) {
+  private HttpFileServer(
+      RunConfig config,
+      ServerSocket serverSocket,
+      AccessPolicyMatcher access,
+      StaticFileResolver resolver) {
     this.config = config;
     this.serverSocket = serverSocket;
     this.access = access;
@@ -87,16 +87,22 @@ public final class HttpFileServer implements NetworkTool {
       throw new IllegalArgumentException("HttpFileServer requires a server configuration");
     }
 
-    AccessPolicyMatcher access = AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
+    AccessPolicyMatcher access =
+        AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
 
     InetAddress bindAddress;
     try {
-      bindAddress = AddressResolver.resolveLocal(config.endpoint().host(),
-                                                config.endpoint().family(),
-                                                config.endpoint().resolveDns());
+      bindAddress =
+          AddressResolver.resolveLocal(
+              config.endpoint().host(), config.endpoint().family(), config.endpoint().resolveDns());
     } catch (UnknownHostException ex) {
-      throw new IOException("Cannot resolve bind address '" + config.endpoint().host()
-              + "' (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot resolve bind address '"
+              + config.endpoint().host()
+              + "' ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
 
     Path root = config.effectiveHttpRoot();
@@ -113,8 +119,15 @@ public final class HttpFileServer implements NetworkTool {
       serverSocket.bind(new InetSocketAddress(bindAddress, config.port()));
     } catch (IOException ex) {
       Io.closeQuietly(serverSocket);
-      throw new IOException("Cannot bind HTTP server on " + bindAddress.getHostAddress() + ":" + config.port()
-              + " (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot bind HTTP server on "
+              + bindAddress.getHostAddress()
+              + ":"
+              + config.port()
+              + " ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
     if (config.tls().enabled()) {
       LOG.info("TLS enabled");
@@ -126,8 +139,12 @@ public final class HttpFileServer implements NetworkTool {
   @Override
   public void start() throws IOException {
     try {
-      LOG.info("HTTP server serving {} on {}:{} (max {})", resolver.root(),
-               serverSocket.getInetAddress().getHostAddress(), localPort(), config.maxConnections());
+      LOG.info(
+          "HTTP server serving {} on {}:{} (max {})",
+          resolver.root(),
+          serverSocket.getInetAddress().getHostAddress(),
+          localPort(),
+          config.maxConnections());
 
       while (!closed) {
         Socket client = accept();
@@ -191,15 +208,16 @@ public final class HttpFileServer implements NetworkTool {
   }
 
   private void handle(Socket client) {
-    try (client) {
+    String peer = String.valueOf(client.getRemoteSocketAddress());
+    try (Socket socket = client) {
       if (closed) {
         return;
       }
-      if (client instanceof SSLSocket sslSocket) {
+      if (socket instanceof SSLSocket sslSocket) {
         try {
           sslSocket.startHandshake();
         } catch (IOException ex) {
-          LOG.warn("TLS handshake failed with {}: {}", client.getRemoteSocketAddress(), ex.getMessage());
+          LOG.warn("TLS handshake failed with {}: {}", peer, ex.getMessage());
           return;
         }
         if (config.tls().info()) {
@@ -208,22 +226,22 @@ public final class HttpFileServer implements NetworkTool {
       }
 
       int idleMs = config.timing().idleTimeoutMs();
-      client.setSoTimeout(idleMs > 0 ? idleMs : DEFAULT_REQUEST_TIMEOUT_MS);
-      InputStream in = new BufferedInputStream(client.getInputStream(), BUFFER_SIZE);
-      OutputStream out = new BufferedOutputStream(client.getOutputStream(), BUFFER_SIZE);
-      serve(client, in, out);
+      socket.setSoTimeout(idleMs > 0 ? idleMs : DEFAULT_REQUEST_TIMEOUT_MS);
+      InputStream in = new BufferedInputStream(socket.getInputStream(), BUFFER_SIZE);
+      OutputStream out = new BufferedOutputStream(socket.getOutputStream(), BUFFER_SIZE);
+      serve(socket, in, out);
     } catch (SocketTimeoutException ex) {
-      LOG.info("Idle timeout reached, closing connection {}", client.getRemoteSocketAddress());
+      LOG.info("Idle timeout reached, closing connection {}", peer);
     } catch (IOException ex) {
       if (closed) {
         LOG.debug("Connection closed while stopping: {}", ex.getMessage());
       } else {
-        LOG.warn("Connection error with {}: {}", client.getRemoteSocketAddress(), ex.getMessage());
+        LOG.warn("Connection error with {}: {}", peer, ex.getMessage());
       }
     } finally {
       clients.remove(client);
       permits.release();
-      LOG.debug("Connection closed ({})", client.getRemoteSocketAddress());
+      LOG.debug("Connection closed ({})", peer);
     }
   }
 
@@ -249,24 +267,34 @@ public final class HttpFileServer implements NetworkTool {
     }
 
     StaticFileResolver.Resolution resolution = resolver.resolve(request.target());
-    Sent sent = switch (resolution.kind()) {
-      case BAD_REQUEST -> writeError(out, 400, "Bad Request", head);
-      case FORBIDDEN -> writeError(out, 403, "Forbidden", head);
-      case NOT_FOUND -> writeError(out, 404, "Not Found", head);
-      case REDIRECT -> writeRedirect(out, UrlPaths.encodePath(resolution.requestPath()) + "/", head);
-      case DIRECTORY -> writeDirectory(out, resolution, head, request);
-      case FILE -> writeFile(out, resolution.path(), head, request);
-    };
-    LOG.info("{} {} -> {} ({} bytes, {})", request.method(), request.target(), sent.status(), sent.bytes(), peer);
+    Sent sent =
+        switch (resolution.kind()) {
+          case BAD_REQUEST -> writeError(out, 400, "Bad Request", head);
+          case FORBIDDEN -> writeError(out, 403, "Forbidden", head);
+          case NOT_FOUND -> writeError(out, 404, "Not Found", head);
+          case REDIRECT ->
+              writeRedirect(out, UrlPaths.encodePath(resolution.requestPath()) + "/", head);
+          case DIRECTORY -> writeDirectory(out, resolution, head, request);
+          case FILE -> writeFile(out, resolution.path(), head, request);
+        };
+    LOG.info(
+        "{} {} -> {} ({} bytes, {})",
+        request.method(),
+        request.target(),
+        sent.status(),
+        sent.bytes(),
+        peer);
   }
 
-  private Sent writeDirectory(OutputStream out, StaticFileResolver.Resolution resolution,
-                              boolean head, HttpRequest request) throws IOException {
+  private Sent writeDirectory(
+      OutputStream out, StaticFileResolver.Resolution resolution, boolean head, HttpRequest request)
+      throws IOException {
     Optional<Path> index = resolver.indexFile(resolution.path());
     if (index.isPresent()) {
       return writeFile(out, index.get(), head, request);
     }
-    byte[] body = DirectoryListing.html(resolution.requestPath(), resolution.path())
+    byte[] body =
+        DirectoryListing.html(resolution.requestPath(), resolution.path())
             .getBytes(StandardCharsets.UTF_8);
     writeHeaders(out, 200, "text/html; charset=utf-8", body.length, null, null);
     if (!head) {
@@ -276,7 +304,8 @@ public final class HttpFileServer implements NetworkTool {
     return new Sent(200, head ? 0 : body.length);
   }
 
-  private Sent writeFile(OutputStream out, Path path, boolean head, HttpRequest request) throws IOException {
+  private Sent writeFile(OutputStream out, Path path, boolean head, HttpRequest request)
+      throws IOException {
     long size;
     Instant lastModified;
     try {
@@ -302,8 +331,10 @@ public final class HttpFileServer implements NetworkTool {
       return writeError(out, 500, "Internal Server Error", head);
     }
 
+    Path fileName = path.getFileName();
+    String mimeType = MimeTypes.forFileName(fileName == null ? "" : fileName.toString());
     try (fileIn) {
-      writeHeaders(out, 200, MimeTypes.forFileName(path.getFileName().toString()), size, lastModified, null);
+      writeHeaders(out, 200, mimeType, size, lastModified, null);
       if (!head) {
         copy(fileIn, out);
       }
@@ -312,9 +343,11 @@ public final class HttpFileServer implements NetworkTool {
     return new Sent(200, head ? 0 : size);
   }
 
-  private static Sent writeRedirect(OutputStream out, String location, boolean head) throws IOException {
+  private static Sent writeRedirect(OutputStream out, String location, boolean head)
+      throws IOException {
     byte[] body = ("Moved to " + location + "\n").getBytes(StandardCharsets.UTF_8);
-    writeHeaders(out, 301, "text/plain; charset=utf-8", body.length, null, "Location: " + location + CRLF);
+    writeHeaders(
+        out, 301, "text/plain; charset=utf-8", body.length, null, "Location: " + location + CRLF);
     if (!head) {
       out.write(body);
     }
@@ -322,12 +355,14 @@ public final class HttpFileServer implements NetworkTool {
     return new Sent(301, head ? 0 : body.length);
   }
 
-  private static Sent writeError(OutputStream out, int status, String reason, boolean head) throws IOException {
+  private static Sent writeError(OutputStream out, int status, String reason, boolean head)
+      throws IOException {
     return writeError(out, status, reason, head, null);
   }
 
-  private static Sent writeError(OutputStream out, int status, String reason, boolean head, String extraHeaders)
-          throws IOException {
+  private static Sent writeError(
+      OutputStream out, int status, String reason, boolean head, String extraHeaders)
+      throws IOException {
     byte[] body = (status + " " + reason + "\n").getBytes(StandardCharsets.UTF_8);
     writeHeaders(out, status, "text/plain; charset=utf-8", body.length, null, extraHeaders);
     if (!head) {
@@ -337,11 +372,20 @@ public final class HttpFileServer implements NetworkTool {
     return new Sent(status, head ? 0 : body.length);
   }
 
-  private static void writeHeaders(OutputStream out, int status, String contentType, long contentLength,
-                                   Instant lastModified, String extraHeaders) throws IOException {
+  private static void writeHeaders(
+      OutputStream out,
+      int status,
+      String contentType,
+      long contentLength,
+      Instant lastModified,
+      String extraHeaders)
+      throws IOException {
     StringBuilder headers = new StringBuilder(256);
     headers.append("HTTP/1.1 ").append(status).append(' ').append(reason(status)).append(CRLF);
-    headers.append("Date: ").append(HTTP_DATE.format(ZonedDateTime.now(ZoneOffset.UTC))).append(CRLF);
+    headers
+        .append("Date: ")
+        .append(HTTP_DATE.format(ZonedDateTime.now(ZoneOffset.UTC)))
+        .append(CRLF);
     headers.append("Server: jnetcat").append(CRLF);
     if (contentType != null) {
       headers.append("Content-Type: ").append(contentType).append(CRLF);
@@ -350,7 +394,10 @@ public final class HttpFileServer implements NetworkTool {
       headers.append("Content-Length: ").append(contentLength).append(CRLF);
     }
     if (lastModified != null) {
-      headers.append("Last-Modified: ").append(HTTP_DATE.format(lastModified.atZone(ZoneOffset.UTC))).append(CRLF);
+      headers
+          .append("Last-Modified: ")
+          .append(HTTP_DATE.format(lastModified.atZone(ZoneOffset.UTC)))
+          .append(CRLF);
     }
     if (extraHeaders != null) {
       headers.append(extraHeaders);

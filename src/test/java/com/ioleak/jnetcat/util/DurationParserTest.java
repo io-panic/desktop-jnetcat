@@ -1,12 +1,11 @@
 package com.ioleak.jnetcat.util;
 
-import java.time.Duration;
-
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import org.junit.jupiter.api.Test;
 
 class DurationParserTest {
 
@@ -53,7 +52,9 @@ class DurationParserTest {
 
   @Test
   void parse_invalidValue_mentionsOptionName() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> DurationParser.parse("oops", "-i/--idle-timeout"));
 
     assertTrue(ex.getMessage().contains("-i/--idle-timeout"), ex.getMessage());

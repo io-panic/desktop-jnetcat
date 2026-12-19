@@ -1,5 +1,9 @@
 package com.ioleak.jnetcat;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -9,27 +13,22 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class JNetcatTest {
 
-  private record Result(int code, String out, String err) {
-  }
+  private record Result(int code, String out, String err) {}
 
   private static Result run(String... args) {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     ByteArrayOutputStream err = new ByteArrayOutputStream();
 
     try (PrintStream outStream = new PrintStream(out, true, StandardCharsets.UTF_8);
-         PrintStream errStream = new PrintStream(err, true, StandardCharsets.UTF_8)) {
+        PrintStream errStream = new PrintStream(err, true, StandardCharsets.UTF_8)) {
       int code = JNetcat.run(args, outStream, errStream, InputStream.nullInputStream());
-      return new Result(code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
+      return new Result(
+          code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
     }
   }
 
@@ -92,7 +91,8 @@ class JNetcatTest {
 
   @Test
   void run_quoteServerWithoutQuotesFile_returnsConfigError() {
-    Result result = run("-l", "-u", "--jn-handler", "quote", "--jn-quotes", "nope/missing.txt", "9100");
+    Result result =
+        run("-l", "-u", "--jn-handler", "quote", "--jn-quotes", "nope/missing.txt", "9100");
 
     assertEquals(1, result.code());
     assertTrue(result.err().contains("Quotes file not found"), result.err());
@@ -270,9 +270,15 @@ class JNetcatTest {
       assertEquals(0, result.code());
       assertTrue(result.out().contains("Scan report for 127.0.0.1"), result.out());
       assertTrue(result.out().contains("Host is up ("), result.out());
-      assertTrue(result.out().lines().anyMatch(line -> line.startsWith(openPort + "/tcp")
-              && line.contains("open")), result.out());
-      assertFalse(result.out().lines().anyMatch(line -> line.startsWith(closedPort + "/tcp")), result.out());
+      assertTrue(
+          result
+              .out()
+              .lines()
+              .anyMatch(line -> line.startsWith(openPort + "/tcp") && line.contains("open")),
+          result.out());
+      assertFalse(
+          result.out().lines().anyMatch(line -> line.startsWith(closedPort + "/tcp")),
+          result.out());
       assertEquals("", result.err());
     }
   }
@@ -294,8 +300,14 @@ class JNetcatTest {
     try (ServerSocket openServer = new ServerSocket(0)) {
       int openPort = openServer.getLocalPort();
 
-      Result result = run("--jn-nmap", "--jn-ports", openPort + "," + closedPort,
-              "--jn-report", report.toString(), "127.0.0.1");
+      Result result =
+          run(
+              "--jn-nmap",
+              "--jn-ports",
+              openPort + "," + closedPort,
+              "--jn-report",
+              report.toString(),
+              "127.0.0.1");
 
       assertEquals(0, result.code());
       String json = Files.readString(report, StandardCharsets.UTF_8);
@@ -309,18 +321,26 @@ class JNetcatTest {
   @Test
   void run_nmapServiceDetection_reportsBannerVersion() throws Exception {
     try (ServerSocket bannerServer = new ServerSocket(0)) {
-      Thread thread = new Thread(() -> {
-        try (Socket client = bannerServer.accept()) {
-          client.getOutputStream().write("SSH-2.0-OpenSSH_9.6\r\n".getBytes(StandardCharsets.US_ASCII));
-          client.getOutputStream().flush();
-        } catch (IOException ignored) {
-          // test helper
-        }
-      });
+      Thread thread =
+          new Thread(
+              () -> {
+                try (Socket client = bannerServer.accept()) {
+                  client
+                      .getOutputStream()
+                      .write("SSH-2.0-OpenSSH_9.6\r\n".getBytes(StandardCharsets.US_ASCII));
+                  client.getOutputStream().flush();
+                } catch (IOException ignored) {
+                  // test helper
+                }
+              });
       thread.setDaemon(true);
       thread.start();
 
-      Result result = run("--jn-service", "--jn-ports", String.valueOf(bannerServer.getLocalPort()),
+      Result result =
+          run(
+              "--jn-service",
+              "--jn-ports",
+              String.valueOf(bannerServer.getLocalPort()),
               "127.0.0.1");
 
       assertEquals(0, result.code());
@@ -333,8 +353,14 @@ class JNetcatTest {
   void run_nmapUnresolvedTarget_reportsErrorAndContinues() throws Exception {
     int closedPort = freePort();
 
-    Result result = run("-n", "--jn-nmap", "no-such-host.invalid", "127.0.0.1",
-            "--jn-ports", String.valueOf(closedPort));
+    Result result =
+        run(
+            "-n",
+            "--jn-nmap",
+            "no-such-host.invalid",
+            "127.0.0.1",
+            "--jn-ports",
+            String.valueOf(closedPort));
 
     assertEquals(1, result.code());
     assertTrue(result.err().contains("Cannot resolve host no-such-host.invalid"), result.err());

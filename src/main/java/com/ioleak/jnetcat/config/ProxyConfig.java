@@ -1,10 +1,11 @@
 package com.ioleak.jnetcat.config;
 
 /**
- * Proxy settings: outbound proxy for client/scan modes ({@code --proxy}, {@code --proxy-type})
- * and credentials shared with the inbound proxy server ({@code --proxy-auth}).
+ * Proxy settings: outbound proxy for client/scan modes ({@code --proxy}, {@code --proxy-type}) and
+ * credentials shared with the inbound proxy server ({@code --proxy-auth}).
  */
-public record ProxyConfig(ProxyType type, String host, Integer port, String username, String password) {
+public record ProxyConfig(
+    ProxyType type, String host, Integer port, String username, String password) {
 
   public ProxyConfig {
     type = type == null ? ProxyType.HTTP : type;
@@ -17,7 +18,8 @@ public record ProxyConfig(ProxyType type, String host, Integer port, String user
     if (host == null) {
       port = null;
     } else if (port == null || port < 1 || port > 65535) {
-      throw new IllegalArgumentException("proxy port must be between 1 and 65535 (got " + port + ")");
+      throw new IllegalArgumentException(
+          "proxy port must be between 1 and 65535 (got " + port + ")");
     }
     if (username != null && username.isBlank()) {
       username = null;

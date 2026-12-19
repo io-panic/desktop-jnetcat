@@ -5,28 +5,35 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * TLS options ({@code --ssl*}): certificate/key for the peer, trust file, verification,
- * cipher suites, SNI server name and ALPN protocols.
+ * TLS options ({@code --ssl*}): certificate/key for the peer, trust file, verification, cipher
+ * suites, SNI server name and ALPN protocols.
  */
 public record TlsConfig(
-        boolean enabled,
-        Path certFile,
-        Path keyFile,
-        Path trustFile,
-        boolean verify,
-        List<String> ciphers,
-        String serverName,
-        List<String> alpn,
-        boolean info) {
+    boolean enabled,
+    Path certFile,
+    Path keyFile,
+    Path trustFile,
+    boolean verify,
+    List<String> ciphers,
+    String serverName,
+    List<String> alpn,
+    boolean info) {
 
-  public TlsConfig(boolean enabled, Path certFile, Path keyFile, Path trustFile,
-                   boolean verify, List<String> ciphers, String serverName, List<String> alpn) {
+  public TlsConfig(
+      boolean enabled,
+      Path certFile,
+      Path keyFile,
+      Path trustFile,
+      boolean verify,
+      List<String> ciphers,
+      String serverName,
+      List<String> alpn) {
     this(enabled, certFile, keyFile, trustFile, verify, ciphers, serverName, alpn, false);
   }
 
   public TlsConfig {
-    ciphers = cleanList(ciphers);
-    alpn = cleanList(alpn);
+    ciphers = List.copyOf(cleanList(ciphers));
+    alpn = List.copyOf(cleanList(alpn));
     serverName = serverName == null || serverName.isBlank() ? null : serverName.trim();
   }
 
@@ -50,7 +57,13 @@ public record TlsConfig(
   /** True when a TLS option is set while TLS itself is disabled. */
   public boolean hasOptionsWithoutTls() {
     return !enabled
-            && (certFile != null || keyFile != null || trustFile != null || !verify
-                || !ciphers.isEmpty() || serverName != null || !alpn.isEmpty() || info);
+        && (certFile != null
+            || keyFile != null
+            || trustFile != null
+            || !verify
+            || !ciphers.isEmpty()
+            || serverName != null
+            || !alpn.isEmpty()
+            || info);
   }
 }

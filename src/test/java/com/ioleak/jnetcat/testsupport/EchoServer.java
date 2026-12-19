@@ -9,8 +9,8 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Small local echo TCP server for forwarding and proxy tests. Each received chunk is sent
- * back (optionally prefixed) until the client closes its sending side.
+ * Small local echo TCP server for forwarding and proxy tests. Each received chunk is sent back
+ * (optionally prefixed) until the client closes its sending side.
  */
 public final class EchoServer implements AutoCloseable {
 

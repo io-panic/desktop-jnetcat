@@ -1,26 +1,23 @@
 package com.ioleak.jnetcat.core.tls;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.testsupport.TlsFixtures;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
 import java.util.List;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.ioleak.jnetcat.testsupport.TlsFixtures;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class PemTest {
 
-  @TempDir
-  Path tempDir;
+  @TempDir Path tempDir;
 
   @Test
   void readCertificates_fixture_returnsX509Certificate() throws Exception {
@@ -40,7 +37,8 @@ class PemTest {
 
   @Test
   void readCertificates_missingFile_throws() {
-    IOException ex = assertThrows(IOException.class, () -> Pem.readCertificates(tempDir.resolve("missing.crt")));
+    IOException ex =
+        assertThrows(IOException.class, () -> Pem.readCertificates(tempDir.resolve("missing.crt")));
 
     assertTrue(ex.getMessage().contains("not found"), ex.getMessage());
   }
@@ -58,7 +56,8 @@ class PemTest {
   @Test
   void readPrivateKey_pkcs1Key_throwsWithHint() throws Exception {
     Path file = tempDir.resolve("rsa1.key");
-    Files.writeString(file, "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n");
+    Files.writeString(
+        file, "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n");
 
     IOException ex = assertThrows(IOException.class, () -> Pem.readPrivateKey(file));
 
@@ -68,7 +67,8 @@ class PemTest {
   @Test
   void readPrivateKey_encryptedKey_throws() throws Exception {
     Path file = tempDir.resolve("enc.key");
-    Files.writeString(file, "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----\n");
+    Files.writeString(
+        file, "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----\n");
 
     IOException ex = assertThrows(IOException.class, () -> Pem.readPrivateKey(file));
 

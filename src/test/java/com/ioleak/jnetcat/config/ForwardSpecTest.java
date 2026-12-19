@@ -1,10 +1,10 @@
 package com.ioleak.jnetcat.config;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import org.junit.jupiter.api.Test;
 
 class ForwardSpecTest {
 
@@ -54,7 +54,6 @@ class ForwardSpecTest {
 
   @Test
   void describe_includesBindHostWhenPresent() {
-    assertEquals("[::1]:8080 -> host:80",
-            new ForwardSpec("::1", 8080, "host", 80).describe());
+    assertEquals("[::1]:8080 -> host:80", new ForwardSpec("::1", 8080, "host", 80).describe());
   }
 }

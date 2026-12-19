@@ -1,5 +1,6 @@
 package com.ioleak.jnetcat.util;
 
+import com.ioleak.jnetcat.config.AddressFamily;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -10,27 +11,25 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.ioleak.jnetcat.config.AddressFamily;
-
 /**
- * Expands scan target specifications: host names, IPv4 literals, last-octet ranges
- * ({@code 192.168.1.1-20}), IPv4 CIDR ({@code 10.0.0.0/24}) and comma separated lists.
- * IPv6 is accepted as a literal address only (no CIDR, no ranges). Resolution errors are
- * returned per target so an nmap-style scan can continue with the other targets.
+ * Expands scan target specifications: host names, IPv4 literals, last-octet ranges ({@code
+ * 192.168.1.1-20}), IPv4 CIDR ({@code 10.0.0.0/24}) and comma separated lists. IPv6 is accepted as
+ * a literal address only (no CIDR, no ranges). Resolution errors are returned per target so an
+ * nmap-style scan can continue with the other targets.
  */
 public final class TargetSpecs {
 
   /** Upper bound of expanded targets, protecting against accidental /8-wide scans. */
   public static final int MAX_TARGETS = 65536;
 
-  private static final Pattern IPV4 = Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$");
+  private static final Pattern IPV4 =
+      Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$");
   private static final Pattern IPV4_RANGE =
-          Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})-(\\d{1,3})$");
+      Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})-(\\d{1,3})$");
   private static final Pattern IPV4_CIDR =
-          Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})/(\\d{1,2})$");
+      Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})/(\\d{1,2})$");
 
-  public record Target(String label, InetAddress address) {
-  }
+  public record Target(String label, InetAddress address) {}
 
   public record Expansion(List<Target> targets, List<String> errors) {
 
@@ -40,11 +39,10 @@ public final class TargetSpecs {
     }
   }
 
-  private TargetSpecs() {
-  }
+  private TargetSpecs() {}
 
-  public static Expansion expand(List<String> specs, List<String> excludeSpecs,
-                                 AddressFamily family, boolean resolveDns) {
+  public static Expansion expand(
+      List<String> specs, List<String> excludeSpecs, AddressFamily family, boolean resolveDns) {
     List<String> errors = new ArrayList<>();
     Excludes excludes = new Excludes(errors, resolveDns);
     for (String item : split(excludeSpecs, "exclude")) {
@@ -56,7 +54,9 @@ public final class TargetSpecs {
     for (String item : split(specs, "target")) {
       long count = estimate(item);
       if ((long) targets.size() + count > MAX_TARGETS) {
-        throw new IllegalArgumentException("Target expansion exceeds " + MAX_TARGETS
+        throw new IllegalArgumentException(
+            "Target expansion exceeds "
+                + MAX_TARGETS
                 + " addresses (split the scan or use --jn-exclude)");
       }
       expandTarget(item, family, resolveDns, excludes, targets, seen, errors);
@@ -64,8 +64,14 @@ public final class TargetSpecs {
     return new Expansion(targets, errors);
   }
 
-  private static void expandTarget(String item, AddressFamily family, boolean resolveDns, Excludes excludes,
-                                   List<Target> targets, Set<InetAddress> seen, List<String> errors) {
+  private static void expandTarget(
+      String item,
+      AddressFamily family,
+      boolean resolveDns,
+      Excludes excludes,
+      List<Target> targets,
+      Set<InetAddress> seen,
+      List<String> errors) {
     Matcher cidr = IPV4_CIDR.matcher(item);
     if (cidr.matches()) {
       int[] octets = octets(cidr.group(1), cidr.group(2), cidr.group(3), cidr.group(4));
@@ -150,8 +156,12 @@ public final class TargetSpecs {
     }
   }
 
-  private static void addTarget(List<Target> targets, Set<InetAddress> seen, Excludes excludes,
-                                InetAddress address, String label) {
+  private static void addTarget(
+      List<Target> targets,
+      Set<InetAddress> seen,
+      Excludes excludes,
+      InetAddress address,
+      String label) {
     if (excludes.matches(address) || !seen.add(address)) {
       return;
     }
@@ -207,12 +217,17 @@ public final class TargetSpecs {
   }
 
   private static long ipv4ToLong(int[] octets) {
-    return ((long) octets[0] << 24) | ((long) octets[1] << 16) | ((long) octets[2] << 8) | octets[3];
+    return ((long) octets[0] << 24)
+        | ((long) octets[1] << 16)
+        | ((long) octets[2] << 8)
+        | octets[3];
   }
 
   private static long ipv4ToLong(byte[] bytes) {
-    return ((long) (bytes[0] & 0xFF) << 24) | ((long) (bytes[1] & 0xFF) << 16)
-            | ((long) (bytes[2] & 0xFF) << 8) | (bytes[3] & 0xFF);
+    return ((long) (bytes[0] & 0xFF) << 24)
+        | ((long) (bytes[1] & 0xFF) << 16)
+        | ((long) (bytes[2] & 0xFF) << 8)
+        | (bytes[3] & 0xFF);
   }
 
   private static InetAddress fromLong(long value) {

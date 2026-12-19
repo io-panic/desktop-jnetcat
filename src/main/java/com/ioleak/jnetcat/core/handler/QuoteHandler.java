@@ -8,9 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 
-/**
- * Answers every datagram with a random quote read from a text file (one quote per line).
- */
+/** Answers every datagram with a random quote read from a text file (one quote per line). */
 public final class QuoteHandler implements DatagramHandler {
 
   private final List<String> quotes;
@@ -22,7 +20,8 @@ public final class QuoteHandler implements DatagramHandler {
     }
 
     try {
-      quotes = Files.readAllLines(quotesFile, StandardCharsets.UTF_8).stream()
+      quotes =
+          Files.readAllLines(quotesFile, StandardCharsets.UTF_8).stream()
               .filter(line -> !line.isBlank())
               .toList();
     } catch (IOException ex) {

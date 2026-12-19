@@ -1,5 +1,7 @@
 package com.ioleak.jnetcat.core;
 
+import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -8,13 +10,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 
-import com.ioleak.jnetcat.util.Io;
-import com.ioleak.jnetcat.util.Log;
-
 /**
  * Bidirectional socket relay shared by port forwarding and the proxy server: two pumps with
- * half-close propagation ({@code shutdownOutput} on EOF); any error or idle timeout closes
- * both sockets so the other pump unblocks. Both sockets are closed when {@link #relay} returns.
+ * half-close propagation ({@code shutdownOutput} on EOF); any error or idle timeout closes both
+ * sockets so the other pump unblocks. Both sockets are closed when {@link #relay} returns.
  */
 public final class SocketPump {
 
@@ -22,11 +21,9 @@ public final class SocketPump {
   private static final int BUFFER_SIZE = 8192;
 
   /** Bytes copied in each direction: {@code firstToSecond} from the first socket to the second. */
-  public record Result(long firstToSecond, long secondToFirst) {
-  }
+  public record Result(long firstToSecond, long secondToFirst) {}
 
-  private SocketPump() {
-  }
+  private SocketPump() {}
 
   public static Result relay(Socket first, Socket second, ExecutorService tasks, String label) {
     Future<Long> forward = tasks.submit(() -> pump(first, second, label));
@@ -37,7 +34,10 @@ public final class SocketPump {
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
     } catch (ExecutionException ex) {
-      LOG.debug("{} relay aborted: {}", label, ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage());
+      LOG.debug(
+          "{} relay aborted: {}",
+          label,
+          ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage());
     } finally {
       Io.closeQuietly(first);
       Io.closeQuietly(second);

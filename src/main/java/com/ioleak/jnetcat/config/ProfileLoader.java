@@ -1,5 +1,12 @@
 package com.ioleak.jnetcat.config;
 
+import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.format.ReportFormat;
+import com.ioleak.jnetcat.util.DurationParser;
+import com.ioleak.jnetcat.util.HostPort;
+import com.ioleak.jnetcat.util.ListFiles;
+import com.ioleak.jnetcat.util.PortRanges;
+import com.ioleak.jnetcat.util.PortServices;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -12,35 +19,80 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
 
-import com.ioleak.jnetcat.format.OutputFormat;
-import com.ioleak.jnetcat.format.ReportFormat;
-import com.ioleak.jnetcat.util.DurationParser;
-import com.ioleak.jnetcat.util.HostPort;
-import com.ioleak.jnetcat.util.ListFiles;
-import com.ioleak.jnetcat.util.PortRanges;
-import com.ioleak.jnetcat.util.PortServices;
-
 /**
- * Loads an optional {@code .properties} profile (flat {@code key=value}, {@code #} comments, UTF-8).
- * Every field is optional; missing fields keep their default value, and the command line
+ * Loads an optional {@code .properties} profile (flat {@code key=value}, {@code #} comments,
+ * UTF-8). Every field is optional; missing fields keep their default value, and the command line
  * still has the last word. Lists are comma separated.
  */
 public final class ProfileLoader {
 
-  private static final Set<String> KEYS = Set.of(
-          "mode", "protocol", "host", "ports", "addressFamily", "nodns", "handler", "exec", "shExec",
-          "quotesFile", "httpRoot", "keepOpen", "maxConnections", "allow", "deny", "allowFile", "denyFile",
-          "sourceAddress", "sourcePort", "readStdin", "readSocket", "shutdownOnEof", "crlf",
-          "quitAfterEof", "connectTimeout", "idleTimeout", "delay", "receiveBufferSize",
-          "sendBufferSize", "broadcast", "ssl", "sslCert", "sslKey", "sslTrustfile", "sslVerify",
-          "sslCiphers", "sslServername", "sslAlpn", "format", "outputFile", "hexDumpFile",
-          "appendOutput", "verbosity", "sendFile", "receiveFile", "timestamp", "sslInfo",
-          "scanThreads", "receiveLimit", "nmap", "service", "topPorts", "scanProfile",
-          "targets", "targetFile", "exclude", "reportFile", "reportFormat", "reverseDns",
-          "forward", "proxy", "proxyType", "proxyAuth");
+  private static final Set<String> KEYS =
+      Set.of(
+          "mode",
+          "protocol",
+          "host",
+          "ports",
+          "addressFamily",
+          "nodns",
+          "handler",
+          "exec",
+          "shExec",
+          "quotesFile",
+          "httpRoot",
+          "keepOpen",
+          "maxConnections",
+          "allow",
+          "deny",
+          "allowFile",
+          "denyFile",
+          "sourceAddress",
+          "sourcePort",
+          "readStdin",
+          "readSocket",
+          "shutdownOnEof",
+          "crlf",
+          "quitAfterEof",
+          "connectTimeout",
+          "idleTimeout",
+          "delay",
+          "receiveBufferSize",
+          "sendBufferSize",
+          "broadcast",
+          "ssl",
+          "sslCert",
+          "sslKey",
+          "sslTrustfile",
+          "sslVerify",
+          "sslCiphers",
+          "sslServername",
+          "sslAlpn",
+          "format",
+          "outputFile",
+          "hexDumpFile",
+          "appendOutput",
+          "verbosity",
+          "sendFile",
+          "receiveFile",
+          "timestamp",
+          "sslInfo",
+          "scanThreads",
+          "receiveLimit",
+          "nmap",
+          "service",
+          "topPorts",
+          "scanProfile",
+          "targets",
+          "targetFile",
+          "exclude",
+          "reportFile",
+          "reportFormat",
+          "reverseDns",
+          "forward",
+          "proxy",
+          "proxyType",
+          "proxyAuth");
 
-  private ProfileLoader() {
-  }
+  private ProfileLoader() {}
 
   public static final class ProfileException extends RuntimeException {
 
@@ -66,17 +118,30 @@ public final class ProfileLoader {
       }
     }
 
-    if (has(properties, "mode")) { builder.mode(enumValue(Mode.class, properties, "mode", profileFile)); }
-    if (has(properties, "protocol")) { builder.protocol(enumValue(Protocol.class, properties, "protocol", profileFile)); }
-    if (has(properties, "host")) { builder.host(text(properties, "host", profileFile)); }
-    if (has(properties, "ports")) { builder.ports(ports(properties, profileFile)); }
+    if (has(properties, "mode")) {
+      builder.mode(enumValue(Mode.class, properties, "mode", profileFile));
+    }
+    if (has(properties, "protocol")) {
+      builder.protocol(enumValue(Protocol.class, properties, "protocol", profileFile));
+    }
+    if (has(properties, "host")) {
+      builder.host(text(properties, "host", profileFile));
+    }
+    if (has(properties, "ports")) {
+      builder.ports(ports(properties, profileFile));
+    }
     if (has(properties, "addressFamily")) {
       builder.family(enumValue(AddressFamily.class, properties, "addressFamily", profileFile));
     }
-    if (has(properties, "nodns")) { builder.resolveDns(!bool(properties, "nodns", profileFile)); }
-    if (has(properties, "handler")) { builder.serverKind(handler(text(properties, "handler", profileFile), profileFile)); }
+    if (has(properties, "nodns")) {
+      builder.resolveDns(!bool(properties, "nodns", profileFile));
+    }
+    if (has(properties, "handler")) {
+      builder.serverKind(handler(text(properties, "handler", profileFile), profileFile));
+    }
     if (has(properties, "exec") && has(properties, "shExec")) {
-      throw new ProfileException("Profile " + profileFile + " cannot define both 'exec' and 'shExec'");
+      throw new ProfileException(
+          "Profile " + profileFile + " cannot define both 'exec' and 'shExec'");
     }
     if (has(properties, "exec")) {
       builder.execMode(ExecMode.EXEC).execCommand(text(properties, "exec", profileFile));
@@ -84,57 +149,129 @@ public final class ProfileLoader {
     if (has(properties, "shExec")) {
       builder.execMode(ExecMode.SH_EXEC).execCommand(text(properties, "shExec", profileFile));
     }
-    if (has(properties, "quotesFile")) { builder.quotesFile(Path.of(text(properties, "quotesFile", profileFile))); }
-    if (has(properties, "httpRoot")) { builder.httpRoot(Path.of(text(properties, "httpRoot", profileFile))); }
-    if (has(properties, "keepOpen")) { builder.keepListening(bool(properties, "keepOpen", profileFile)); }
-    if (has(properties, "maxConnections")) { builder.maxConnections(integer(properties, "maxConnections", profileFile)); }
+    if (has(properties, "quotesFile")) {
+      builder.quotesFile(Path.of(text(properties, "quotesFile", profileFile)));
+    }
+    if (has(properties, "httpRoot")) {
+      builder.httpRoot(Path.of(text(properties, "httpRoot", profileFile)));
+    }
+    if (has(properties, "keepOpen")) {
+      builder.keepListening(bool(properties, "keepOpen", profileFile));
+    }
+    if (has(properties, "maxConnections")) {
+      builder.maxConnections(integer(properties, "maxConnections", profileFile));
+    }
     applyAccess(properties, builder, profileFile);
-    if (has(properties, "sourceAddress")) { builder.sourceAddress(text(properties, "sourceAddress", profileFile)); }
-    if (has(properties, "sourcePort")) { builder.sourcePort(integer(properties, "sourcePort", profileFile)); }
-    if (has(properties, "readStdin")) { builder.readStdin(bool(properties, "readStdin", profileFile)); }
-    if (has(properties, "readSocket")) { builder.readSocket(bool(properties, "readSocket", profileFile)); }
-    if (has(properties, "shutdownOnEof")) { builder.shutdownOnEof(bool(properties, "shutdownOnEof", profileFile)); }
-    if (has(properties, "crlf")) { builder.crlf(bool(properties, "crlf", profileFile)); }
-    if (has(properties, "quitAfterEof")) { builder.quitAfterEof(duration(properties, "quitAfterEof", profileFile)); }
-    if (has(properties, "connectTimeout")) { builder.connectTimeout(duration(properties, "connectTimeout", profileFile)); }
-    if (has(properties, "idleTimeout")) { builder.idleTimeout(duration(properties, "idleTimeout", profileFile)); }
-    if (has(properties, "delay")) { builder.delay(duration(properties, "delay", profileFile)); }
+    if (has(properties, "sourceAddress")) {
+      builder.sourceAddress(text(properties, "sourceAddress", profileFile));
+    }
+    if (has(properties, "sourcePort")) {
+      builder.sourcePort(integer(properties, "sourcePort", profileFile));
+    }
+    if (has(properties, "readStdin")) {
+      builder.readStdin(bool(properties, "readStdin", profileFile));
+    }
+    if (has(properties, "readSocket")) {
+      builder.readSocket(bool(properties, "readSocket", profileFile));
+    }
+    if (has(properties, "shutdownOnEof")) {
+      builder.shutdownOnEof(bool(properties, "shutdownOnEof", profileFile));
+    }
+    if (has(properties, "crlf")) {
+      builder.crlf(bool(properties, "crlf", profileFile));
+    }
+    if (has(properties, "quitAfterEof")) {
+      builder.quitAfterEof(duration(properties, "quitAfterEof", profileFile));
+    }
+    if (has(properties, "connectTimeout")) {
+      builder.connectTimeout(duration(properties, "connectTimeout", profileFile));
+    }
+    if (has(properties, "idleTimeout")) {
+      builder.idleTimeout(duration(properties, "idleTimeout", profileFile));
+    }
+    if (has(properties, "delay")) {
+      builder.delay(duration(properties, "delay", profileFile));
+    }
     if (has(properties, "receiveBufferSize")) {
       builder.receiveBufferSize(integer(properties, "receiveBufferSize", profileFile));
     }
-    if (has(properties, "sendBufferSize")) { builder.sendBufferSize(integer(properties, "sendBufferSize", profileFile)); }
-    if (has(properties, "broadcast")) { builder.broadcast(bool(properties, "broadcast", profileFile)); }
-    if (has(properties, "ssl")) { builder.ssl(bool(properties, "ssl", profileFile)); }
-    if (has(properties, "sslCert")) { builder.sslCert(Path.of(text(properties, "sslCert", profileFile))); }
-    if (has(properties, "sslKey")) { builder.sslKey(Path.of(text(properties, "sslKey", profileFile))); }
-    if (has(properties, "sslTrustfile")) { builder.sslTrustfile(Path.of(text(properties, "sslTrustfile", profileFile))); }
-    if (has(properties, "sslVerify")) { builder.sslVerify(bool(properties, "sslVerify", profileFile)); }
-    if (has(properties, "sslCiphers")) { builder.sslCiphers(list(properties, "sslCiphers", profileFile)); }
-    if (has(properties, "sslServername")) { builder.sslServername(text(properties, "sslServername", profileFile)); }
-    if (has(properties, "sslAlpn")) { builder.sslAlpn(list(properties, "sslAlpn", profileFile)); }
-    if (has(properties, "format")) { builder.outputFormat(format(text(properties, "format", profileFile), profileFile)); }
-    if (has(properties, "outputFile")) { builder.outputFile(Path.of(text(properties, "outputFile", profileFile))); }
-    if (has(properties, "hexDumpFile")) { builder.hexDumpFile(Path.of(text(properties, "hexDumpFile", profileFile))); }
-    if (has(properties, "appendOutput")) { builder.appendOutput(bool(properties, "appendOutput", profileFile)); }
-    if (has(properties, "verbosity")) { builder.verbosity(integer(properties, "verbosity", profileFile)); }
-    if (has(properties, "sendFile")) { builder.sendFile(Path.of(text(properties, "sendFile", profileFile))); }
-    if (has(properties, "receiveFile")) { builder.receiveFile(Path.of(text(properties, "receiveFile", profileFile))); }
-    if (has(properties, "timestamp")) { builder.timestamp(bool(properties, "timestamp", profileFile)); }
-    if (has(properties, "sslInfo")) { builder.sslInfo(bool(properties, "sslInfo", profileFile)); }
-    if (has(properties, "scanThreads")) { builder.scanThreads(integer(properties, "scanThreads", profileFile)); }
-    if (has(properties, "receiveLimit")) { builder.receiveLimit(integer(properties, "receiveLimit", profileFile)); }
+    if (has(properties, "sendBufferSize")) {
+      builder.sendBufferSize(integer(properties, "sendBufferSize", profileFile));
+    }
+    if (has(properties, "broadcast")) {
+      builder.broadcast(bool(properties, "broadcast", profileFile));
+    }
+    if (has(properties, "ssl")) {
+      builder.ssl(bool(properties, "ssl", profileFile));
+    }
+    if (has(properties, "sslCert")) {
+      builder.sslCert(Path.of(text(properties, "sslCert", profileFile)));
+    }
+    if (has(properties, "sslKey")) {
+      builder.sslKey(Path.of(text(properties, "sslKey", profileFile)));
+    }
+    if (has(properties, "sslTrustfile")) {
+      builder.sslTrustfile(Path.of(text(properties, "sslTrustfile", profileFile)));
+    }
+    if (has(properties, "sslVerify")) {
+      builder.sslVerify(bool(properties, "sslVerify", profileFile));
+    }
+    if (has(properties, "sslCiphers")) {
+      builder.sslCiphers(list(properties, "sslCiphers", profileFile));
+    }
+    if (has(properties, "sslServername")) {
+      builder.sslServername(text(properties, "sslServername", profileFile));
+    }
+    if (has(properties, "sslAlpn")) {
+      builder.sslAlpn(list(properties, "sslAlpn", profileFile));
+    }
+    if (has(properties, "format")) {
+      builder.outputFormat(format(text(properties, "format", profileFile), profileFile));
+    }
+    if (has(properties, "outputFile")) {
+      builder.outputFile(Path.of(text(properties, "outputFile", profileFile)));
+    }
+    if (has(properties, "hexDumpFile")) {
+      builder.hexDumpFile(Path.of(text(properties, "hexDumpFile", profileFile)));
+    }
+    if (has(properties, "appendOutput")) {
+      builder.appendOutput(bool(properties, "appendOutput", profileFile));
+    }
+    if (has(properties, "verbosity")) {
+      builder.verbosity(integer(properties, "verbosity", profileFile));
+    }
+    if (has(properties, "sendFile")) {
+      builder.sendFile(Path.of(text(properties, "sendFile", profileFile)));
+    }
+    if (has(properties, "receiveFile")) {
+      builder.receiveFile(Path.of(text(properties, "receiveFile", profileFile)));
+    }
+    if (has(properties, "timestamp")) {
+      builder.timestamp(bool(properties, "timestamp", profileFile));
+    }
+    if (has(properties, "sslInfo")) {
+      builder.sslInfo(bool(properties, "sslInfo", profileFile));
+    }
+    if (has(properties, "scanThreads")) {
+      builder.scanThreads(integer(properties, "scanThreads", profileFile));
+    }
+    if (has(properties, "receiveLimit")) {
+      builder.receiveLimit(integer(properties, "receiveLimit", profileFile));
+    }
     applyScan(properties, builder, profileFile);
     applyPivot(properties, builder, profileFile);
   }
 
-  private static void applyPivot(Properties properties, RunConfig.Builder builder, Path profileFile) {
+  private static void applyPivot(
+      Properties properties, RunConfig.Builder builder, Path profileFile) {
     if (has(properties, "forward")) {
       List<ForwardSpec> specs = new ArrayList<>();
       for (String item : list(properties, "forward", profileFile)) {
         try {
           specs.add(ForwardSpec.parse(item));
         } catch (IllegalArgumentException ex) {
-          throw new ProfileException("Invalid 'forward' in profile " + profileFile + ": " + ex.getMessage());
+          throw new ProfileException(
+              "Invalid 'forward' in profile " + profileFile + ": " + ex.getMessage());
         }
       }
       if (!has(properties, "mode")) {
@@ -147,7 +284,8 @@ public final class ProfileLoader {
       try {
         endpoint = HostPort.parse(text(properties, "proxy", profileFile), "proxy");
       } catch (IllegalArgumentException ex) {
-        throw new ProfileException("Invalid 'proxy' in profile " + profileFile + ": " + ex.getMessage());
+        throw new ProfileException(
+            "Invalid 'proxy' in profile " + profileFile + ": " + ex.getMessage());
       }
       builder.proxyHost(endpoint.host()).proxyPort(endpoint.port());
     }
@@ -165,39 +303,56 @@ public final class ProfileLoader {
     return switch (value.toLowerCase(Locale.ROOT)) {
       case "http" -> ProxyType.HTTP;
       case "socks5" -> ProxyType.SOCKS5;
-      case "socks4" -> throw new ProfileException("Invalid 'proxyType' in profile " + profileFile
-              + ": SOCKS4 proxies are not supported by JNetcat (use http or socks5)");
-      default -> throw new ProfileException("Invalid 'proxyType' in profile " + profileFile + ": '" + value
-              + "' (expected http or socks5)");
+      case "socks4" ->
+          throw new ProfileException(
+              "Invalid 'proxyType' in profile "
+                  + profileFile
+                  + ": SOCKS4 proxies are not supported by JNetcat (use http or socks5)");
+      default ->
+          throw new ProfileException(
+              "Invalid 'proxyType' in profile "
+                  + profileFile
+                  + ": '"
+                  + value
+                  + "' (expected http or socks5)");
     };
   }
 
   static String[] proxyAuth(String value, Path profileFile) {
     int colon = value.indexOf(':');
     if (colon <= 0 || colon == value.length() - 1) {
-      throw new ProfileException("Invalid 'proxyAuth' in profile " + profileFile
-              + ": expected user:password");
+      throw new ProfileException(
+          "Invalid 'proxyAuth' in profile " + profileFile + ": expected user:password");
     }
     return new String[] {value.substring(0, colon), value.substring(colon + 1)};
   }
 
-  private static void applyScan(Properties properties, RunConfig.Builder builder, Path profileFile) {
-    if (has(properties, "nmap")) { builder.scanNmap(bool(properties, "nmap", profileFile)); }
-    if (has(properties, "service")) { builder.scanService(bool(properties, "service", profileFile)); }
+  private static void applyScan(
+      Properties properties, RunConfig.Builder builder, Path profileFile) {
+    if (has(properties, "nmap")) {
+      builder.scanNmap(bool(properties, "nmap", profileFile));
+    }
+    if (has(properties, "service")) {
+      builder.scanService(bool(properties, "service", profileFile));
+    }
     if (has(properties, "scanProfile")) {
       try {
         builder.scanProfile(ScanProfile.parse(text(properties, "scanProfile", profileFile)));
       } catch (IllegalArgumentException ex) {
-        throw new ProfileException("Invalid 'scanProfile' in profile " + profileFile + ": " + ex.getMessage());
+        throw new ProfileException(
+            "Invalid 'scanProfile' in profile " + profileFile + ": " + ex.getMessage());
       }
     }
-    if (has(properties, "reverseDns")) { builder.scanReverseDns(bool(properties, "reverseDns", profileFile)); }
+    if (has(properties, "reverseDns")) {
+      builder.scanReverseDns(bool(properties, "reverseDns", profileFile));
+    }
     if (has(properties, "topPorts")) {
       int count = integer(properties, "topPorts", profileFile);
       try {
         builder.ports(PortServices.top(count).stream().map(PortRange::of).toList());
       } catch (IllegalArgumentException ex) {
-        throw new ProfileException("Invalid 'topPorts' in profile " + profileFile + ": " + ex.getMessage());
+        throw new ProfileException(
+            "Invalid 'topPorts' in profile " + profileFile + ": " + ex.getMessage());
       }
     }
     List<String> targets = new ArrayList<>();
@@ -209,7 +364,8 @@ public final class ProfileLoader {
       try {
         targets.addAll(ListFiles.readLines(file));
       } catch (IOException ex) {
-        throw new ProfileException("Cannot read 'targetFile' in profile " + profileFile + ": " + ex.getMessage());
+        throw new ProfileException(
+            "Cannot read 'targetFile' in profile " + profileFile + ": " + ex.getMessage());
       }
     }
     if (!targets.isEmpty()) {
@@ -218,7 +374,9 @@ public final class ProfileLoader {
         builder.host(targets.get(0));
       }
     }
-    if (has(properties, "exclude")) { builder.scanExclude(list(properties, "exclude", profileFile)); }
+    if (has(properties, "exclude")) {
+      builder.scanExclude(list(properties, "exclude", profileFile));
+    }
     if (has(properties, "reportFile")) {
       builder.scanReportFile(Path.of(text(properties, "reportFile", profileFile)));
     }
@@ -227,25 +385,32 @@ public final class ProfileLoader {
       try {
         builder.scanReportFormat(ReportFormat.valueOf(value.toUpperCase(Locale.ROOT)));
       } catch (IllegalArgumentException ex) {
-        throw new ProfileException("Invalid 'reportFormat' in profile " + profileFile + ": '" + value
+        throw new ProfileException(
+            "Invalid 'reportFormat' in profile "
+                + profileFile
+                + ": '"
+                + value
                 + "' (expected text, json or csv)");
       }
     }
   }
 
-  private static void applyAccess(Properties properties, RunConfig.Builder builder, Path profileFile) {
+  private static void applyAccess(
+      Properties properties, RunConfig.Builder builder, Path profileFile) {
     List<String> allow = mergeAccess(properties, "allow", "allowFile", profileFile);
     List<String> deny = mergeAccess(properties, "deny", "denyFile", profileFile);
     if (!allow.isEmpty() || !deny.isEmpty()) {
       try {
         builder.accessPolicy(new AccessPolicy(allow, deny));
       } catch (IllegalArgumentException ex) {
-        throw new ProfileException("Invalid access policy in profile " + profileFile + ": " + ex.getMessage());
+        throw new ProfileException(
+            "Invalid access policy in profile " + profileFile + ": " + ex.getMessage());
       }
     }
   }
 
-  private static List<String> mergeAccess(Properties properties, String inlineKey, String fileKey, Path profileFile) {
+  private static List<String> mergeAccess(
+      Properties properties, String inlineKey, String fileKey, Path profileFile) {
     List<String> result = new ArrayList<>();
     if (has(properties, inlineKey)) {
       result.addAll(list(properties, inlineKey, profileFile));
@@ -255,7 +420,8 @@ public final class ProfileLoader {
       try {
         result.addAll(ListFiles.readLines(file));
       } catch (IOException ex) {
-        throw new ProfileException("Cannot read '" + fileKey + "' in profile " + profileFile + ": " + ex.getMessage());
+        throw new ProfileException(
+            "Cannot read '" + fileKey + "' in profile " + profileFile + ": " + ex.getMessage());
       }
     }
     return result;
@@ -280,7 +446,8 @@ public final class ProfileLoader {
   private static String text(Properties properties, String key, Path profileFile) {
     String value = properties.getProperty(key);
     if (value == null || value.isBlank()) {
-      throw new ProfileException("Field '" + key + "' in profile " + profileFile + " must not be blank");
+      throw new ProfileException(
+          "Field '" + key + "' in profile " + profileFile + " must not be blank");
     }
     return value.trim();
   }
@@ -290,8 +457,15 @@ public final class ProfileLoader {
     return switch (value) {
       case "true" -> true;
       case "false" -> false;
-      default -> throw new ProfileException("Invalid boolean for '" + key + "' in profile " + profileFile
-              + ": '" + value + "' (expected true or false)");
+      default ->
+          throw new ProfileException(
+              "Invalid boolean for '"
+                  + key
+                  + "' in profile "
+                  + profileFile
+                  + ": '"
+                  + value
+                  + "' (expected true or false)");
     };
   }
 
@@ -300,7 +474,8 @@ public final class ProfileLoader {
     try {
       return Integer.parseInt(value);
     } catch (NumberFormatException ex) {
-      throw new ProfileException("Invalid integer for '" + key + "' in profile " + profileFile + ": '" + value + "'");
+      throw new ProfileException(
+          "Invalid integer for '" + key + "' in profile " + profileFile + ": '" + value + "'");
     }
   }
 
@@ -308,7 +483,8 @@ public final class ProfileLoader {
     try {
       return DurationParser.parse(text(properties, key, profileFile), key);
     } catch (IllegalArgumentException ex) {
-      throw new ProfileException("Invalid '" + key + "' in profile " + profileFile + ": " + ex.getMessage());
+      throw new ProfileException(
+          "Invalid '" + key + "' in profile " + profileFile + ": " + ex.getMessage());
     }
   }
 
@@ -318,7 +494,8 @@ public final class ProfileLoader {
     for (String item : value.split(",", -1)) {
       String trimmed = item.trim();
       if (trimmed.isEmpty()) {
-        throw new ProfileException("Field '" + key + "' in profile " + profileFile + " contains an empty entry");
+        throw new ProfileException(
+            "Field '" + key + "' in profile " + profileFile + " contains an empty entry");
       }
       result.add(trimmed);
     }
@@ -329,16 +506,19 @@ public final class ProfileLoader {
     try {
       return PortRanges.parseAll(list(properties, "ports", profileFile));
     } catch (IllegalArgumentException ex) {
-      throw new ProfileException("Invalid 'ports' in profile " + profileFile + ": " + ex.getMessage());
+      throw new ProfileException(
+          "Invalid 'ports' in profile " + profileFile + ": " + ex.getMessage());
     }
   }
 
-  private static <E extends Enum<E>> E enumValue(Class<E> type, Properties properties, String key, Path profileFile) {
+  private static <E extends Enum<E>> E enumValue(
+      Class<E> type, Properties properties, String key, Path profileFile) {
     String value = text(properties, key, profileFile);
     try {
       return Enum.valueOf(type, value.toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException ex) {
-      throw new ProfileException("Invalid '" + key + "' in profile " + profileFile + ": '" + value + "'");
+      throw new ProfileException(
+          "Invalid '" + key + "' in profile " + profileFile + ": '" + value + "'");
     }
   }
 
@@ -349,8 +529,13 @@ public final class ProfileLoader {
       case "quote" -> ServerKind.QUOTE;
       case "shell", "exec" -> ServerKind.SHELL;
       case "http", "web" -> ServerKind.HTTP;
-      default -> throw new ProfileException("Invalid 'handler' in profile " + profileFile
-              + ": '" + value + "' (expected basic, echo, quote, shell or http)");
+      default ->
+          throw new ProfileException(
+              "Invalid 'handler' in profile "
+                  + profileFile
+                  + ": '"
+                  + value
+                  + "' (expected basic, echo, quote, shell or http)");
     };
   }
 
@@ -358,8 +543,12 @@ public final class ProfileLoader {
     try {
       return OutputFormat.valueOf(value.toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException ex) {
-      throw new ProfileException("Invalid 'format' in profile " + profileFile
-              + ": '" + value + "' (expected raw, hex or silent)");
+      throw new ProfileException(
+          "Invalid 'format' in profile "
+              + profileFile
+              + ": '"
+              + value
+              + "' (expected raw, hex or silent)");
     }
   }
 }

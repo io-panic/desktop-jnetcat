@@ -1,5 +1,7 @@
 package com.ioleak.jnetcat.format;
 
+import com.ioleak.jnetcat.config.OutputOptions;
+import com.ioleak.jnetcat.util.Io;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -9,13 +11,9 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.ioleak.jnetcat.config.OutputOptions;
-import com.ioleak.jnetcat.util.Io;
-
 public final class OutputSinks {
 
-  private OutputSinks() {
-  }
+  private OutputSinks() {}
 
   public static OutputSink create(OutputFormat format, OutputStream out) {
     return create(format, out, false);
@@ -62,9 +60,16 @@ public final class OutputSinks {
       Files.createDirectories(parent);
     }
 
-    OpenOption[] options = append
-            ? new OpenOption[] {StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.WRITE}
-            : new OpenOption[] {StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE};
+    OpenOption[] options =
+        append
+            ? new OpenOption[] {
+              StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.WRITE
+            }
+            : new OpenOption[] {
+              StandardOpenOption.CREATE,
+              StandardOpenOption.TRUNCATE_EXISTING,
+              StandardOpenOption.WRITE
+            };
 
     return Files.newOutputStream(path, options);
   }

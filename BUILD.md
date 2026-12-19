@@ -8,9 +8,11 @@
 ## Commands
 
 ```
-mvn clean verify        # compile, run the tests, build the distribution and self-test the bundled JRE
+mvn clean verify        # compile, test, package, self-test the JRE, spotless:check and spotbugs:check
 mvn clean package       # same distribution, without running the unit tests
 mvn test                # unit tests only
+mvn spotless:apply      # format the sources with google-java-format
+mvn compile spotbugs:check   # bytecode analysis of the compiled classes
 ```
 
 The distribution is written to `target/dist`:
@@ -25,6 +27,16 @@ target/dist/
 └── lib/
     └── jnetcat.jar            no runtime dependency outside the JDK
 ```
+
+## Static analysis
+
+* `spotless-maven-plugin` (google-java-format 1.25.2, 2-space indent, 100 columns) formats
+  `src/main/java` and `src/test/java`. `spotless:check` runs in the `verify` phase, so a clean
+  `mvn verify` requires the sources to be formatted; use `mvn spotless:apply` to fix them.
+* `spotbugs-maven-plugin` (SpotBugs 4.9.3.0, effort `Max`, threshold `Medium`) analyzes the
+  compiled bytecode in the `verify` phase (after `compile`). The intentional false positives are
+  listed in `spotbugs-exclude.xml`; `mvn compile spotbugs:check` runs the analysis alone, the
+  HTML report is written to `target/spotbugs.html`.
 
 ## Continuous integration
 

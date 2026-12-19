@@ -1,5 +1,21 @@
 package com.ioleak.jnetcat.core.tcp;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.config.AccessPolicy;
+import com.ioleak.jnetcat.config.ExecMode;
+import com.ioleak.jnetcat.config.Mode;
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.config.ServerKind;
+import com.ioleak.jnetcat.config.TlsConfig;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.testsupport.RecordingSink;
+import com.ioleak.jnetcat.testsupport.TlsFixtures;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,39 +33,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import com.ioleak.jnetcat.config.AccessPolicy;
-import com.ioleak.jnetcat.config.ExecMode;
-import com.ioleak.jnetcat.config.TlsConfig;
-import com.ioleak.jnetcat.core.tls.TlsContexts;
-import com.ioleak.jnetcat.testsupport.TlsFixtures;
-import com.ioleak.jnetcat.config.Mode;
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.config.ServerKind;
-import com.ioleak.jnetcat.format.OutputFormat;
-import com.ioleak.jnetcat.testsupport.RecordingSink;
-
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TcpServerTest {
 
   private static final int TIMEOUT_SECONDS = 3;
   private static final String LOOPBACK = "127.0.0.1";
 
-  @TempDir
-  Path tempDir;
+  @TempDir Path tempDir;
 
   private ExecutorService executor;
 
@@ -65,12 +61,12 @@ class TcpServerTest {
 
   private static RunConfig.Builder serverBuilder(ServerKind kind) {
     return RunConfig.builder()
-            .mode(Mode.SERVER)
-            .host(LOOPBACK)
-            .port(0)
-            .serverKind(kind)
-            .readStdin(false)
-            .outputFormat(OutputFormat.SILENT);
+        .mode(Mode.SERVER)
+        .host(LOOPBACK)
+        .port(0)
+        .serverKind(kind)
+        .readStdin(false)
+        .outputFormat(OutputFormat.SILENT);
   }
 
   private static RunConfig serverConfig(ServerKind kind, boolean keepOpen) {
@@ -78,10 +74,11 @@ class TcpServerTest {
   }
 
   private Future<?> startAsync(TcpServer server) {
-    return executor.submit(() -> {
-      server.start();
-      return null;
-    });
+    return executor.submit(
+        () -> {
+          server.start();
+          return null;
+        });
   }
 
   @Test
@@ -209,8 +206,11 @@ class TcpServerTest {
 
   @Test
   void idleTimeout_closesSilentConnection() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.ECHO).keepListening(true)
-            .idleTimeout(java.time.Duration.ofMillis(300)).build();
+    RunConfig config =
+        serverBuilder(ServerKind.ECHO)
+            .keepListening(true)
+            .idleTimeout(java.time.Duration.ofMillis(300))
+            .build();
     TcpServer server = TcpServer.bind(config, new RecordingSink());
     Future<?> future = startAsync(server);
 
@@ -219,7 +219,9 @@ class TcpServerTest {
       long startNanos = System.nanoTime();
       assertEquals(-1, client.getInputStream().read());
       long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
-      assertTrue(elapsedMs < 2000, "server should have closed the idle connection quickly, took " + elapsedMs + " ms");
+      assertTrue(
+          elapsedMs < 2000,
+          "server should have closed the idle connection quickly, took " + elapsedMs + " ms");
     }
 
     server.close();
@@ -228,8 +230,11 @@ class TcpServerTest {
 
   @Test
   void shExec_repliesWithCommandOutput() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.BASIC)
-            .execMode(ExecMode.SH_EXEC).execCommand("echo jnetcat-exec").build();
+    RunConfig config =
+        serverBuilder(ServerKind.BASIC)
+            .execMode(ExecMode.SH_EXEC)
+            .execCommand("echo jnetcat-exec")
+            .build();
     TcpServer server = TcpServer.bind(config, new RecordingSink());
     Future<?> future = startAsync(server);
 
@@ -264,7 +269,8 @@ class TcpServerTest {
   void bind_nonLocalAddress_throwsIOException() {
     RunConfig config = RunConfig.builder().mode(Mode.SERVER).host("203.0.113.1").port(0).build();
 
-    IOException ex = assertThrows(IOException.class, () -> TcpServer.bind(config, new RecordingSink()));
+    IOException ex =
+        assertThrows(IOException.class, () -> TcpServer.bind(config, new RecordingSink()));
 
     assertTrue(ex.getMessage().contains("Cannot bind"), ex.getMessage());
   }
@@ -273,7 +279,8 @@ class TcpServerTest {
   void bind_withClientConfig_throwsIllegalArgument() {
     RunConfig clientConfig = RunConfig.builder().host(LOOPBACK).port(8080).build();
 
-    assertThrows(IllegalArgumentException.class, () -> TcpServer.bind(clientConfig, new RecordingSink()));
+    assertThrows(
+        IllegalArgumentException.class, () -> TcpServer.bind(clientConfig, new RecordingSink()));
   }
 
   @Test
@@ -282,8 +289,8 @@ class TcpServerTest {
     Future<?> future = startAsync(server);
 
     try (Socket client1 = new Socket(LOOPBACK, server.localPort());
-         Socket client2 = new Socket(LOOPBACK, server.localPort());
-         Socket client3 = new Socket(LOOPBACK, server.localPort())) {
+        Socket client2 = new Socket(LOOPBACK, server.localPort());
+        Socket client3 = new Socket(LOOPBACK, server.localPort())) {
       client1.setSoTimeout(2000);
       client2.setSoTimeout(2000);
       client3.setSoTimeout(2000);
@@ -296,9 +303,12 @@ class TcpServerTest {
       client3.getOutputStream().write("three".getBytes(StandardCharsets.US_ASCII));
       client3.getOutputStream().flush();
 
-      assertArrayEquals("one".getBytes(StandardCharsets.US_ASCII), client1.getInputStream().readNBytes(3));
-      assertArrayEquals("two".getBytes(StandardCharsets.US_ASCII), client2.getInputStream().readNBytes(3));
-      assertArrayEquals("three".getBytes(StandardCharsets.US_ASCII), client3.getInputStream().readNBytes(5));
+      assertArrayEquals(
+          "one".getBytes(StandardCharsets.US_ASCII), client1.getInputStream().readNBytes(3));
+      assertArrayEquals(
+          "two".getBytes(StandardCharsets.US_ASCII), client2.getInputStream().readNBytes(3));
+      assertArrayEquals(
+          "three".getBytes(StandardCharsets.US_ASCII), client3.getInputStream().readNBytes(5));
     }
 
     server.close();
@@ -393,7 +403,7 @@ class TcpServerTest {
     Future<?> future = startAsync(server);
 
     try (Socket client1 = new Socket(LOOPBACK, server.localPort());
-         Socket client2 = new Socket(LOOPBACK, server.localPort())) {
+        Socket client2 = new Socket(LOOPBACK, server.localPort())) {
       client1.setSoTimeout(2000);
       client2.setSoTimeout(2000);
 
@@ -408,8 +418,10 @@ class TcpServerTest {
       stdinOut.write("msg\n".getBytes(StandardCharsets.UTF_8));
       stdinOut.flush();
 
-      assertArrayEquals("msg\n".getBytes(StandardCharsets.UTF_8), client1.getInputStream().readNBytes(4));
-      assertArrayEquals("msg\n".getBytes(StandardCharsets.UTF_8), client2.getInputStream().readNBytes(4));
+      assertArrayEquals(
+          "msg\n".getBytes(StandardCharsets.UTF_8), client1.getInputStream().readNBytes(4));
+      assertArrayEquals(
+          "msg\n".getBytes(StandardCharsets.UTF_8), client2.getInputStream().readNBytes(4));
 
       stdinOut.close(); // EOF on stdin half-closes both clients
       assertEquals(-1, client1.getInputStream().read());
@@ -422,15 +434,20 @@ class TcpServerTest {
 
   @Test
   void stdinEof_withNoShutdown_keepsClientsOpen() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.BASIC).keepListening(false).readStdin(true)
-            .shutdownOnEof(false).build();
+    RunConfig config =
+        serverBuilder(ServerKind.BASIC)
+            .keepListening(false)
+            .readStdin(true)
+            .shutdownOnEof(false)
+            .build();
     InputStream stdin = new ByteArrayInputStream("data\n".getBytes(StandardCharsets.US_ASCII));
     TcpServer server = TcpServer.bind(config, new RecordingSink(), stdin);
     Future<?> future = startAsync(server);
 
     try (Socket client = new Socket(LOOPBACK, server.localPort())) {
       client.setSoTimeout(300);
-      assertEquals("data\n", new String(client.getInputStream().readNBytes(5), StandardCharsets.US_ASCII));
+      assertEquals(
+          "data\n", new String(client.getInputStream().readNBytes(5), StandardCharsets.US_ASCII));
       assertThrows(SocketTimeoutException.class, () -> client.getInputStream().read(new byte[1]));
     }
 
@@ -440,7 +457,8 @@ class TcpServerTest {
 
   @Test
   void serverWithReadStdinFalse_ignoresStdin() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.BASIC).keepListening(false).readStdin(false).build();
+    RunConfig config =
+        serverBuilder(ServerKind.BASIC).keepListening(false).readStdin(false).build();
     InputStream stdin = new ByteArrayInputStream("ignored\n".getBytes(StandardCharsets.US_ASCII));
     TcpServer server = TcpServer.bind(config, new RecordingSink(), stdin);
     Future<?> future = startAsync(server);
@@ -455,15 +473,20 @@ class TcpServerTest {
 
   @Test
   void stdinEof_withQuitAfterEof_stopsServer() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.BASIC).keepListening(true).readStdin(true)
-            .quitAfterEof(Duration.ofMillis(150)).build();
+    RunConfig config =
+        serverBuilder(ServerKind.BASIC)
+            .keepListening(true)
+            .readStdin(true)
+            .quitAfterEof(Duration.ofMillis(150))
+            .build();
     InputStream stdin = new ByteArrayInputStream("bye\n".getBytes(StandardCharsets.US_ASCII));
     TcpServer server = TcpServer.bind(config, new RecordingSink(), stdin);
     Future<?> future = startAsync(server);
 
     try (Socket client = new Socket(LOOPBACK, server.localPort())) {
       client.setSoTimeout(2000);
-      String received = new String(client.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+      String received =
+          new String(client.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
       assertEquals("bye\n", received);
       future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
       assertFalse(server.isRunning());
@@ -472,8 +495,11 @@ class TcpServerTest {
 
   @Test
   void denyLocalhost_refusesConnection() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.ECHO).keepListening(true)
-            .accessPolicy(new AccessPolicy(List.of(), List.of("127.0.0.0/8"))).build();
+    RunConfig config =
+        serverBuilder(ServerKind.ECHO)
+            .keepListening(true)
+            .accessPolicy(new AccessPolicy(List.of(), List.of("127.0.0.0/8")))
+            .build();
     TcpServer server = TcpServer.bind(config, new RecordingSink());
     Future<?> future = startAsync(server);
 
@@ -488,8 +514,11 @@ class TcpServerTest {
 
   @Test
   void allowLocalhostCidr_permitsConnection() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.ECHO).keepListening(true)
-            .accessPolicy(new AccessPolicy(List.of("127.0.0.0/8"), List.of())).build();
+    RunConfig config =
+        serverBuilder(ServerKind.ECHO)
+            .keepListening(true)
+            .accessPolicy(new AccessPolicy(List.of("127.0.0.0/8"), List.of()))
+            .build();
     TcpServer server = TcpServer.bind(config, new RecordingSink());
     Future<?> future = startAsync(server);
 
@@ -506,30 +535,42 @@ class TcpServerTest {
 
   @Test
   void bind_invalidAccessPattern_throwsIOException() {
-    RunConfig config = serverBuilder(ServerKind.BASIC).keepListening(true)
-            .accessPolicy(new AccessPolicy(List.of("10.0.0.0/33"), List.of())).build();
+    RunConfig config =
+        serverBuilder(ServerKind.BASIC)
+            .keepListening(true)
+            .accessPolicy(new AccessPolicy(List.of("10.0.0.0/33"), List.of()))
+            .build();
 
-    IOException ex = assertThrows(IOException.class, () -> TcpServer.bind(config, new RecordingSink()));
+    IOException ex =
+        assertThrows(IOException.class, () -> TcpServer.bind(config, new RecordingSink()));
 
     assertTrue(ex.getMessage().contains("--allow"), ex.getMessage());
   }
 
   @Test
   void tls_echoRoundTrip_withTrustingClient() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.ECHO).keepListening(true)
-            .ssl(true).sslCert(TlsFixtures.cert()).sslKey(TlsFixtures.key()).build();
+    RunConfig config =
+        serverBuilder(ServerKind.ECHO)
+            .keepListening(true)
+            .ssl(true)
+            .sslCert(TlsFixtures.cert())
+            .sslKey(TlsFixtures.key())
+            .build();
     TcpServer server = TcpServer.bind(config, new RecordingSink());
     Future<?> future = startAsync(server);
 
-    TlsConfig clientTls = new TlsConfig(true, null, null, TlsFixtures.cert(), true, List.of(), null, List.of());
+    TlsConfig clientTls =
+        new TlsConfig(true, null, null, TlsFixtures.cert(), true, List.of(), null, List.of());
     SSLContext context = TlsContexts.context(clientTls, false);
-    try (SSLSocket client = (SSLSocket) context.getSocketFactory().createSocket(LOOPBACK, server.localPort())) {
+    try (SSLSocket client =
+        (SSLSocket) context.getSocketFactory().createSocket(LOOPBACK, server.localPort())) {
       client.setSoTimeout(3000);
       client.setSSLParameters(TlsContexts.parameters(clientTls, false, LOOPBACK));
       client.startHandshake();
       client.getOutputStream().write("hello-tls".getBytes(StandardCharsets.US_ASCII));
       client.getOutputStream().flush();
-      assertArrayEquals("hello-tls".getBytes(StandardCharsets.US_ASCII), client.getInputStream().readNBytes(9));
+      assertArrayEquals(
+          "hello-tls".getBytes(StandardCharsets.US_ASCII), client.getInputStream().readNBytes(9));
     }
 
     server.close();
@@ -538,22 +579,37 @@ class TcpServerTest {
 
   @Test
   void tls_mutualAuth_withClientCertificate_echoWorks() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.ECHO).keepListening(true)
-            .ssl(true).sslCert(TlsFixtures.cert()).sslKey(TlsFixtures.key())
-            .sslTrustfile(TlsFixtures.cert()).build();
+    RunConfig config =
+        serverBuilder(ServerKind.ECHO)
+            .keepListening(true)
+            .ssl(true)
+            .sslCert(TlsFixtures.cert())
+            .sslKey(TlsFixtures.key())
+            .sslTrustfile(TlsFixtures.cert())
+            .build();
     TcpServer server = TcpServer.bind(config, new RecordingSink());
     Future<?> future = startAsync(server);
 
-    TlsConfig clientTls = new TlsConfig(true, TlsFixtures.cert(), TlsFixtures.key(), TlsFixtures.cert(),
-            true, List.of(), null, List.of());
+    TlsConfig clientTls =
+        new TlsConfig(
+            true,
+            TlsFixtures.cert(),
+            TlsFixtures.key(),
+            TlsFixtures.cert(),
+            true,
+            List.of(),
+            null,
+            List.of());
     SSLContext context = TlsContexts.context(clientTls, false);
-    try (SSLSocket client = (SSLSocket) context.getSocketFactory().createSocket(LOOPBACK, server.localPort())) {
+    try (SSLSocket client =
+        (SSLSocket) context.getSocketFactory().createSocket(LOOPBACK, server.localPort())) {
       client.setSoTimeout(3000);
       client.setSSLParameters(TlsContexts.parameters(clientTls, false, LOOPBACK));
       client.startHandshake();
       client.getOutputStream().write("mtls".getBytes(StandardCharsets.US_ASCII));
       client.getOutputStream().flush();
-      assertArrayEquals("mtls".getBytes(StandardCharsets.US_ASCII), client.getInputStream().readNBytes(4));
+      assertArrayEquals(
+          "mtls".getBytes(StandardCharsets.US_ASCII), client.getInputStream().readNBytes(4));
     }
 
     server.close();
@@ -562,17 +618,25 @@ class TcpServerTest {
 
   @Test
   void shExec_keepOpen_servesConcurrentClients() throws Exception {
-    RunConfig config = serverBuilder(ServerKind.BASIC).keepListening(true)
-            .execMode(ExecMode.SH_EXEC).execCommand("echo jnetcat-exec").build();
+    RunConfig config =
+        serverBuilder(ServerKind.BASIC)
+            .keepListening(true)
+            .execMode(ExecMode.SH_EXEC)
+            .execCommand("echo jnetcat-exec")
+            .build();
     TcpServer server = TcpServer.bind(config, new RecordingSink());
     Future<?> future = startAsync(server);
 
     try (Socket client1 = new Socket(LOOPBACK, server.localPort());
-         Socket client2 = new Socket(LOOPBACK, server.localPort())) {
+        Socket client2 = new Socket(LOOPBACK, server.localPort())) {
       client1.setSoTimeout(5000);
       client2.setSoTimeout(5000);
-      assertTrue(new String(client1.getInputStream().readAllBytes(), StandardCharsets.UTF_8).contains("jnetcat-exec"));
-      assertTrue(new String(client2.getInputStream().readAllBytes(), StandardCharsets.UTF_8).contains("jnetcat-exec"));
+      assertTrue(
+          new String(client1.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
+              .contains("jnetcat-exec"));
+      assertTrue(
+          new String(client2.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
+              .contains("jnetcat-exec"));
     }
 
     server.close();

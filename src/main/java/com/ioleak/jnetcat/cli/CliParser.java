@@ -1,12 +1,5 @@
 package com.ioleak.jnetcat.cli;
 
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.ForwardSpec;
@@ -20,20 +13,34 @@ import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.DurationParser;
 import com.ioleak.jnetcat.util.HostPort;
 import com.ioleak.jnetcat.util.PortServices;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
- * Parses Ncat compatible command lines: {@code jnc [options] [host] [port...]}
- * and {@code jnc -l [options] <port>}. Options may be grouped ({@code -zv}) or carry
- * an attached or equals value ({@code -w5}, {@code -p=8080}, {@code --wait=5}).
+ * Parses Ncat compatible command lines: {@code jnc [options] [host] [port...]} and {@code jnc -l
+ * [options] <port>}. Options may be grouped ({@code -zv}) or carry an attached or equals value
+ * ({@code -w5}, {@code -p=8080}, {@code --wait=5}).
  */
 public final class CliParser {
 
   private static final Map<String, String> FLAGS = new HashMap<>();
   private static final Map<String, String> VALUE_OPTIONS = new HashMap<>();
   private static final Map<String, String> UNSUPPORTED = new HashMap<>();
-  private static final List<String> UNSUPPORTED_PREFIXES = List.of(
-          "--lua-exec", "--allow", "--deny", "--broker", "--chat",
-          "--xml", "--sctp", "--unixsock", "--max-conns");
+  private static final List<String> UNSUPPORTED_PREFIXES =
+      List.of(
+          "--lua-exec",
+          "--allow",
+          "--deny",
+          "--broker",
+          "--chat",
+          "--xml",
+          "--sctp",
+          "--unixsock",
+          "--max-conns");
 
   static {
     flag("-4", "ipv4");
@@ -318,28 +325,82 @@ public final class CliParser {
     }
 
     if (state.jnHttp && state.handlerKind != null && state.handlerKind != ServerKind.HTTP) {
-      throw new CliException("Option --jn-http cannot be combined with --jn-handler "
+      throw new CliException(
+          "Option --jn-http cannot be combined with --jn-handler "
               + state.handlerKind.name().toLowerCase(Locale.ROOT));
     }
 
-    return new CliOptions(state.help, state.version, state.mode, state.protocol, state.family,
-            state.nodns, state.keepOpen, state.noShutdown, state.recvOnly, state.sendOnly,
-            state.crlf, state.appendOutput, state.verbosity, state.source, state.sourcePort,
-            state.connectTimeout, state.idleTimeout, state.delay, state.quitAfterEof,
-            state.execMode, state.execCommand, state.outputFile, state.hexDumpFile,
-            state.outputFormat, state.handlerKind, state.quotesFile, state.bindHost,
-            state.profile, state.jnHttp, state.httpRoot,
-            state.maxConnections, state.receiveBufferSize, state.sendBufferSize,
-            state.broadcast, state.allow, state.allowFile, state.deny, state.denyFile,
-            state.ssl, state.sslVerify, state.sslCert, state.sslKey, state.sslTrustfile,
-            state.sslCiphers, state.sslServername, state.sslAlpn,
-            state.sendFile, state.receiveFile, state.timestamp, state.sslInfo,
-            state.scanThreads, state.receiveLimit,
-            state.nmap, state.service, state.portsSpec, state.topPorts, state.scanProfile,
-            state.exclude, state.targetFile, state.reportFile, state.reportFormat,
-            state.reverseDns, state.forwards, state.proxyServerPort, state.proxyHost, state.proxyPort,
-            state.proxyType, state.proxyUsername, state.proxyPassword,
-            positionals);
+    return new CliOptions(
+        state.help,
+        state.version,
+        state.mode,
+        state.protocol,
+        state.family,
+        state.nodns,
+        state.keepOpen,
+        state.noShutdown,
+        state.recvOnly,
+        state.sendOnly,
+        state.crlf,
+        state.appendOutput,
+        state.verbosity,
+        state.source,
+        state.sourcePort,
+        state.connectTimeout,
+        state.idleTimeout,
+        state.delay,
+        state.quitAfterEof,
+        state.execMode,
+        state.execCommand,
+        state.outputFile,
+        state.hexDumpFile,
+        state.outputFormat,
+        state.handlerKind,
+        state.quotesFile,
+        state.bindHost,
+        state.profile,
+        state.jnHttp,
+        state.httpRoot,
+        state.maxConnections,
+        state.receiveBufferSize,
+        state.sendBufferSize,
+        state.broadcast,
+        state.allow,
+        state.allowFile,
+        state.deny,
+        state.denyFile,
+        state.ssl,
+        state.sslVerify,
+        state.sslCert,
+        state.sslKey,
+        state.sslTrustfile,
+        state.sslCiphers,
+        state.sslServername,
+        state.sslAlpn,
+        state.sendFile,
+        state.receiveFile,
+        state.timestamp,
+        state.sslInfo,
+        state.scanThreads,
+        state.receiveLimit,
+        state.nmap,
+        state.service,
+        state.portsSpec,
+        state.topPorts,
+        state.scanProfile,
+        state.exclude,
+        state.targetFile,
+        state.reportFile,
+        state.reportFormat,
+        state.reverseDns,
+        state.forwards,
+        state.proxyServerPort,
+        state.proxyHost,
+        state.proxyPort,
+        state.proxyType,
+        state.proxyUsername,
+        state.proxyPassword,
+        positionals);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -405,7 +466,8 @@ public final class CliParser {
 
   private static void setMode(State state, Mode mode, String option) {
     if (state.mode != null && state.mode != mode) {
-      throw new CliException("Options " + state.modeOption + " and " + option + " are mutually exclusive");
+      throw new CliException(
+          "Options " + state.modeOption + " and " + option + " are mutually exclusive");
     }
     state.mode = mode;
     if (state.modeOption == null) {
@@ -439,8 +501,10 @@ public final class CliParser {
       case "jn-profile" -> state.profile = requireText(value, "-f/--jn-profile");
       case "jn-bind" -> state.bindHost = requireText(value, "--jn-bind");
       case "max-conns" -> state.maxConnections = parseInt(value, "-m/--max-conns", 1, 65535);
-      case "receive-buffer" -> state.receiveBufferSize = parseInt(value, "-I/--receive-buffer", 1, Integer.MAX_VALUE);
-      case "send-buffer" -> state.sendBufferSize = parseInt(value, "-O/--send-buffer", 1, Integer.MAX_VALUE);
+      case "receive-buffer" ->
+          state.receiveBufferSize = parseInt(value, "-I/--receive-buffer", 1, Integer.MAX_VALUE);
+      case "send-buffer" ->
+          state.sendBufferSize = parseInt(value, "-O/--send-buffer", 1, Integer.MAX_VALUE);
       case "allow" -> state.allow = splitList(value, "--allow");
       case "deny" -> state.deny = splitList(value, "--deny");
       case "allow-file" -> state.allowFile = requireText(value, "--allowfile");
@@ -454,9 +518,11 @@ public final class CliParser {
       case "jn-send" -> state.sendFile = requireText(value, "--jn-send");
       case "jn-receive" -> state.receiveFile = requireText(value, "--jn-receive");
       case "scan-threads" -> state.scanThreads = parseInt(value, "--jn-scan-threads", 1, 1024);
-      case "recv-limit" -> state.receiveLimit = parseInt(value, "-W/--recv-limit", 1, Integer.MAX_VALUE);
+      case "recv-limit" ->
+          state.receiveLimit = parseInt(value, "-W/--recv-limit", 1, Integer.MAX_VALUE);
       case "jn-ports" -> state.portsSpec = requireText(value, "--jn-ports");
-      case "top-ports" -> state.topPorts = parseInt(value, "--jn-top-ports", 1, PortServices.size());
+      case "top-ports" ->
+          state.topPorts = parseInt(value, "--jn-top-ports", 1, PortServices.size());
       case "scan-profile" -> state.scanProfile = parseScanProfile(value);
       case "target-file" -> state.targetFile = requireText(value, "--jn-target-file");
       case "exclude" -> state.exclude = splitList(value, "--jn-exclude");
@@ -533,12 +599,28 @@ public final class CliParser {
     try {
       parsed = Integer.parseInt(value.trim());
     } catch (NumberFormatException ex) {
-      throw new CliException("Invalid value for " + option + ": '" + value
-              + "' (expected a number between " + min + " and " + max + ")");
+      throw new CliException(
+          "Invalid value for "
+              + option
+              + ": '"
+              + value
+              + "' (expected a number between "
+              + min
+              + " and "
+              + max
+              + ")");
     }
     if (parsed < min || parsed > max) {
-      throw new CliException("Invalid value for " + option + ": " + parsed
-              + " (expected a number between " + min + " and " + max + ")");
+      throw new CliException(
+          "Invalid value for "
+              + option
+              + ": "
+              + parsed
+              + " (expected a number between "
+              + min
+              + " and "
+              + max
+              + ")");
     }
     return parsed;
   }
@@ -564,8 +646,11 @@ public final class CliParser {
       case "text", "txt" -> ReportFormat.TEXT;
       case "json" -> ReportFormat.JSON;
       case "csv" -> ReportFormat.CSV;
-      default -> throw new CliException("Invalid format for --jn-report-format: '" + value
-              + "' (expected text, json or csv)");
+      default ->
+          throw new CliException(
+              "Invalid format for --jn-report-format: '"
+                  + value
+                  + "' (expected text, json or csv)");
     };
   }
 
@@ -573,8 +658,12 @@ public final class CliParser {
     return switch (value.trim().toLowerCase(Locale.ROOT)) {
       case "http" -> ProxyType.HTTP;
       case "socks5" -> ProxyType.SOCKS5;
-      case "socks4" -> throw new CliException("SOCKS4 proxies are not supported by JNetcat (use http or socks5)");
-      default -> throw new CliException("Invalid value for --proxy-type: '" + value + "' (expected http or socks5)");
+      case "socks4" ->
+          throw new CliException(
+              "SOCKS4 proxies are not supported by JNetcat (use http or socks5)");
+      default ->
+          throw new CliException(
+              "Invalid value for --proxy-type: '" + value + "' (expected http or socks5)");
     };
   }
 
@@ -590,7 +679,8 @@ public final class CliParser {
     try {
       return OutputFormat.valueOf(value.trim().toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException ex) {
-      throw new CliException("Invalid format for --jn-format: '" + value + "' (expected raw, hex or silent)");
+      throw new CliException(
+          "Invalid format for --jn-format: '" + value + "' (expected raw, hex or silent)");
     }
   }
 
@@ -601,8 +691,11 @@ public final class CliParser {
       case "quote" -> ServerKind.QUOTE;
       case "shell", "exec" -> ServerKind.SHELL;
       case "http", "web" -> ServerKind.HTTP;
-      default -> throw new CliException("Invalid handler for --jn-handler: '" + value
-              + "' (expected basic, echo, quote, shell or http)");
+      default ->
+          throw new CliException(
+              "Invalid handler for --jn-handler: '"
+                  + value
+                  + "' (expected basic, echo, quote, shell or http)");
     };
   }
 

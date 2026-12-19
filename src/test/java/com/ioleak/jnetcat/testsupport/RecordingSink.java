@@ -1,21 +1,17 @@
 package com.ioleak.jnetcat.testsupport;
 
+import com.ioleak.jnetcat.format.Direction;
+import com.ioleak.jnetcat.format.OutputSink;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import com.ioleak.jnetcat.format.Direction;
-import com.ioleak.jnetcat.format.OutputSink;
-
-/**
- * Test sink: records every chunk, keeping its direction, and can concatenate a direction.
- */
+/** Test sink: records every chunk, keeping its direction, and can concatenate a direction. */
 public final class RecordingSink implements OutputSink {
 
-  public record Chunk(Direction direction, byte[] data) {
-  }
+  public record Chunk(Direction direction, byte[] data) {}
 
   private final List<Chunk> chunks = new ArrayList<>();
 

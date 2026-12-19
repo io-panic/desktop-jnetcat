@@ -1,9 +1,10 @@
 package com.ioleak.jnetcat.cli;
 
-import java.time.Duration;
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.ExecMode;
@@ -15,12 +16,9 @@ import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 
 class CliParserTest {
 
@@ -60,7 +58,9 @@ class CliParserTest {
 
   @Test
   void parse_attachedValues_areAccepted() {
-    CliOptions options = parser.parse(new String[] {"-w5", "-p8080", "-q0", "-o=session.bin", "-x", "dump.hex", "h", "80"});
+    CliOptions options =
+        parser.parse(
+            new String[] {"-w5", "-p8080", "-q0", "-o=session.bin", "-x", "dump.hex", "h", "80"});
 
     assertEquals(Duration.ofSeconds(5), options.connectTimeout());
     assertEquals(8080, options.sourcePort());
@@ -71,7 +71,9 @@ class CliParserTest {
 
   @Test
   void parse_longOptionsWithEquals_areAccepted() {
-    CliOptions options = parser.parse(new String[] {"--wait=250ms", "--idle-timeout=2m", "--source-port=1234", "h", "80"});
+    CliOptions options =
+        parser.parse(
+            new String[] {"--wait=250ms", "--idle-timeout=2m", "--source-port=1234", "h", "80"});
 
     assertEquals(Duration.ofMillis(250), options.connectTimeout());
     assertEquals(Duration.ofMinutes(2), options.idleTimeout());
@@ -80,11 +82,32 @@ class CliParserTest {
 
   @Test
   void parse_ncatLongOptions_setsEveryField() {
-    CliOptions options = parser.parse(new String[] {
-        "--listen", "--udp", "--keep-open", "--source-port", "1234", "--source", "127.0.0.1",
-        "--nodns", "--crlf", "--recv-only", "--no-shutdown", "--append-output",
-        "--output", "o.bin", "--hex-dump", "d.hex", "--exec", "cmd.exe /c x",
-        "-4", "--verbose", "--verbose", "9000"});
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--listen",
+              "--udp",
+              "--keep-open",
+              "--source-port",
+              "1234",
+              "--source",
+              "127.0.0.1",
+              "--nodns",
+              "--crlf",
+              "--recv-only",
+              "--no-shutdown",
+              "--append-output",
+              "--output",
+              "o.bin",
+              "--hex-dump",
+              "d.hex",
+              "--exec",
+              "cmd.exe /c x",
+              "-4",
+              "--verbose",
+              "--verbose",
+              "9000"
+            });
 
     assertEquals(Mode.SERVER, options.mode());
     assertEquals(Protocol.UDP, options.protocol());
@@ -106,9 +129,23 @@ class CliParserTest {
 
   @Test
   void parse_shExecAndJndkOptions_setsEveryField() {
-    CliOptions options = parser.parse(new String[] {
-        "--sh-exec=echo hi", "--jn-format", "hex", "--jn-handler", "echo",
-        "--jn-quotes", "q.txt", "--jn-profile", "p.json", "--jn-bind", "127.0.0.1", "-l", "9000"});
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--sh-exec=echo hi",
+              "--jn-format",
+              "hex",
+              "--jn-handler",
+              "echo",
+              "--jn-quotes",
+              "q.txt",
+              "--jn-profile",
+              "p.json",
+              "--jn-bind",
+              "127.0.0.1",
+              "-l",
+              "9000"
+            });
 
     assertEquals(ExecMode.SH_EXEC, options.execMode());
     assertEquals("echo hi", options.execCommand());
@@ -121,8 +158,12 @@ class CliParserTest {
 
   @Test
   void parse_handlerAliases_shellAndExecMapToShell() {
-    assertEquals(ServerKind.SHELL, parser.parse(new String[] {"--jn-handler", "shell", "-l", "9000"}).handlerKind());
-    assertEquals(ServerKind.SHELL, parser.parse(new String[] {"--jn-handler", "exec", "-l", "9000"}).handlerKind());
+    assertEquals(
+        ServerKind.SHELL,
+        parser.parse(new String[] {"--jn-handler", "shell", "-l", "9000"}).handlerKind());
+    assertEquals(
+        ServerKind.SHELL,
+        parser.parse(new String[] {"--jn-handler", "exec", "-l", "9000"}).handlerKind());
   }
 
   @Test
@@ -140,7 +181,9 @@ class CliParserTest {
 
   @Test
   void parse_telnetOption_isReportedAsUnsupported() {
-    CliException ex = assertThrows(CliException.class, () -> parser.parse(new String[] {"-t", "127.0.0.1", "80"}));
+    CliException ex =
+        assertThrows(
+            CliException.class, () -> parser.parse(new String[] {"-t", "127.0.0.1", "80"}));
 
     assertTrue(ex.getMessage().contains("not supported"), ex.getMessage());
     assertTrue(ex.getMessage().contains("telnet"), ex.getMessage());
@@ -148,10 +191,17 @@ class CliParserTest {
 
   @Test
   void parse_unsupportedOptions_areReported() {
-    assertTrue(assertThrows(CliException.class, () -> parser.parse(new String[] {"--lua-exec", "x.lua", "h", "443"}))
-            .getMessage().contains("not supported"));
-    assertTrue(assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "-U", "/tmp/s", "9000"}))
-            .getMessage().contains("not supported"));
+    assertTrue(
+        assertThrows(
+                CliException.class,
+                () -> parser.parse(new String[] {"--lua-exec", "x.lua", "h", "443"}))
+            .getMessage()
+            .contains("not supported"));
+    assertTrue(
+        assertThrows(
+                CliException.class, () -> parser.parse(new String[] {"-l", "-U", "/tmp/s", "9000"}))
+            .getMessage()
+            .contains("not supported"));
   }
 
   @Test
@@ -163,7 +213,9 @@ class CliParserTest {
 
   @Test
   void parse_flagWithValue_throws() {
-    CliException ex = assertThrows(CliException.class, () -> parser.parse(new String[] {"--listen=true", "9000"}));
+    CliException ex =
+        assertThrows(
+            CliException.class, () -> parser.parse(new String[] {"--listen=true", "9000"}));
 
     assertTrue(ex.getMessage().contains("does not take a value"), ex.getMessage());
   }
@@ -178,7 +230,8 @@ class CliParserTest {
   @Test
   void parse_invalidDuration_throws() {
     assertThrows(CliException.class, () -> parser.parse(new String[] {"-w", "abc", "h", "80"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--idle-timeout", "-1", "h", "80"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--idle-timeout", "-1", "h", "80"}));
   }
 
   @Test
@@ -189,35 +242,46 @@ class CliParserTest {
 
   @Test
   void parse_invalidFormatOrHandler_throws() {
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-format", "bogus", "h", "80"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "--jn-handler", "proxy", "9000"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-format", "bogus", "h", "80"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"-l", "--jn-handler", "proxy", "9000"}));
   }
 
   @Test
   void parse_execAndShExec_areMutuallyExclusive() {
-    CliException ex = assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "-e", "a", "-c", "b", "9000"}));
+    CliException ex =
+        assertThrows(
+            CliException.class,
+            () -> parser.parse(new String[] {"-l", "-e", "a", "-c", "b", "9000"}));
 
     assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
   }
 
   @Test
   void parse_ipv4AndIpv6_areMutuallyExclusive() {
-    CliException ex = assertThrows(CliException.class, () -> parser.parse(new String[] {"-4", "-6", "h", "80"}));
+    CliException ex =
+        assertThrows(CliException.class, () -> parser.parse(new String[] {"-4", "-6", "h", "80"}));
 
     assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
   }
 
   @Test
   void parse_listenAndScan_areMutuallyExclusive() {
-    CliException ex = assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "-z", "9000"}));
+    CliException ex =
+        assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "-z", "9000"}));
 
     assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
   }
 
   @Test
   void parse_concurrencyAndTuningOptions_setsEveryField() {
-    CliOptions options = parser.parse(new String[] {
-        "-l", "-k", "-m", "5", "-I", "4096", "-O8192", "-b", "--max-conns=7", "9000"});
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "-l", "-k", "-m", "5", "-I", "4096", "-O8192", "-b", "--max-conns=7", "9000"
+            });
 
     assertEquals(Mode.SERVER, options.mode());
     assertEquals(Boolean.TRUE, options.keepOpen());
@@ -229,11 +293,14 @@ class CliParserTest {
 
   @Test
   void parse_allowAndDenyOptions_splitLists() {
-    CliOptions allow = parser.parse(new String[] {"-l", "--allow", "127.0.0.1, 10.0.0.0/8", "9000"});
+    CliOptions allow =
+        parser.parse(new String[] {"-l", "--allow", "127.0.0.1, 10.0.0.0/8", "9000"});
     assertEquals(List.of("127.0.0.1", "10.0.0.0/8"), allow.allow());
     assertNull(allow.deny());
 
-    CliOptions deny = parser.parse(new String[] {"-l", "--deny", "192.168.0.0/16", "--denyfile", "d.txt", "9000"});
+    CliOptions deny =
+        parser.parse(
+            new String[] {"-l", "--deny", "192.168.0.0/16", "--denyfile", "d.txt", "9000"});
     assertEquals(List.of("192.168.0.0/16"), deny.deny());
     assertEquals("d.txt", deny.denyFile());
 
@@ -243,24 +310,43 @@ class CliParserTest {
 
   @Test
   void parse_invalidNumericValues_throw() {
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "-k", "-m", "0", "9000"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "-k", "-m", "abc", "9000"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"-l", "-k", "-m", "0", "9000"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"-l", "-k", "-m", "abc", "9000"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"-I", "0", "h", "80"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"-O", "-5", "h", "80"}));
   }
 
   @Test
   void parse_allowWithEmptyEntry_throws() {
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "--allow", "127.0.0.1,", "9000"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"-l", "--allow", "127.0.0.1,", "9000"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "--deny", "", "9000"}));
   }
 
   @Test
   void parse_sslOptions_setsEveryField() {
-    CliOptions options = parser.parse(new String[] {
-        "--ssl", "--ssl-cert", "c.pem", "--ssl-key", "k.pem", "--ssl-trustfile", "t.pem",
-        "--ssl-ciphers", "TLS_AES_256_GCM_SHA384, TLS_AES_128_GCM_SHA256",
-        "--ssl-servername", "www.example.com", "--ssl-alpn", "h2,http/1.1", "example.com", "443"});
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--ssl",
+              "--ssl-cert",
+              "c.pem",
+              "--ssl-key",
+              "k.pem",
+              "--ssl-trustfile",
+              "t.pem",
+              "--ssl-ciphers",
+              "TLS_AES_256_GCM_SHA384, TLS_AES_128_GCM_SHA256",
+              "--ssl-servername",
+              "www.example.com",
+              "--ssl-alpn",
+              "h2,http/1.1",
+              "example.com",
+              "443"
+            });
 
     assertTrue(options.ssl());
     assertEquals("c.pem", options.sslCert());
@@ -274,27 +360,46 @@ class CliParserTest {
 
   @Test
   void parse_sslVerifyFlags_setValue() {
-    assertEquals(Boolean.TRUE, parser.parse(new String[] {"--ssl", "--ssl-verify", "h", "443"}).sslVerify());
-    assertEquals(Boolean.FALSE, parser.parse(new String[] {"--ssl", "--ssl-noverify", "h", "443"}).sslVerify());
+    assertEquals(
+        Boolean.TRUE, parser.parse(new String[] {"--ssl", "--ssl-verify", "h", "443"}).sslVerify());
+    assertEquals(
+        Boolean.FALSE,
+        parser.parse(new String[] {"--ssl", "--ssl-noverify", "h", "443"}).sslVerify());
   }
 
   @Test
   void parse_sslVerifyAndNoVerify_areMutuallyExclusive() {
-    CliException ex = assertThrows(CliException.class,
-            () -> parser.parse(new String[] {"--ssl", "--ssl-verify", "--ssl-noverify", "h", "443"}));
+    CliException ex =
+        assertThrows(
+            CliException.class,
+            () ->
+                parser.parse(new String[] {"--ssl", "--ssl-verify", "--ssl-noverify", "h", "443"}));
 
     assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
   }
 
   @Test
   void parse_sslCiphersEmptyEntry_throws() {
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--ssl", "--ssl-ciphers", "A,", "h", "443"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--ssl", "--ssl-ciphers", "A,", "h", "443"}));
   }
 
   @Test
   void parse_v21Options_setsEveryField() {
-    CliOptions options = parser.parse(new String[] {"--jn-timestamp", "--jn-tls-info", "--jn-send", "in.bin",
-        "-W512", "--jn-scan-threads", "8", "-l", "9000"});
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--jn-timestamp",
+              "--jn-tls-info",
+              "--jn-send",
+              "in.bin",
+              "-W512",
+              "--jn-scan-threads",
+              "8",
+              "-l",
+              "9000"
+            });
 
     assertTrue(options.timestamp());
     assertTrue(options.sslInfo());
@@ -302,14 +407,18 @@ class CliParserTest {
     assertEquals(512, options.receiveLimit());
     assertEquals(8, options.scanThreads());
 
-    assertEquals("out.bin", parser.parse(new String[] {"-l", "--jn-receive=out.bin", "9000"}).receiveFile());
+    assertEquals(
+        "out.bin", parser.parse(new String[] {"-l", "--jn-receive=out.bin", "9000"}).receiveFile());
     assertEquals(64, parser.parse(new String[] {"--recv-limit", "64", "h", "80"}).receiveLimit());
   }
 
   @Test
   void parse_invalidV21Values_throw() {
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-scan-threads", "0", "h", "80"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-scan-threads", "2000", "h", "80"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-scan-threads", "0", "h", "80"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-scan-threads", "2000", "h", "80"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"-W", "0", "h", "80"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"-W", "abc", "h", "80"}));
   }
@@ -328,13 +437,19 @@ class CliParserTest {
 
   @Test
   void parse_httpHandler_parsesHttpAndWebAliases() {
-    assertEquals(ServerKind.HTTP, parser.parse(new String[] {"-l", "--jn-handler", "http", "9000"}).handlerKind());
-    assertEquals(ServerKind.HTTP, parser.parse(new String[] {"-l", "--jn-handler", "web", "9000"}).handlerKind());
+    assertEquals(
+        ServerKind.HTTP,
+        parser.parse(new String[] {"-l", "--jn-handler", "http", "9000"}).handlerKind());
+    assertEquals(
+        ServerKind.HTTP,
+        parser.parse(new String[] {"-l", "--jn-handler", "web", "9000"}).handlerKind());
   }
 
   @Test
   void parse_jnHttpWithConflictingHandler_throws() {
-    CliException ex = assertThrows(CliException.class,
+    CliException ex =
+        assertThrows(
+            CliException.class,
             () -> parser.parse(new String[] {"--jn-http", "--jn-handler", "echo", "9000"}));
 
     assertTrue(ex.getMessage().contains("--jn-http"), ex.getMessage());
@@ -342,7 +457,9 @@ class CliParserTest {
 
   @Test
   void parse_jnHttpWithScan_areMutuallyExclusive() {
-    CliException ex = assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-http", "-z", "9000"}));
+    CliException ex =
+        assertThrows(
+            CliException.class, () -> parser.parse(new String[] {"--jn-http", "-z", "9000"}));
 
     assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
   }
@@ -354,9 +471,22 @@ class CliParserTest {
 
   @Test
   void parse_nmapOptions_setsScanModeAndFields() {
-    CliOptions options = parser.parse(new String[] {"--jn-nmap", "--jn-ports", "22,80", "--jn-scan-profile", "T4",
-        "--jn-exclude", "10.0.0.1,10.0.0.2", "--jn-report", "out.json", "--jn-target-file", "targets.txt",
-        "192.168.1.0/24"});
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--jn-nmap",
+              "--jn-ports",
+              "22,80",
+              "--jn-scan-profile",
+              "T4",
+              "--jn-exclude",
+              "10.0.0.1,10.0.0.2",
+              "--jn-report",
+              "out.json",
+              "--jn-target-file",
+              "targets.txt",
+              "192.168.1.0/24"
+            });
 
     assertEquals(Mode.SCAN, options.mode());
     assertTrue(options.nmap());
@@ -380,18 +510,28 @@ class CliParserTest {
 
   @Test
   void parse_reportFormat_parsesAliases() {
-    assertEquals(ReportFormat.CSV, parser.parse(new String[] {"-z", "--jn-report", "r.csv",
-        "--jn-report-format", "csv", "h"}).reportFormat());
-    assertEquals(ReportFormat.JSON, parser.parse(new String[] {"-z", "--jn-report", "r.txt",
-        "--jn-report-format", "JSON", "h"}).reportFormat());
-    assertEquals(ReportFormat.TEXT, parser.parse(new String[] {"-z", "--jn-report", "r.txt",
-        "--jn-report-format", "txt", "h"}).reportFormat());
+    assertEquals(
+        ReportFormat.CSV,
+        parser
+            .parse(new String[] {"-z", "--jn-report", "r.csv", "--jn-report-format", "csv", "h"})
+            .reportFormat());
+    assertEquals(
+        ReportFormat.JSON,
+        parser
+            .parse(new String[] {"-z", "--jn-report", "r.txt", "--jn-report-format", "JSON", "h"})
+            .reportFormat());
+    assertEquals(
+        ReportFormat.TEXT,
+        parser
+            .parse(new String[] {"-z", "--jn-report", "r.txt", "--jn-report-format", "txt", "h"})
+            .reportFormat());
   }
 
   @Test
   void parse_listenAndNmap_areMutuallyExclusive() {
-    CliException ex = assertThrows(CliException.class,
-            () -> parser.parse(new String[] {"-l", "--jn-nmap", "9000"}));
+    CliException ex =
+        assertThrows(
+            CliException.class, () -> parser.parse(new String[] {"-l", "--jn-nmap", "9000"}));
     assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
 
     assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "-l", "9000"}));
@@ -399,20 +539,36 @@ class CliParserTest {
 
   @Test
   void parse_nmapInvalidValues_throw() {
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-top-ports", "0", "h"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-top-ports", "9999", "h"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-top-ports", "abc", "h"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-scan-profile", "T9", "h"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-report-format", "xml", "h"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-ports", " ", "h"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-nmap", "--jn-top-ports", "0", "h"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-nmap", "--jn-top-ports", "9999", "h"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-nmap", "--jn-top-ports", "abc", "h"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-nmap", "--jn-scan-profile", "T9", "h"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-nmap", "--jn-report-format", "xml", "h"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-ports", " ", "h"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-ports"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-exclude", "10.0.0.1,", "h"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-nmap", "--jn-exclude", "10.0.0.1,", "h"}));
   }
 
   @Test
   void parse_forwardOptions_setForwardModeAndRepeatableSpecs() {
-    CliOptions options = parser.parse(new String[] {"--jn-forward", "8080=10.0.0.5:80",
-        "--jn-forward", "127.0.0.1:8443=example.com:443"});
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--jn-forward", "8080=10.0.0.5:80", "--jn-forward", "127.0.0.1:8443=example.com:443"
+            });
 
     assertEquals(Mode.FORWARD, options.mode());
     assertEquals(2, options.forwards().size());
@@ -428,14 +584,18 @@ class CliParserTest {
   @Test
   void parse_forwardInvalidSpec_throws() {
     assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward", "8080"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward", "8080=host:0"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-forward", "8080=host:0"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward"}));
   }
 
   @Test
   void parse_proxyServerOptions_setProxyModeAndFields() {
-    CliOptions options = parser.parse(new String[] {"--jn-proxy-server", "1080", "--proxy-auth", "user:pass",
-        "--proxy-type", "socks5"});
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--jn-proxy-server", "1080", "--proxy-auth", "user:pass", "--proxy-type", "socks5"
+            });
 
     assertEquals(Mode.PROXY, options.mode());
     assertEquals(1080, options.proxyServerPort());
@@ -446,8 +606,11 @@ class CliParserTest {
 
   @Test
   void parse_proxyClientOptions_setFields() {
-    CliOptions options = parser.parse(new String[] {"--proxy", "corp:8080", "--proxy-type", "http",
-        "--proxy-auth", "u:p", "target", "443"});
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--proxy", "corp:8080", "--proxy-type", "http", "--proxy-auth", "u:p", "target", "443"
+            });
 
     assertNull(options.mode());
     assertEquals("corp", options.proxyHost());
@@ -461,23 +624,41 @@ class CliParserTest {
   @Test
   void parse_proxyOptions_invalidValues_throw() {
     assertThrows(CliException.class, () -> parser.parse(new String[] {"--proxy", "nohost"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--proxy-type", "socks4", "h", "80"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--proxy-type", "nope", "h", "80"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--proxy-auth", "nocolon", "h", "80"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--proxy-type", "socks4", "h", "80"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--proxy-type", "nope", "h", "80"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--proxy-auth", "nocolon", "h", "80"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "0"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "70000"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "70000"}));
   }
 
   @Test
   void parse_newModes_areMutuallyExclusive() {
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "--jn-forward", "8080=h:80"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward", "8080=h:80", "-z", "h"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward", "8080=h:80", "--jn-http"}));
-    assertThrows(CliException.class,
-            () -> parser.parse(new String[] {"--jn-forward", "8080=h:80", "--jn-proxy-server", "1080"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "1080", "-l", "9000"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "1080", "--jn-http"}));
-    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "1080", "--jn-nmap", "h"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"-l", "--jn-forward", "8080=h:80"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-forward", "8080=h:80", "-z", "h"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-forward", "8080=h:80", "--jn-http"}));
+    assertThrows(
+        CliException.class,
+        () ->
+            parser.parse(new String[] {"--jn-forward", "8080=h:80", "--jn-proxy-server", "1080"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-proxy-server", "1080", "-l", "9000"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-proxy-server", "1080", "--jn-http"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-proxy-server", "1080", "--jn-nmap", "h"}));
   }
 
   @Test

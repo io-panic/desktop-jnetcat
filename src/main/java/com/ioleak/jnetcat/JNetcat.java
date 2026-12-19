@@ -1,13 +1,5 @@
 package com.ioleak.jnetcat;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-
 import com.ioleak.jnetcat.cli.CliException;
 import com.ioleak.jnetcat.cli.CliOptions;
 import com.ioleak.jnetcat.cli.CliParser;
@@ -34,22 +26,28 @@ import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.format.OutputSinks;
 import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.Log;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 
 public final class JNetcat {
 
   private static final Log LOG = Log.of(JNetcat.class);
   private static final String DEV_VERSION = "2.3.0-dev";
 
-  private JNetcat() {
-  }
+  private JNetcat() {}
 
   public static void main(String[] args) {
     System.exit(run(args, System.out, System.err, System.in));
   }
 
   /**
-   * Runs one JNetcat session without touching {@code System.out}/{@code System.err}/{@code System.in}
-   * and without calling {@code System.exit}, so it can be tested.
+   * Runs one JNetcat session without touching {@code System.out}/{@code System.err}/{@code
+   * System.in} and without calling {@code System.exit}, so it can be tested.
    *
    * @return the process exit code: 0 success, 1 error (network, usage or configuration)
    */
@@ -104,22 +102,25 @@ public final class JNetcat {
 
     NetworkTool tool;
     try {
-      tool = switch (config.mode()) {
-        case SERVER -> {
-          if (config.handler().kind() == ServerKind.HTTP) {
-            yield HttpFileServer.bind(config);
-          }
-          yield config.protocol() == Protocol.TCP
+      tool =
+          switch (config.mode()) {
+            case SERVER -> {
+              if (config.handler().kind() == ServerKind.HTTP) {
+                yield HttpFileServer.bind(config);
+              }
+              yield config.protocol() == Protocol.TCP
                   ? TcpServer.bind(config, sink, stdin)
                   : UdpServer.bind(config, sink, stdin);
-        }
-        case CLIENT -> config.protocol() == Protocol.TCP
-                ? new TcpClient(config, sink, stdin)
-                : UdpClient.open(config, sink, stdin);
-        case FORWARD -> TcpForwarder.bind(config);
-        case PROXY -> ProxyServer.bind(config);
-        case SCAN -> throw new IllegalStateException("Scan mode is handled before creating a tool");
-      };
+            }
+            case CLIENT ->
+                config.protocol() == Protocol.TCP
+                    ? new TcpClient(config, sink, stdin)
+                    : UdpClient.open(config, sink, stdin);
+            case FORWARD -> TcpForwarder.bind(config);
+            case PROXY -> ProxyServer.bind(config);
+            case SCAN ->
+                throw new IllegalStateException("Scan mode is handled before creating a tool");
+          };
     } catch (IOException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
       LOG.debug("Cannot start network tool", ex);
@@ -189,15 +190,17 @@ public final class JNetcat {
 
     if (scan.reportFile() != null) {
       ReportFormat format = scan.effectiveReportFormat();
-      String content = switch (format) {
-        case TEXT -> ScanTextReport.render(results, config.protocol(), verbosity);
-        case JSON -> ScanJsonReport.render(results, config.protocol(), version());
-        case CSV -> ScanCsvReport.render(results, config.protocol());
-      };
+      String content =
+          switch (format) {
+            case TEXT -> ScanTextReport.render(results, config.protocol(), verbosity);
+            case JSON -> ScanJsonReport.render(results, config.protocol(), version());
+            case CSV -> ScanCsvReport.render(results, config.protocol());
+          };
       try {
         Files.writeString(scan.reportFile(), content, StandardCharsets.UTF_8);
       } catch (IOException ex) {
-        err.println("error: cannot write report to " + scan.reportFile() + " (" + ex.getMessage() + ")");
+        err.println(
+            "error: cannot write report to " + scan.reportFile() + " (" + ex.getMessage() + ")");
         return 1;
       }
     }
@@ -224,7 +227,8 @@ public final class JNetcat {
     if (config.isServer() && config.handler().kind() == ServerKind.QUOTE) {
       Path quotesFile = config.effectiveQuotesFile();
       if (!Files.isRegularFile(quotesFile)) {
-        throw new IllegalArgumentException("Quotes file not found: " + quotesFile + " (use --jn-quotes <file>)");
+        throw new IllegalArgumentException(
+            "Quotes file not found: " + quotesFile + " (use --jn-quotes <file>)");
       }
     }
     if (config.isServer() && config.handler().kind() == ServerKind.HTTP) {

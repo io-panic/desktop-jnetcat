@@ -1,5 +1,8 @@
 package com.ioleak.jnetcat.core.scan.report;
 
+import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.core.scan.ScanResult;
+import com.ioleak.jnetcat.core.scan.ServiceInfo;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -11,29 +14,23 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 
-import com.ioleak.jnetcat.config.Protocol;
-import com.ioleak.jnetcat.core.scan.ScanResult;
-import com.ioleak.jnetcat.core.scan.ServiceInfo;
-
 /**
- * JSON report written by hand (no dependency): root object with tool/version/generatedAt/
- * protocol, a {@code hosts} array (host, optional latencyMs, ports array) and a
- * {@code summary} object. Only non-null service fields are emitted; quotes and control
- * characters are escaped.
+ * JSON report written by hand (no dependency): root object with tool/version/generatedAt/ protocol,
+ * a {@code hosts} array (host, optional latencyMs, ports array) and a {@code summary} object. Only
+ * non-null service fields are emitted; quotes and control characters are escaped.
  */
 public final class ScanJsonReport {
 
   private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ISO_INSTANT;
 
-  private ScanJsonReport() {
-  }
+  private ScanJsonReport() {}
 
   public static String render(List<ScanResult> results, Protocol protocol, String toolVersion) {
     return render(results, protocol, toolVersion, Instant.now().truncatedTo(ChronoUnit.SECONDS));
   }
 
-  public static String render(List<ScanResult> results, Protocol protocol, String toolVersion,
-                              Instant generatedAt) {
+  public static String render(
+      List<ScanResult> results, Protocol protocol, String toolVersion, Instant generatedAt) {
     Map<String, List<ScanResult>> byHost = new LinkedHashMap<>();
     for (ScanResult result : results) {
       byHost.computeIfAbsent(result.host(), host -> new ArrayList<>()).add(result);
@@ -44,7 +41,9 @@ public final class ScanJsonReport {
     json.append("  \"tool\": \"jnetcat\",\n");
     json.append("  \"version\": \"").append(escape(toolVersion)).append("\",\n");
     json.append("  \"generatedAt\": \"").append(TIMESTAMP.format(generatedAt)).append("\",\n");
-    json.append("  \"protocol\": \"").append(protocol.name().toLowerCase(Locale.ROOT)).append("\",\n");
+    json.append("  \"protocol\": \"")
+        .append(protocol.name().toLowerCase(Locale.ROOT))
+        .append("\",\n");
 
     if (byHost.isEmpty()) {
       json.append("  \"hosts\": [],\n");
@@ -60,9 +59,8 @@ public final class ScanJsonReport {
       json.append("\n  ],\n");
     }
 
-    long open = results.stream()
-            .filter(result -> result.status() == ScanResult.Status.SUCCEEDED)
-            .count();
+    long open =
+        results.stream().filter(result -> result.status() == ScanResult.Status.SUCCEEDED).count();
     json.append("  \"summary\": {\n");
     json.append("    \"hosts\": ").append(byHost.size()).append(",\n");
     json.append("    \"portsScanned\": ").append(results.size()).append(",\n");
@@ -100,7 +98,8 @@ public final class ScanJsonReport {
       }
       json.append("],\n");
     }
-    OptionalLong latency = results.stream()
+    OptionalLong latency =
+        results.stream()
             .filter(result -> result.status() == ScanResult.Status.SUCCEEDED)
             .mapToLong(ScanResult::elapsedMs)
             .min();

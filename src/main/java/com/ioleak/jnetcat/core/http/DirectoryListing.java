@@ -16,17 +16,16 @@ import java.util.stream.Stream;
 public final class DirectoryListing {
 
   private static final DateTimeFormatter MODIFIED =
-          DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT).withZone(ZoneOffset.UTC);
+      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT).withZone(ZoneOffset.UTC);
 
-  private DirectoryListing() {
-  }
+  private DirectoryListing() {}
 
   public static String html(String requestPath, Path directory) throws IOException {
     List<Path> entries = new ArrayList<>();
     try (Stream<Path> stream = Files.list(directory)) {
       stream.forEach(entries::add);
     }
-    entries.sort(Comparator.comparing(path -> path.getFileName().toString().toLowerCase(Locale.ROOT)));
+    entries.sort(Comparator.comparing(path -> fileName(path).toLowerCase(Locale.ROOT)));
 
     StringBuilder html = new StringBuilder(512);
     html.append("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Index of ")
@@ -40,7 +39,7 @@ public final class DirectoryListing {
     }
 
     for (Path entry : entries) {
-      String name = entry.getFileName().toString();
+      String name = fileName(entry);
       boolean isDirectory = Files.isDirectory(entry);
       String display = escape(name) + (isDirectory ? "/" : "");
       String href = UrlPaths.encodePath(name) + (isDirectory ? "/" : "");
@@ -48,7 +47,11 @@ public final class DirectoryListing {
       String size = isDirectory ? "      &lt;dir&gt;" : formatSize(fileSize(entry));
       Instant modified = lastModified(entry);
 
-      html.append("<a href=\"").append(href).append("\">").append(display).append("</a>")
+      html.append("<a href=\"")
+          .append(href)
+          .append("\">")
+          .append(display)
+          .append("</a>")
           .append(" ".repeat(padding))
           .append(size)
           .append("  ")
@@ -58,6 +61,11 @@ public final class DirectoryListing {
 
     html.append("</pre><hr></body></html>\n");
     return html.toString();
+  }
+
+  private static String fileName(Path path) {
+    Path fileName = path.getFileName();
+    return fileName == null ? path.toString() : fileName.toString();
   }
 
   private static String formatSize(long size) {

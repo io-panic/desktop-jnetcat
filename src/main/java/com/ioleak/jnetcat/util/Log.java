@@ -6,12 +6,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.Objects;
 
 /**
- * Minimal logger facade writing one-line messages to stderr ({@code java.base} only).
- * Format: {@code HH:mm:ss.SSS LEVEL SimpleClassName - message}.
- * Verbosity is global: 0 = INFO (default), 1 = DEBUG, 2 or more = TRACE.
- * Placeholders {@code {}} are replaced in order by the arguments (extra arguments are appended at
- * the end, missing arguments leave {@code {}} in place); a trailing {@link Throwable} argument is
- * printed with its stack trace. A literal {@code {}} cannot be escaped: pass {@code "{}"} as an arg.
+ * Minimal logger facade writing one-line messages to stderr ({@code java.base} only). Format:
+ * {@code HH:mm:ss.SSS LEVEL SimpleClassName - message}. Verbosity is global: 0 = INFO (default), 1
+ * = DEBUG, 2 or more = TRACE. Placeholders {@code {}} are replaced in order by the arguments (extra
+ * arguments are appended at the end, missing arguments leave {@code {}} in place); a trailing
+ * {@link Throwable} argument is printed with its stack trace. A literal {@code {}} cannot be
+ * escaped: pass {@code "{}"} as an arg.
  */
 public final class Log {
 
@@ -57,35 +57,65 @@ public final class Log {
     target = System.err;
   }
 
-  public void trace(String message) { write(Level.TRACE, message, NO_ARGS); }
+  public void trace(String message) {
+    write(Level.TRACE, message, NO_ARGS);
+  }
 
-  public void trace(String message, Object... args) { write(Level.TRACE, message, args); }
+  public void trace(String message, Object... args) {
+    write(Level.TRACE, message, args);
+  }
 
-  public void trace(String message, Throwable thrown) { write(Level.TRACE, message, new Object[] {thrown}); }
+  public void trace(String message, Throwable thrown) {
+    write(Level.TRACE, message, new Object[] {thrown});
+  }
 
-  public void debug(String message) { write(Level.DEBUG, message, NO_ARGS); }
+  public void debug(String message) {
+    write(Level.DEBUG, message, NO_ARGS);
+  }
 
-  public void debug(String message, Object... args) { write(Level.DEBUG, message, args); }
+  public void debug(String message, Object... args) {
+    write(Level.DEBUG, message, args);
+  }
 
-  public void debug(String message, Throwable thrown) { write(Level.DEBUG, message, new Object[] {thrown}); }
+  public void debug(String message, Throwable thrown) {
+    write(Level.DEBUG, message, new Object[] {thrown});
+  }
 
-  public void info(String message) { write(Level.INFO, message, NO_ARGS); }
+  public void info(String message) {
+    write(Level.INFO, message, NO_ARGS);
+  }
 
-  public void info(String message, Object... args) { write(Level.INFO, message, args); }
+  public void info(String message, Object... args) {
+    write(Level.INFO, message, args);
+  }
 
-  public void info(String message, Throwable thrown) { write(Level.INFO, message, new Object[] {thrown}); }
+  public void info(String message, Throwable thrown) {
+    write(Level.INFO, message, new Object[] {thrown});
+  }
 
-  public void warn(String message) { write(Level.WARN, message, NO_ARGS); }
+  public void warn(String message) {
+    write(Level.WARN, message, NO_ARGS);
+  }
 
-  public void warn(String message, Object... args) { write(Level.WARN, message, args); }
+  public void warn(String message, Object... args) {
+    write(Level.WARN, message, args);
+  }
 
-  public void warn(String message, Throwable thrown) { write(Level.WARN, message, new Object[] {thrown}); }
+  public void warn(String message, Throwable thrown) {
+    write(Level.WARN, message, new Object[] {thrown});
+  }
 
-  public void error(String message) { write(Level.ERROR, message, NO_ARGS); }
+  public void error(String message) {
+    write(Level.ERROR, message, NO_ARGS);
+  }
 
-  public void error(String message, Object... args) { write(Level.ERROR, message, args); }
+  public void error(String message, Object... args) {
+    write(Level.ERROR, message, args);
+  }
 
-  public void error(String message, Throwable thrown) { write(Level.ERROR, message, new Object[] {thrown}); }
+  public void error(String message, Throwable thrown) {
+    write(Level.ERROR, message, new Object[] {thrown});
+  }
 
   private void write(Level level, String message, Object[] args) {
     if (level.ordinal() > threshold.ordinal()) {
@@ -99,7 +129,9 @@ public final class Log {
       arguments = java.util.Arrays.copyOf(arguments, arguments.length - 1);
     }
 
-    String line = String.format("%s %-5s %s - %s%n",
+    String line =
+        String.format(
+            "%s %-5s %s - %s%n",
             LocalTime.now().format(TIME_FORMAT), level.name(), name, render(message, arguments));
 
     PrintStream out = target;

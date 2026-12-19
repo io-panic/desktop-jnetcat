@@ -1,5 +1,18 @@
 package com.ioleak.jnetcat.core.tcp;
 
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.process.ProcessBridge;
+import com.ioleak.jnetcat.core.proxy.ProxyConnector;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.core.tls.TlsInfo;
+import com.ioleak.jnetcat.core.transfer.FileTransfer;
+import com.ioleak.jnetcat.format.Direction;
+import com.ioleak.jnetcat.format.OutputSink;
+import com.ioleak.jnetcat.util.AddressResolver;
+import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
+import com.ioleak.jnetcat.util.SocketTunings;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,28 +27,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
-
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.core.NetworkTool;
-import com.ioleak.jnetcat.core.process.ProcessBridge;
-import com.ioleak.jnetcat.core.proxy.ProxyConnector;
-import com.ioleak.jnetcat.core.tls.TlsContexts;
-import com.ioleak.jnetcat.core.tls.TlsInfo;
-import com.ioleak.jnetcat.core.transfer.FileTransfer;
-import com.ioleak.jnetcat.format.Direction;
-import com.ioleak.jnetcat.format.OutputSink;
-import com.ioleak.jnetcat.util.AddressResolver;
-import com.ioleak.jnetcat.util.Io;
-import com.ioleak.jnetcat.util.Log;
-import com.ioleak.jnetcat.util.SocketTunings;
-
 /**
- * TCP client. Like netcat/Ncat, stdin is connected to the socket by default: lines read from
- * stdin are sent, received data is written to the output sink. EOF on stdin half-closes the
- * connection (unless {@code --no-shutdown}) and {@code -q} delays the final close.
+ * TCP client. Like netcat/Ncat, stdin is connected to the socket by default: lines read from stdin
+ * are sent, received data is written to the output sink. EOF on stdin half-closes the connection
+ * (unless {@code --no-shutdown}) and {@code -q} delays the final close.
  */
 public final class TcpClient implements NetworkTool {
 
@@ -75,11 +73,12 @@ public final class TcpClient implements NetworkTool {
 
     InetAddress destination;
     try {
-      destination = AddressResolver.resolveDestination(config.endpoint().host(),
-                                                      config.endpoint().family(),
-                                                      config.endpoint().resolveDns());
+      destination =
+          AddressResolver.resolveDestination(
+              config.endpoint().host(), config.endpoint().family(), config.endpoint().resolveDns());
     } catch (UnknownHostException ex) {
-      throw new IOException("Cannot resolve host " + config.endpoint().host() + " (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot resolve host " + config.endpoint().host() + " (" + ex.getMessage() + ")", ex);
     }
 
     try {
@@ -89,9 +88,11 @@ public final class TcpClient implements NetworkTool {
 
       int connectTimeoutMs = config.timing().connectTimeoutMs();
       if (config.proxy().enabled()) {
-        InetAddress proxyAddress = ProxyConnector.resolveProxy(config.proxy(),
-                config.endpoint().family(), config.endpoint().resolveDns());
-        ProxyConnector.connect(socket, config.proxy(), proxyAddress, destination, config.port(), connectTimeoutMs);
+        InetAddress proxyAddress =
+            ProxyConnector.resolveProxy(
+                config.proxy(), config.endpoint().family(), config.endpoint().resolveDns());
+        ProxyConnector.connect(
+            socket, config.proxy(), proxyAddress, destination, config.port(), connectTimeoutMs);
         socket.setSoTimeout(config.timing().idleTimeoutMs());
       } else {
         InetSocketAddress target = new InetSocketAddress(destination, config.port());
@@ -103,8 +104,15 @@ public final class TcpClient implements NetworkTool {
       }
     } catch (IOException ex) {
       Io.closeQuietly(socket);
-      throw new IOException("Cannot connect to " + config.endpoint().host() + ":" + config.port()
-              + " (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot connect to "
+              + config.endpoint().host()
+              + ":"
+              + config.port()
+              + " ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
 
     if (config.tls().enabled()) {
@@ -112,7 +120,11 @@ public final class TcpClient implements NetworkTool {
     }
 
     connected = true;
-    LOG.info("Connected to {}:{} (local port {})", config.endpoint().host(), config.port(), socket.getLocalPort());
+    LOG.info(
+        "Connected to {}:{} (local port {})",
+        config.endpoint().host(),
+        config.port(),
+        socket.getLocalPort());
 
     try {
       if (config.transfer().isSend()) {
@@ -162,7 +174,8 @@ public final class TcpClient implements NetworkTool {
     try {
       String name = TlsContexts.verificationName(config.tls(), config.endpoint().host());
       SSLContext context = TlsContexts.context(config.tls(), false);
-      sslSocket = (SSLSocket) context.getSocketFactory().createSocket(socket, name, config.port(), true);
+      sslSocket =
+          (SSLSocket) context.getSocketFactory().createSocket(socket, name, config.port(), true);
       sslSocket.setSSLParameters(TlsContexts.parameters(config.tls(), false, name));
       sslSocket.startHandshake();
       socket = sslSocket;
@@ -172,8 +185,15 @@ public final class TcpClient implements NetworkTool {
       }
     } catch (IOException ex) {
       Io.closeQuietly(sslSocket != null ? sslSocket : socket);
-      throw new IOException("TLS handshake with " + config.endpoint().host() + ":" + config.port()
-              + " failed (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "TLS handshake with "
+              + config.endpoint().host()
+              + ":"
+              + config.port()
+              + " failed ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
   }
 
@@ -186,11 +206,14 @@ public final class TcpClient implements NetworkTool {
 
     InetAddress local;
     try {
-      local = sourceAddress != null
-              ? AddressResolver.resolveLocal(sourceAddress, config.endpoint().family(), config.endpoint().resolveDns())
+      local =
+          sourceAddress != null
+              ? AddressResolver.resolveLocal(
+                  sourceAddress, config.endpoint().family(), config.endpoint().resolveDns())
               : AddressResolver.wildcard(config.endpoint().family());
     } catch (UnknownHostException ex) {
-      throw new IOException("Cannot resolve source address '" + sourceAddress + "' (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot resolve source address '" + sourceAddress + "' (" + ex.getMessage() + ")", ex);
     }
 
     socket.bind(new InetSocketAddress(local, sourcePort == null ? 0 : sourcePort));
@@ -250,7 +273,8 @@ public final class TcpClient implements NetworkTool {
   }
 
   private void pumpStdin() {
-    BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+    BufferedReader reader =
+        new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
 
     try {
       String line;

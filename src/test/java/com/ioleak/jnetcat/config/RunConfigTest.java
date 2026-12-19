@@ -1,19 +1,17 @@
 package com.ioleak.jnetcat.config;
 
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-
-import com.ioleak.jnetcat.format.OutputFormat;
-import com.ioleak.jnetcat.format.ReportFormat;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.format.ReportFormat;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 
 class RunConfigTest {
 
@@ -46,28 +44,31 @@ class RunConfigTest {
 
   @Test
   void build_hostRequiredInClientMode() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().port(80).build());
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> RunConfig.builder().port(80).build());
 
     assertTrue(ex.getMessage().contains("host is required"), ex.getMessage());
   }
 
   @Test
   void build_portRequired() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").build());
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> RunConfig.builder().host("h").build());
 
     assertTrue(ex.getMessage().contains("port is required"), ex.getMessage());
   }
 
   @Test
   void build_clientPortZero_throws() {
-    assertThrows(IllegalArgumentException.class, () -> RunConfig.builder().host("h").port(0).build());
+    assertThrows(
+        IllegalArgumentException.class, () -> RunConfig.builder().host("h").port(0).build());
   }
 
   @Test
   void build_clientRange_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").ports(List.of(new PortRange(20, 30))).build());
 
     assertTrue(ex.getMessage().contains("-z"), ex.getMessage());
@@ -90,37 +91,59 @@ class RunConfigTest {
 
   @Test
   void build_serverMultiplePorts_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).ports(List.of(PortRange.of(80), PortRange.of(81))).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SERVER)
+                    .ports(List.of(PortRange.of(80), PortRange.of(81)))
+                    .build());
 
     assertTrue(ex.getMessage().contains("single port"), ex.getMessage());
   }
 
   @Test
   void build_negativeTimeout_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).connectTimeout(Duration.ofSeconds(-1)).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            RunConfig.builder().host("h").port(80).connectTimeout(Duration.ofSeconds(-1)).build());
   }
 
   @Test
   void build_quoteServerOverTcp_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).serverKind(ServerKind.QUOTE).port(9000).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SERVER)
+                    .serverKind(ServerKind.QUOTE)
+                    .port(9000)
+                    .build());
 
     assertTrue(ex.getMessage().contains("UDP"), ex.getMessage());
   }
 
   @Test
   void build_quoteServerOverUdp_allowed() {
-    RunConfig config = RunConfig.builder().mode(Mode.SERVER).protocol(Protocol.UDP)
-            .serverKind(ServerKind.QUOTE).port(9000).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .protocol(Protocol.UDP)
+            .serverKind(ServerKind.QUOTE)
+            .port(9000)
+            .build();
 
     assertEquals(RunConfig.DEFAULT_QUOTES_FILE, config.effectiveQuotesFile());
   }
 
   @Test
   void build_handlerOutsideListenMode_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").port(80).serverKind(ServerKind.ECHO).build());
 
     assertTrue(ex.getMessage().contains("listen mode"), ex.getMessage());
@@ -128,37 +151,54 @@ class RunConfigTest {
 
   @Test
   void build_execOverUdp_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).protocol(Protocol.UDP).port(9000)
-                    .execMode(ExecMode.SH_EXEC).execCommand("echo hi").build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SERVER)
+                    .protocol(Protocol.UDP)
+                    .port(9000)
+                    .execMode(ExecMode.SH_EXEC)
+                    .execCommand("echo hi")
+                    .build());
 
     assertTrue(ex.getMessage().contains("TCP"), ex.getMessage());
   }
 
   @Test
   void build_execWithoutCommand_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).port(9000).execMode(ExecMode.EXEC).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().mode(Mode.SERVER).port(9000).execMode(ExecMode.EXEC).build());
   }
 
   @Test
   void build_recvOnlyAndSendOnly_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).readStdin(false).readSocket(false).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder().host("h").port(80).readStdin(false).readSocket(false).build());
 
     assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
   }
 
   @Test
   void build_sourcePortOutOfRange_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).sourcePort(70000).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().host("h").port(80).sourcePort(70000).build());
   }
 
   @Test
   void build_scanMode_allowsRangesAndLists() {
-    RunConfig config = RunConfig.builder().mode(Mode.SCAN).host("h")
-            .ports(List.of(new PortRange(20, 30), PortRange.of(80))).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SCAN)
+            .host("h")
+            .ports(List.of(new PortRange(20, 30), PortRange.of(80)))
+            .build();
 
     assertTrue(config.isScan());
     assertEquals(2, config.endpoint().ports().size());
@@ -166,7 +206,9 @@ class RunConfigTest {
 
   @Test
   void build_scanPortZero_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(0).build());
 
     assertTrue(ex.getMessage().contains("scan"), ex.getMessage());
@@ -174,22 +216,30 @@ class RunConfigTest {
 
   @Test
   void build_scanRequiresHost() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SCAN).port(80).build());
+    assertThrows(
+        IllegalArgumentException.class, () -> RunConfig.builder().mode(Mode.SCAN).port(80).build());
   }
 
   @Test
   void effectiveQuotesFile_whenProvided_returnsIt() {
     Path custom = Path.of("custom", "quotes.txt");
-    RunConfig config = RunConfig.builder().mode(Mode.SERVER).protocol(Protocol.UDP)
-            .serverKind(ServerKind.QUOTE).port(0).quotesFile(custom).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .protocol(Protocol.UDP)
+            .serverKind(ServerKind.QUOTE)
+            .port(0)
+            .quotesFile(custom)
+            .build();
 
     assertEquals(custom, config.effectiveQuotesFile());
   }
 
   @Test
   void build_keepOpenOutsideListenMode_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").port(80).keepListening(true).build());
 
     assertTrue(ex.getMessage().contains("listen mode"), ex.getMessage());
@@ -197,13 +247,16 @@ class RunConfigTest {
 
   @Test
   void build_maxConnectionsOutsideListenMode_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).maxConnections(5).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().host("h").port(80).maxConnections(5).build());
   }
 
   @Test
   void build_maxConnectionsWithoutKeepOpen_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.SERVER).port(9000).maxConnections(5).build());
 
     assertTrue(ex.getMessage().contains("-k"), ex.getMessage());
@@ -211,22 +264,40 @@ class RunConfigTest {
 
   @Test
   void build_maxConnectionsOverUdp_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).protocol(Protocol.UDP).port(9000)
-                    .keepListening(true).maxConnections(5).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            RunConfig.builder()
+                .mode(Mode.SERVER)
+                .protocol(Protocol.UDP)
+                .port(9000)
+                .keepListening(true)
+                .maxConnections(5)
+                .build());
   }
 
   @Test
   void maxConnections_effectiveDefaults() {
     assertEquals(1, RunConfig.builder().mode(Mode.SERVER).port(0).build().maxConnections());
-    assertEquals(100, RunConfig.builder().mode(Mode.SERVER).port(0).keepListening(true).build().maxConnections());
-    assertEquals(5, RunConfig.builder().mode(Mode.SERVER).port(0).keepListening(true)
-            .maxConnections(5).build().maxConnections());
+    assertEquals(
+        100,
+        RunConfig.builder().mode(Mode.SERVER).port(0).keepListening(true).build().maxConnections());
+    assertEquals(
+        5,
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .port(0)
+            .keepListening(true)
+            .maxConnections(5)
+            .build()
+            .maxConnections());
   }
 
   @Test
   void build_broadcastOverTcp_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.SERVER).port(0).broadcast(true).build());
 
     assertTrue(ex.getMessage().contains("UDP"), ex.getMessage());
@@ -234,29 +305,41 @@ class RunConfigTest {
 
   @Test
   void build_invalidBufferSizes_throw() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).receiveBufferSize(0).build());
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).sendBufferSize(-1).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().host("h").port(80).receiveBufferSize(0).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().host("h").port(80).sendBufferSize(-1).build());
   }
 
   @Test
   void build_accessPolicyOutsideListenMode_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80)
-                    .accessPolicy(new AccessPolicy(List.of("127.0.0.1"), List.of())).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            RunConfig.builder()
+                .host("h")
+                .port(80)
+                .accessPolicy(new AccessPolicy(List.of("127.0.0.1"), List.of()))
+                .build());
   }
 
   @Test
   void accessPolicy_allowAndDenyTogether_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> new AccessPolicy(List.of("127.0.0.1"), List.of("10.0.0.0/8")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new AccessPolicy(List.of("127.0.0.1"), List.of("10.0.0.0/8")));
   }
 
   @Test
   void build_accessPolicyInListenMode_allowed() {
-    RunConfig config = RunConfig.builder().mode(Mode.SERVER).port(0)
-            .accessPolicy(new AccessPolicy(List.of("127.0.0.1"), List.of())).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .port(0)
+            .accessPolicy(new AccessPolicy(List.of("127.0.0.1"), List.of()))
+            .build();
 
     assertEquals(List.of("127.0.0.1"), config.io().access().allow());
   }
@@ -275,7 +358,9 @@ class RunConfigTest {
 
   @Test
   void build_tlsOptionWithoutSsl_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").port(443).sslCert(Path.of("c.pem")).build());
 
     assertTrue(ex.getMessage().contains("require --ssl"), ex.getMessage());
@@ -283,22 +368,34 @@ class RunConfigTest {
 
   @Test
   void build_sslNoverifyWithoutSsl_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(443).sslVerify(false).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().host("h").port(443).sslVerify(false).build());
   }
 
   @Test
   void build_sslOverUdp_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).protocol(Protocol.UDP).port(9000)
-                    .ssl(true).sslCert(Path.of("c.pem")).sslKey(Path.of("k.pem")).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SERVER)
+                    .protocol(Protocol.UDP)
+                    .port(9000)
+                    .ssl(true)
+                    .sslCert(Path.of("c.pem"))
+                    .sslKey(Path.of("k.pem"))
+                    .build());
 
     assertTrue(ex.getMessage().contains("TCP"), ex.getMessage());
   }
 
   @Test
   void build_tlsListenWithoutCertAndKey_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.SERVER).port(8443).ssl(true).build());
 
     assertTrue(ex.getMessage().contains("--ssl-cert"), ex.getMessage());
@@ -306,8 +403,14 @@ class RunConfigTest {
 
   @Test
   void build_tlsListenWithCertAndKey_allowed() {
-    RunConfig config = RunConfig.builder().mode(Mode.SERVER).port(8443)
-            .ssl(true).sslCert(Path.of("c.pem")).sslKey(Path.of("k.pem")).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .port(8443)
+            .ssl(true)
+            .sslCert(Path.of("c.pem"))
+            .sslKey(Path.of("k.pem"))
+            .build();
 
     assertTrue(config.tls().enabled());
     assertEquals(Path.of("c.pem"), config.tls().certFile());
@@ -323,7 +426,9 @@ class RunConfigTest {
 
   @Test
   void build_timestampWithoutHex_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").port(80).timestamp(true).build());
 
     assertTrue(ex.getMessage().contains("--jn-format hex"), ex.getMessage());
@@ -331,15 +436,22 @@ class RunConfigTest {
 
   @Test
   void build_timestampWithHex_allowed() {
-    RunConfig config = RunConfig.builder().host("h").port(80)
-            .outputFormat(OutputFormat.HEX).timestamp(true).build();
+    RunConfig config =
+        RunConfig.builder()
+            .host("h")
+            .port(80)
+            .outputFormat(OutputFormat.HEX)
+            .timestamp(true)
+            .build();
 
     assertTrue(config.output().timestamp());
   }
 
   @Test
   void build_scanThreadsOutsideScan_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").port(80).scanThreads(4).build());
 
     assertTrue(ex.getMessage().contains("-z"), ex.getMessage());
@@ -347,48 +459,70 @@ class RunConfigTest {
 
   @Test
   void build_scanThreadsOutOfRange_throws() {
-    assertThrows(IllegalArgumentException.class, () -> RunConfig.builder().mode(Mode.SCAN)
-            .host("h").port(80).scanThreads(0).build());
-    assertThrows(IllegalArgumentException.class, () -> RunConfig.builder().mode(Mode.SCAN)
-            .host("h").port(80).scanThreads(1025).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80).scanThreads(0).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80).scanThreads(1025).build());
   }
 
   @Test
   void build_scanThreadsInScan_allowed() {
-    RunConfig config = RunConfig.builder().mode(Mode.SCAN).host("h").port(80).scanThreads(8).build();
+    RunConfig config =
+        RunConfig.builder().mode(Mode.SCAN).host("h").port(80).scanThreads(8).build();
 
     assertEquals(8, config.io().scanThreads());
   }
 
   @Test
   void build_sendAndReceiveTogether_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80)
-                    .sendFile(Path.of("in.bin")).receiveFile(Path.of("out.bin")).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .host("h")
+                    .port(80)
+                    .sendFile(Path.of("in.bin"))
+                    .receiveFile(Path.of("out.bin"))
+                    .build());
 
     assertTrue(ex.getMessage().contains("mutually exclusive"), ex.getMessage());
   }
 
   @Test
   void build_sendOutsideClientMode_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).port(0).sendFile(Path.of("in.bin")).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder().mode(Mode.SERVER).port(0).sendFile(Path.of("in.bin")).build());
 
     assertTrue(ex.getMessage().contains("client mode"), ex.getMessage());
   }
 
   @Test
   void build_sendOverUdp_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).protocol(Protocol.UDP)
-                    .sendFile(Path.of("in.bin")).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .host("h")
+                    .port(80)
+                    .protocol(Protocol.UDP)
+                    .sendFile(Path.of("in.bin"))
+                    .build());
 
     assertTrue(ex.getMessage().contains("TCP"), ex.getMessage());
   }
 
   @Test
   void build_receiveOutsideListenMode_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").port(80).receiveFile(Path.of("out.bin")).build());
 
     assertTrue(ex.getMessage().contains("listen mode"), ex.getMessage());
@@ -396,41 +530,73 @@ class RunConfigTest {
 
   @Test
   void build_receiveOverUdp_throws() {
-    assertThrows(IllegalArgumentException.class, () -> RunConfig.builder().mode(Mode.SERVER)
-            .protocol(Protocol.UDP).port(0).receiveFile(Path.of("out.bin")).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            RunConfig.builder()
+                .mode(Mode.SERVER)
+                .protocol(Protocol.UDP)
+                .port(0)
+                .receiveFile(Path.of("out.bin"))
+                .build());
   }
 
   @Test
   void build_receiveWithHandler_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).port(0).serverKind(ServerKind.ECHO)
-                    .receiveFile(Path.of("out.bin")).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SERVER)
+                    .port(0)
+                    .serverKind(ServerKind.ECHO)
+                    .receiveFile(Path.of("out.bin"))
+                    .build());
 
     assertTrue(ex.getMessage().contains("cannot be combined"), ex.getMessage());
   }
 
   @Test
   void build_receiveLimitOutsideTcpClient_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).port(0).receiveLimit(5).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().mode(Mode.SERVER).port(0).receiveLimit(5).build());
 
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).protocol(Protocol.UDP).receiveLimit(5).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .host("h")
+                    .port(80)
+                    .protocol(Protocol.UDP)
+                    .receiveLimit(5)
+                    .build());
     assertTrue(ex.getMessage().contains("TCP clients"), ex.getMessage());
   }
 
   @Test
   void build_receiveLimitWithTransfer_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).receiveLimit(5).sendFile(Path.of("in.bin")).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .host("h")
+                    .port(80)
+                    .receiveLimit(5)
+                    .sendFile(Path.of("in.bin"))
+                    .build());
 
     assertTrue(ex.getMessage().contains("cannot be used"), ex.getMessage());
   }
 
   @Test
   void build_receiveLimitZero_throws() {
-    assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).receiveLimit(0).build());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> RunConfig.builder().host("h").port(80).receiveLimit(0).build());
   }
 
   @Test
@@ -442,7 +608,9 @@ class RunConfigTest {
 
   @Test
   void build_sslInfoWithoutSsl_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").port(443).sslInfo(true).build());
 
     assertTrue(ex.getMessage().contains("require --ssl"), ex.getMessage());
@@ -457,43 +625,75 @@ class RunConfigTest {
 
   @Test
   void build_httpHandler_requiresKeepOpen() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).serverKind(ServerKind.HTTP).port(0).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder().mode(Mode.SERVER).serverKind(ServerKind.HTTP).port(0).build());
 
     assertTrue(ex.getMessage().contains("-k"), ex.getMessage());
   }
 
   @Test
   void build_httpHandlerOverUdp_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).protocol(Protocol.UDP).serverKind(ServerKind.HTTP)
-                    .keepListening(true).port(0).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SERVER)
+                    .protocol(Protocol.UDP)
+                    .serverKind(ServerKind.HTTP)
+                    .keepListening(true)
+                    .port(0)
+                    .build());
 
     assertTrue(ex.getMessage().contains("TCP"), ex.getMessage());
   }
 
   @Test
   void build_httpHandlerWithExec_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).serverKind(ServerKind.HTTP).keepListening(true)
-                    .port(0).execMode(ExecMode.SH_EXEC).execCommand("echo hi").build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SERVER)
+                    .serverKind(ServerKind.HTTP)
+                    .keepListening(true)
+                    .port(0)
+                    .execMode(ExecMode.SH_EXEC)
+                    .execCommand("echo hi")
+                    .build());
 
     assertTrue(ex.getMessage().contains("-e/-c"), ex.getMessage());
   }
 
   @Test
   void build_httpRootWithoutHttpHandler_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).keepListening(true).port(0)
-                    .httpRoot(Path.of("public")).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SERVER)
+                    .keepListening(true)
+                    .port(0)
+                    .httpRoot(Path.of("public"))
+                    .build());
 
     assertTrue(ex.getMessage().contains("--jn-root"), ex.getMessage());
   }
 
   @Test
   void effectiveHttpRoot_defaultsToCurrentDirectory() {
-    RunConfig config = RunConfig.builder().mode(Mode.SERVER).serverKind(ServerKind.HTTP)
-            .keepListening(true).port(0).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .serverKind(ServerKind.HTTP)
+            .keepListening(true)
+            .port(0)
+            .build();
 
     assertEquals(RunConfig.DEFAULT_HTTP_ROOT, config.effectiveHttpRoot());
     assertEquals(Path.of("."), config.effectiveHttpRoot());
@@ -502,26 +702,38 @@ class RunConfigTest {
   @Test
   void effectiveHttpRoot_whenProvided_returnsIt() {
     Path custom = Path.of("public");
-    RunConfig config = RunConfig.builder().mode(Mode.SERVER).serverKind(ServerKind.HTTP)
-            .keepListening(true).port(0).httpRoot(custom).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .serverKind(ServerKind.HTTP)
+            .keepListening(true)
+            .port(0)
+            .httpRoot(custom)
+            .build();
 
     assertEquals(custom, config.effectiveHttpRoot());
   }
 
   @Test
   void build_scanOptionsOutsideScanMode_throw() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").port(80).scanNmap(true).build());
     assertTrue(ex.getMessage().contains("-z"), ex.getMessage());
 
-    IllegalArgumentException reportEx = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException reportEx =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().host("h").port(80).scanReportFile(Path.of("r.json")).build());
     assertTrue(reportEx.getMessage().contains("scan mode"), reportEx.getMessage());
   }
 
   @Test
   void build_serviceRequiresNmap() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80).scanService(true).build());
 
     assertTrue(ex.getMessage().contains("--jn-nmap"), ex.getMessage());
@@ -529,40 +741,78 @@ class RunConfigTest {
 
   @Test
   void build_serviceOverUdp_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SCAN).protocol(Protocol.UDP).host("h").port(80)
-                    .scanNmap(true).scanService(true).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SCAN)
+                    .protocol(Protocol.UDP)
+                    .host("h")
+                    .port(80)
+                    .scanNmap(true)
+                    .scanService(true)
+                    .build());
 
     assertTrue(ex.getMessage().contains("TCP"), ex.getMessage());
   }
 
   @Test
   void build_excludeAndTargetsWithoutNmap_throw() {
-    IllegalArgumentException excludeEx = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80)
-                    .scanExclude(List.of("10.0.0.1")).build());
+    IllegalArgumentException excludeEx =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SCAN)
+                    .host("h")
+                    .port(80)
+                    .scanExclude(List.of("10.0.0.1"))
+                    .build());
     assertTrue(excludeEx.getMessage().contains("--jn-nmap"), excludeEx.getMessage());
 
-    IllegalArgumentException targetsEx = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80)
-                    .scanTargets(List.of("10.0.0.1")).build());
+    IllegalArgumentException targetsEx =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SCAN)
+                    .host("h")
+                    .port(80)
+                    .scanTargets(List.of("10.0.0.1"))
+                    .build());
     assertTrue(targetsEx.getMessage().contains("--jn-nmap"), targetsEx.getMessage());
   }
 
   @Test
   void build_reportFormatWithoutReport_throws() {
-    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80)
-                    .scanReportFormat(ReportFormat.JSON).build());
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SCAN)
+                    .host("h")
+                    .port(80)
+                    .scanReportFormat(ReportFormat.JSON)
+                    .build());
 
     assertTrue(ex.getMessage().contains("--jn-report"), ex.getMessage());
   }
 
   @Test
   void build_scanNmapWithTargets_isAccepted() {
-    RunConfig config = RunConfig.builder().mode(Mode.SCAN).host("10.0.0.1").port(80)
-            .scanNmap(true).scanTargets(List.of("10.0.0.0/30")).scanProfile(ScanProfile.T4)
-            .scanExclude(List.of("10.0.0.1")).scanReportFile(Path.of("out.json")).build();
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SCAN)
+            .host("10.0.0.1")
+            .port(80)
+            .scanNmap(true)
+            .scanTargets(List.of("10.0.0.0/30"))
+            .scanProfile(ScanProfile.T4)
+            .scanExclude(List.of("10.0.0.1"))
+            .scanReportFile(Path.of("out.json"))
+            .build();
 
     assertTrue(config.scan().nmap());
     assertEquals(ScanProfile.T4, config.scan().effectiveProfile());
@@ -572,25 +822,37 @@ class RunConfigTest {
 
   @Test
   void effectiveReportFormat_derivesFromExtension() {
-    assertEquals(ReportFormat.JSON, new ScanOptions(true, false, null, List.of(), List.of(),
-            Path.of("out.JSON"), null).effectiveReportFormat());
-    assertEquals(ReportFormat.CSV, new ScanOptions(true, false, null, List.of(), List.of(),
-            Path.of("out.csv"), null).effectiveReportFormat());
-    assertEquals(ReportFormat.TEXT, new ScanOptions(true, false, null, List.of(), List.of(),
-            Path.of("out.txt"), null).effectiveReportFormat());
-    assertEquals(ReportFormat.CSV, new ScanOptions(true, false, null, List.of(), List.of(),
-            Path.of("out.txt"), ReportFormat.CSV).effectiveReportFormat());
+    assertEquals(
+        ReportFormat.JSON,
+        new ScanOptions(true, false, null, List.of(), List.of(), Path.of("out.JSON"), null)
+            .effectiveReportFormat());
+    assertEquals(
+        ReportFormat.CSV,
+        new ScanOptions(true, false, null, List.of(), List.of(), Path.of("out.csv"), null)
+            .effectiveReportFormat());
+    assertEquals(
+        ReportFormat.TEXT,
+        new ScanOptions(true, false, null, List.of(), List.of(), Path.of("out.txt"), null)
+            .effectiveReportFormat());
+    assertEquals(
+        ReportFormat.CSV,
+        new ScanOptions(
+                true, false, null, List.of(), List.of(), Path.of("out.txt"), ReportFormat.CSV)
+            .effectiveReportFormat());
     assertEquals(ReportFormat.TEXT, ScanOptions.defaults().effectiveReportFormat());
     assertEquals(ScanProfile.T3, ScanOptions.defaults().effectiveProfile());
   }
 
   @Test
   void build_forwardMode_validatesSpecsAndDefaults() {
-    IllegalArgumentException empty = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.FORWARD).build());
+    IllegalArgumentException empty =
+        assertThrows(
+            IllegalArgumentException.class, () -> RunConfig.builder().mode(Mode.FORWARD).build());
     assertTrue(empty.getMessage().contains("--jn-forward"), empty.getMessage());
 
-    RunConfig config = RunConfig.builder().mode(Mode.FORWARD)
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.FORWARD)
             .forwards(List.of(new ForwardSpec("127.0.0.1", 8080, "10.0.0.5", 80)))
             .build();
     assertEquals(Mode.FORWARD, config.mode());
@@ -602,35 +864,63 @@ class RunConfigTest {
   void build_forwardMode_rejectsUdpExecOutputSourcePortAndSsl() {
     List<ForwardSpec> specs = List.of(new ForwardSpec("127.0.0.1", 8080, "10.0.0.5", 80));
 
-    IllegalArgumentException udp = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs).protocol(Protocol.UDP).build());
+    IllegalArgumentException udp =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.FORWARD)
+                    .forwards(specs)
+                    .protocol(Protocol.UDP)
+                    .build());
     assertTrue(udp.getMessage().contains("--jn-forward"), udp.getMessage());
 
-    IllegalArgumentException exec = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs)
-                    .execMode(ExecMode.SH_EXEC).execCommand("id").build());
+    IllegalArgumentException exec =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.FORWARD)
+                    .forwards(specs)
+                    .execMode(ExecMode.SH_EXEC)
+                    .execCommand("id")
+                    .build());
     assertTrue(exec.getMessage().contains("-e/-c"), exec.getMessage());
 
-    IllegalArgumentException output = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs).outputFile(Path.of("out.bin")).build());
+    IllegalArgumentException output =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.FORWARD)
+                    .forwards(specs)
+                    .outputFile(Path.of("out.bin"))
+                    .build());
     assertTrue(output.getMessage().contains("-o/-x"), output.getMessage());
 
-    IllegalArgumentException sourcePort = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException sourcePort =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs).sourcePort(1234).build());
     assertTrue(sourcePort.getMessage().contains("-p/--source-port"), sourcePort.getMessage());
 
-    IllegalArgumentException ssl = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException ssl =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs).ssl(true).build());
     assertTrue(ssl.getMessage().contains("--ssl"), ssl.getMessage());
   }
 
   @Test
   void build_proxyMode_validatesPortAndTls() {
-    IllegalArgumentException noPort = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.PROXY).build());
+    IllegalArgumentException noPort =
+        assertThrows(
+            IllegalArgumentException.class, () -> RunConfig.builder().mode(Mode.PROXY).build());
     assertTrue(noPort.getMessage().contains("port"), noPort.getMessage());
 
-    IllegalArgumentException range = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException range =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.PROXY).ports(List.of(new PortRange(1, 2))).build());
     assertTrue(range.getMessage().contains("single port"), range.getMessage());
 
@@ -638,34 +928,69 @@ class RunConfigTest {
     assertTrue(config.isProxy());
     assertEquals(100, config.maxConnections());
 
-    IllegalArgumentException tls = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException tls =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.PROXY).port(1080).ssl(true).build());
     assertTrue(tls.getMessage().contains("--ssl-cert"), tls.getMessage());
 
-    IllegalArgumentException udp = assertThrows(IllegalArgumentException.class,
+    IllegalArgumentException udp =
+        assertThrows(
+            IllegalArgumentException.class,
             () -> RunConfig.builder().mode(Mode.PROXY).protocol(Protocol.UDP).port(1080).build());
     assertTrue(udp.getMessage().contains("TCP"), udp.getMessage());
   }
 
   @Test
   void build_proxyConfig_validations() {
-    IllegalArgumentException serverProxy = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SERVER).port(9000)
-                    .proxyHost("corp").proxyPort(8080).build());
-    assertTrue(serverProxy.getMessage().contains("--proxy is only valid"), serverProxy.getMessage());
+    IllegalArgumentException serverProxy =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SERVER)
+                    .port(9000)
+                    .proxyHost("corp")
+                    .proxyPort(8080)
+                    .build());
+    assertTrue(
+        serverProxy.getMessage().contains("--proxy is only valid"), serverProxy.getMessage());
 
-    IllegalArgumentException udpProxy = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().protocol(Protocol.UDP).host("h").port(53)
-                    .proxyHost("corp").proxyPort(8080).build());
+    IllegalArgumentException udpProxy =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .protocol(Protocol.UDP)
+                    .host("h")
+                    .port(53)
+                    .proxyHost("corp")
+                    .proxyPort(8080)
+                    .build());
     assertTrue(udpProxy.getMessage().contains("TCP"), udpProxy.getMessage());
 
-    IllegalArgumentException auth = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().host("h").port(80).proxyUsername("u").proxyPassword("p").build());
+    IllegalArgumentException auth =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .host("h")
+                    .port(80)
+                    .proxyUsername("u")
+                    .proxyPassword("p")
+                    .build());
     assertTrue(auth.getMessage().contains("--proxy-auth"), auth.getMessage());
 
-    RunConfig client = RunConfig.builder().host("h").port(443)
-            .proxyHost("corp").proxyPort(8080).proxyType(ProxyType.SOCKS5)
-            .proxyUsername("u").proxyPassword("p").build();
+    RunConfig client =
+        RunConfig.builder()
+            .host("h")
+            .port(443)
+            .proxyHost("corp")
+            .proxyPort(8080)
+            .proxyType(ProxyType.SOCKS5)
+            .proxyUsername("u")
+            .proxyPassword("p")
+            .build();
     assertTrue(client.proxy().enabled());
     assertEquals(ProxyType.SOCKS5, client.proxy().type());
     assertTrue(client.proxy().hasAuth());
@@ -673,17 +998,40 @@ class RunConfigTest {
 
   @Test
   void build_reverseDns_validations() {
-    IllegalArgumentException noNmap = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80).scanReverseDns(true).build());
+    IllegalArgumentException noNmap =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SCAN)
+                    .host("h")
+                    .port(80)
+                    .scanReverseDns(true)
+                    .build());
     assertTrue(noNmap.getMessage().contains("--jn-nmap"), noNmap.getMessage());
 
-    IllegalArgumentException nodns = assertThrows(IllegalArgumentException.class,
-            () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80)
-                    .scanNmap(true).scanReverseDns(true).resolveDns(false).build());
+    IllegalArgumentException nodns =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.SCAN)
+                    .host("h")
+                    .port(80)
+                    .scanNmap(true)
+                    .scanReverseDns(true)
+                    .resolveDns(false)
+                    .build());
     assertTrue(nodns.getMessage().contains("-n/--nodns"), nodns.getMessage());
 
-    RunConfig ok = RunConfig.builder().mode(Mode.SCAN).host("10.0.0.0/30").port(80)
-            .scanNmap(true).scanReverseDns(true).build();
+    RunConfig ok =
+        RunConfig.builder()
+            .mode(Mode.SCAN)
+            .host("10.0.0.0/30")
+            .port(80)
+            .scanNmap(true)
+            .scanReverseDns(true)
+            .build();
     assertTrue(ok.scan().reverseDns());
   }
 }

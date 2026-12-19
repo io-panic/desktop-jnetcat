@@ -9,9 +9,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Minimal HTTP/1.x request parser: request line plus headers, bounded in size.
- * Only origin-form targets ({@code /path}) are expected by the static file server; request
- * bodies are never read (one request per connection).
+ * Minimal HTTP/1.x request parser: request line plus headers, bounded in size. Only origin-form
+ * targets ({@code /path}) are expected by the static file server; request bodies are never read
+ * (one request per connection).
  */
 public final class HttpRequest {
 
@@ -132,8 +132,9 @@ public final class HttpRequest {
     return new HttpRequest(method, target, version, headers);
   }
 
-  private static String readLine(InputStream in, int maxBytes, int overflowStatus, String overflowReason)
-          throws IOException, ParseException {
+  private static String readLine(
+      InputStream in, int maxBytes, int overflowStatus, String overflowReason)
+      throws IOException, ParseException {
     ByteArrayOutputStream line = new ByteArrayOutputStream(128);
     int value;
     while ((value = in.read()) != -1) {

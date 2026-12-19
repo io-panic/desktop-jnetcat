@@ -1,5 +1,20 @@
 package com.ioleak.jnetcat.core.tcp;
 
+import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.AccessPolicyMatcher;
+import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.handler.Handlers;
+import com.ioleak.jnetcat.core.handler.SocketHandler;
+import com.ioleak.jnetcat.core.process.ProcessBridge;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.core.tls.TlsInfo;
+import com.ioleak.jnetcat.core.transfer.FileTransfer;
+import com.ioleak.jnetcat.format.Direction;
+import com.ioleak.jnetcat.format.OutputSink;
+import com.ioleak.jnetcat.util.AddressResolver;
+import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
+import com.ioleak.jnetcat.util.SocketTunings;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,30 +32,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-
 import javax.net.ssl.SSLSocket;
-
-import com.ioleak.jnetcat.config.RunConfig;
-import com.ioleak.jnetcat.core.AccessPolicyMatcher;
-import com.ioleak.jnetcat.core.NetworkTool;
-import com.ioleak.jnetcat.core.handler.Handlers;
-import com.ioleak.jnetcat.core.handler.SocketHandler;
-import com.ioleak.jnetcat.core.process.ProcessBridge;
-import com.ioleak.jnetcat.core.tls.TlsContexts;
-import com.ioleak.jnetcat.core.tls.TlsInfo;
-import com.ioleak.jnetcat.core.transfer.FileTransfer;
-import com.ioleak.jnetcat.format.Direction;
-import com.ioleak.jnetcat.format.OutputSink;
-import com.ioleak.jnetcat.util.AddressResolver;
-import com.ioleak.jnetcat.util.Io;
-import com.ioleak.jnetcat.util.Log;
-import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
  * TCP server. Without {@code keepOpen} it handles one connection then stops. With {@code keepOpen}
@@ -77,8 +76,13 @@ public final class TcpServer implements NetworkTool {
     }
   }
 
-  private TcpServer(RunConfig config, OutputSink sink, SocketHandler handler, ServerSocket serverSocket,
-                    InputStream stdin, AccessPolicyMatcher access) {
+  private TcpServer(
+      RunConfig config,
+      OutputSink sink,
+      SocketHandler handler,
+      ServerSocket serverSocket,
+      InputStream stdin,
+      AccessPolicyMatcher access) {
     this.config = config;
     this.sink = sink;
     this.handler = handler;
@@ -92,22 +96,29 @@ public final class TcpServer implements NetworkTool {
     return bind(config, sink, System.in);
   }
 
-  public static TcpServer bind(RunConfig config, OutputSink sink, InputStream stdin) throws IOException {
+  public static TcpServer bind(RunConfig config, OutputSink sink, InputStream stdin)
+      throws IOException {
     if (!config.isServer()) {
       throw new IllegalArgumentException("TcpServer requires a server configuration");
     }
 
     SocketHandler handler = config.handler().hasExec() ? null : Handlers.socketHandler(config);
-    AccessPolicyMatcher access = AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
+    AccessPolicyMatcher access =
+        AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
 
     InetAddress bindAddress;
     try {
-      bindAddress = AddressResolver.resolveLocal(config.endpoint().host(),
-                                                config.endpoint().family(),
-                                                config.endpoint().resolveDns());
+      bindAddress =
+          AddressResolver.resolveLocal(
+              config.endpoint().host(), config.endpoint().family(), config.endpoint().resolveDns());
     } catch (UnknownHostException ex) {
-      throw new IOException("Cannot resolve bind address '" + config.endpoint().host()
-              + "' (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot resolve bind address '"
+              + config.endpoint().host()
+              + "' ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
 
     ServerSocket serverSocket = createServerSocket(config);
@@ -116,8 +127,15 @@ public final class TcpServer implements NetworkTool {
       serverSocket.bind(new InetSocketAddress(bindAddress, config.port()));
     } catch (IOException ex) {
       Io.closeQuietly(serverSocket);
-      throw new IOException("Cannot bind TCP server on " + bindAddress.getHostAddress() + ":" + config.port()
-              + " (" + ex.getMessage() + ")", ex);
+      throw new IOException(
+          "Cannot bind TCP server on "
+              + bindAddress.getHostAddress()
+              + ":"
+              + config.port()
+              + " ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
 
     return new TcpServer(config, sink, handler, serverSocket, stdin, access);
@@ -134,9 +152,12 @@ public final class TcpServer implements NetworkTool {
   @Override
   public void start() throws IOException {
     try {
-      LOG.info("TCP server listening on {}:{} ({}, max {})",
-               serverSocket.getInetAddress().getHostAddress(), localPort(),
-               config.handler().kind(), config.maxConnections());
+      LOG.info(
+          "TCP server listening on {}:{} ({}, max {})",
+          serverSocket.getInetAddress().getHostAddress(),
+          localPort(),
+          config.handler().kind(),
+          config.maxConnections());
 
       while (!closed) {
         Socket client = accept();
@@ -164,7 +185,8 @@ public final class TcpServer implements NetworkTool {
         ClientConnection connection = new ClientConnection(client);
         clients.add(connection);
         startStdinPumpOnce();
-        LOG.info("Connection from {} (active: {})", client.getRemoteSocketAddress(), clients.size());
+        LOG.info(
+            "Connection from {} (active: {})", client.getRemoteSocketAddress(), clients.size());
 
         if (config.io().keepListening()) {
           connections.submit(() -> handle(connection));
@@ -209,16 +231,17 @@ public final class TcpServer implements NetworkTool {
   }
 
   private void handle(ClientConnection connection) {
-    Socket client = connection.socket;
-    try (client) {
+    Socket client = Objects.requireNonNull(connection.socket, "socket");
+    String peer = String.valueOf(client.getRemoteSocketAddress());
+    try (Socket socket = client) {
       if (closed) {
         return;
       }
-      if (client instanceof SSLSocket sslSocket) {
+      if (socket instanceof SSLSocket sslSocket) {
         try {
           sslSocket.startHandshake();
         } catch (IOException ex) {
-          LOG.warn("TLS handshake failed with {}: {}", client.getRemoteSocketAddress(), ex.getMessage());
+          LOG.warn("TLS handshake failed with {}: {}", peer, ex.getMessage());
           return;
         }
         if (config.tls().info()) {
@@ -227,27 +250,27 @@ public final class TcpServer implements NetworkTool {
       }
       int idleMs = config.timing().idleTimeoutMs();
       if (idleMs > 0) {
-        client.setSoTimeout(idleMs);
+        socket.setSoTimeout(idleMs);
       }
       if (config.transfer().isReceive()) {
-        receiveFile(client);
+        receiveFile(socket);
       } else if (config.handler().hasExec()) {
-        ProcessBridge.run(client, config, sink);
+        ProcessBridge.run(socket, config, sink);
       } else if (config.io().readSocket()) {
         serve(connection);
       } else {
-        drain(client);
+        drain(socket);
       }
     } catch (IOException ex) {
       if (closed) {
         LOG.debug("Connection closed while stopping: {}", ex.getMessage());
       } else {
-        LOG.warn("Connection error with {}: {}", client.getRemoteSocketAddress(), ex.getMessage());
+        LOG.warn("Connection error with {}: {}", peer, ex.getMessage());
       }
     } finally {
       clients.remove(connection);
       permits.release();
-      LOG.info("Connection closed ({})", client.getRemoteSocketAddress());
+      LOG.info("Connection closed ({})", peer);
     }
   }
 
@@ -274,8 +297,10 @@ public final class TcpServer implements NetworkTool {
         }
       }
     } catch (SocketTimeoutException ex) {
-      LOG.info("Idle timeout ({} ms) reached, closing connection {}",
-               config.timing().idleTimeoutMs(), client.getRemoteSocketAddress());
+      LOG.info(
+          "Idle timeout ({} ms) reached, closing connection {}",
+          config.timing().idleTimeoutMs(),
+          client.getRemoteSocketAddress());
     }
   }
 
@@ -296,8 +321,10 @@ public final class TcpServer implements NetworkTool {
   }
 
   private synchronized void startStdinPumpOnce() {
-    if (stdinPumpStarted || !config.io().readStdin() || config.handler().hasExec()
-            || config.transfer().isActive()) {
+    if (stdinPumpStarted
+        || !config.io().readStdin()
+        || config.handler().hasExec()
+        || config.transfer().isActive()) {
       return;
     }
     stdinPumpStarted = true;
@@ -307,7 +334,8 @@ public final class TcpServer implements NetworkTool {
   }
 
   private void pumpStdin() {
-    BufferedReader reader = new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+    BufferedReader reader =
+        new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
 
     try {
       String line;
@@ -338,7 +366,10 @@ public final class TcpServer implements NetworkTool {
       try {
         writeToClient(connection, payload);
       } catch (IOException ex) {
-        LOG.debug("Cannot write to client {}: {}", connection.socket.getRemoteSocketAddress(), ex.getMessage());
+        LOG.debug(
+            "Cannot write to client {}: {}",
+            connection.socket.getRemoteSocketAddress(),
+            ex.getMessage());
       }
     }
     sink.onData(Direction.OUT, payload, 0, payload.length);

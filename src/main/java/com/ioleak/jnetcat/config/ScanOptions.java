@@ -1,34 +1,39 @@
 package com.ioleak.jnetcat.config;
 
+import com.ioleak.jnetcat.format.ReportFormat;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-
-import com.ioleak.jnetcat.format.ReportFormat;
 
 /**
  * Nmap-style scan options ({@code --jn-nmap}, {@code --jn-service}, {@code --jn-scan-profile},
  * targets/exclusions and report export). Only valid in scan mode ({@code -z}).
  */
 public record ScanOptions(
-        boolean nmap,
-        boolean service,
-        ScanProfile profile,
-        List<String> targets,
-        List<String> exclude,
-        Path reportFile,
-        ReportFormat reportFormat,
-        boolean reverseDns) {
+    boolean nmap,
+    boolean service,
+    ScanProfile profile,
+    List<String> targets,
+    List<String> exclude,
+    Path reportFile,
+    ReportFormat reportFormat,
+    boolean reverseDns) {
 
-  public ScanOptions(boolean nmap, boolean service, ScanProfile profile, List<String> targets,
-                     List<String> exclude, Path reportFile, ReportFormat reportFormat) {
+  public ScanOptions(
+      boolean nmap,
+      boolean service,
+      ScanProfile profile,
+      List<String> targets,
+      List<String> exclude,
+      Path reportFile,
+      ReportFormat reportFormat) {
     this(nmap, service, profile, targets, exclude, reportFile, reportFormat, false);
   }
 
   public ScanOptions {
-    targets = cleanList(targets);
-    exclude = cleanList(exclude);
+    targets = List.copyOf(cleanList(targets));
+    exclude = List.copyOf(cleanList(exclude));
   }
 
   public static ScanOptions defaults() {
@@ -50,8 +55,14 @@ public record ScanOptions(
 
   /** True when any scan-only option is set (used to reject them outside scan mode). */
   public boolean hasOptions() {
-    return nmap || service || reverseDns || profile != null || !targets.isEmpty() || !exclude.isEmpty()
-            || reportFile != null || reportFormat != null;
+    return nmap
+        || service
+        || reverseDns
+        || profile != null
+        || !targets.isEmpty()
+        || !exclude.isEmpty()
+        || reportFile != null
+        || reportFormat != null;
   }
 
   public ScanProfile effectiveProfile() {
@@ -66,8 +77,9 @@ public record ScanOptions(
     if (reportFormat != null) {
       return reportFormat;
     }
-    if (reportFile != null && reportFile.getFileName() != null) {
-      String name = reportFile.getFileName().toString().toLowerCase(Locale.ROOT);
+    Path fileName = reportFile == null ? null : reportFile.getFileName();
+    if (fileName != null) {
+      String name = fileName.toString().toLowerCase(Locale.ROOT);
       if (name.endsWith(".json")) {
         return ReportFormat.JSON;
       }

@@ -14,22 +14,22 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Best-effort PTR lookups for scan reports ({@code --jn-reverse-dns}). Lookups run
- * concurrently on virtual threads with a total time budget; failures and timeouts yield
- * {@code null} (no PTR). A lookup that returns the numeric address itself means "no PTR".
+ * Best-effort PTR lookups for scan reports ({@code --jn-reverse-dns}). Lookups run concurrently on
+ * virtual threads with a total time budget; failures and timeouts yield {@code null} (no PTR). A
+ * lookup that returns the numeric address itself means "no PTR".
  */
 public final class ReverseDns {
 
   public static final int DEFAULT_TIMEOUT_MS = 1000;
 
-  private ReverseDns() {
-  }
+  private ReverseDns() {}
 
   /**
    * Resolves PTR names for the given addresses. The returned map has one entry per distinct
    * address; the value is the host name or {@code null} when unknown/timed out.
    */
-  public static Map<InetAddress, String> resolveAll(Collection<InetAddress> addresses, int timeoutMs) {
+  public static Map<InetAddress, String> resolveAll(
+      Collection<InetAddress> addresses, int timeoutMs) {
     Map<InetAddress, String> result = new HashMap<>();
     if (addresses == null || addresses.isEmpty()) {
       return result;

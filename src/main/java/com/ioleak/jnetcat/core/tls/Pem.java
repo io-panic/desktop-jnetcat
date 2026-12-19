@@ -20,16 +20,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Minimal PEM reader: X.509 certificate chains and unencrypted PKCS#8 private keys
- * ({@code -----BEGIN PRIVATE KEY-----}, RSA or EC).
+ * Minimal PEM reader: X.509 certificate chains and unencrypted PKCS#8 private keys ({@code
+ * -----BEGIN PRIVATE KEY-----}, RSA or EC).
  */
 public final class Pem {
 
-  private static final Pattern BLOCK = Pattern.compile(
-          "-----BEGIN ([A-Z0-9 ]+)-----\\s*(.*?)\\s*-----END \\1-----", Pattern.DOTALL);
+  private static final Pattern BLOCK =
+      Pattern.compile("-----BEGIN ([A-Z0-9 ]+)-----\\s*(.*?)\\s*-----END \\1-----", Pattern.DOTALL);
 
-  private Pem() {
-  }
+  private Pem() {}
 
   public static List<X509Certificate> readCertificates(Path file) throws IOException {
     String content = read(file);
@@ -37,7 +36,8 @@ public final class Pem {
 
     try {
       CertificateFactory factory = CertificateFactory.getInstance("X.509");
-      for (Certificate certificate : factory.generateCertificates(
+      for (Certificate certificate :
+          factory.generateCertificates(
               new ByteArrayInputStream(content.getBytes(StandardCharsets.US_ASCII)))) {
         if (certificate instanceof X509Certificate x509) {
           certificates.add(x509);
@@ -60,11 +60,15 @@ public final class Pem {
     while (matcher.find()) {
       String type = matcher.group(1).trim();
       if (type.equals("ENCRYPTED PRIVATE KEY")) {
-        throw new IOException("Encrypted private keys are not supported (" + file
+        throw new IOException(
+            "Encrypted private keys are not supported ("
+                + file
                 + "): decrypt it first (openssl pkcs8 -topk8 -nocrypt)");
       }
       if (type.equals("RSA PRIVATE KEY") || type.equals("EC PRIVATE KEY")) {
-        throw new IOException("PKCS#1/SEC1 private keys are not supported (" + file
+        throw new IOException(
+            "PKCS#1/SEC1 private keys are not supported ("
+                + file
                 + "): convert it to PKCS#8 (openssl pkcs8 -topk8 -nocrypt)");
       }
       if (type.equals("PRIVATE KEY")) {
@@ -74,7 +78,8 @@ public final class Pem {
           key = tryKeyFactory("EC", der);
         }
         if (key == null) {
-          throw new IOException("Unsupported private key algorithm in " + file + " (supported: RSA, EC)");
+          throw new IOException(
+              "Unsupported private key algorithm in " + file + " (supported: RSA, EC)");
         }
         return key;
       }

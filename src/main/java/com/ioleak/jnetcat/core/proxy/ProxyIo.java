@@ -11,8 +11,7 @@ import java.util.Base64;
 /** Low-level helpers shared by the proxy client and the proxy server (bounded reads). */
 public final class ProxyIo {
 
-  private ProxyIo() {
-  }
+  private ProxyIo() {}
 
   public static byte[] readFully(InputStream input, int length) throws IOException {
     byte[] buffer = new byte[length];
@@ -70,13 +69,15 @@ public final class ProxyIo {
   }
 
   public static String basicAuth(String username, String password) {
-    return Base64.getEncoder().encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
+    return Base64.getEncoder()
+        .encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
   }
 
   public static boolean constantTimeEquals(String first, String second) {
     if (first == null || second == null) {
       return false;
     }
-    return MessageDigest.isEqual(first.getBytes(StandardCharsets.UTF_8), second.getBytes(StandardCharsets.UTF_8));
+    return MessageDigest.isEqual(
+        first.getBytes(StandardCharsets.UTF_8), second.getBytes(StandardCharsets.UTF_8));
   }
 }
