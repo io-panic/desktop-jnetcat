@@ -13,8 +13,8 @@ import com.ioleak.jnetcat.format.HexOutput;
 
 /**
  * Build-time self-test run with the bundled {@code jlink} runtime (see pom.xml).
- * It exercises every third-party library path actually used at runtime: Log4j configuration,
- * Jackson profile parsing and the output formatters. Any missing JDK module or library fails here.
+ * It exercises every runtime code path: Log4j configuration, profile parsing and the output
+ * formatters. Any missing JDK module or library fails here.
  */
 public final class SelfTest {
 
@@ -28,7 +28,7 @@ public final class SelfTest {
       LOG.info("self-test: logging initialized");
 
       RunConfig.Builder builder = RunConfig.builder();
-      ProfileLoader.apply(Path.of("conf", "options.json"), builder);
+      ProfileLoader.apply(Path.of("conf", "options.properties"), builder);
       RunConfig config = builder.build();
 
       ByteArrayOutputStream out = new ByteArrayOutputStream();

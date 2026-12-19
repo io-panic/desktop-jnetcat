@@ -16,7 +16,6 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>21</maven.compiler.release>
     <log4j.version>2.26.1</log4j.version>
-    <jackson.version>2.23.1</jackson.version>
     <junit.version>5.14.5</junit.version>
     <dist.dir>${project.build.directory}/dist</dist.dir>
     <!-- Minimal JDK module set for the bundled runtime (validated by SelfTest at build time) -->
@@ -33,11 +32,6 @@
       <groupId>org.apache.logging.log4j</groupId>
       <artifactId>log4j-core</artifactId>
       <version>${log4j.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>com.fasterxml.jackson.core</groupId>
-      <artifactId>jackson-databind</artifactId>
-      <version>${jackson.version}</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

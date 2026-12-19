@@ -78,7 +78,7 @@ class JNetcatTest {
 
   @Test
   void run_missingProfile_returnsConfigError() {
-    Result result = run("-f", "does-not-exist.json", "127.0.0.1", "80");
+    Result result = run("-f", "does-not-exist.properties", "127.0.0.1", "80");
 
     assertEquals(1, result.code());
     assertTrue(result.err().contains("Profile file not found"), result.err());
