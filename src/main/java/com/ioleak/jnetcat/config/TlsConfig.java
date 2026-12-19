@@ -6,7 +6,9 @@ import java.util.List;
 
 /**
  * TLS options ({@code --ssl*}): certificate/key for the peer, trust file, verification, cipher
- * suites, SNI server name and ALPN protocols.
+ * suites, SNI server name and ALPN protocols. {@link #startTls()} is set when the TLS session is
+ * negotiated with a plaintext STARTTLS upgrade ({@code --jn-starttls smtp|imap|pop3|ldap}), which
+ * implies {@link #enabled()}.
  */
 public record TlsConfig(
     boolean enabled,
@@ -17,7 +19,8 @@ public record TlsConfig(
     List<String> ciphers,
     String serverName,
     List<String> alpn,
-    boolean info) {
+    boolean info,
+    StartTlsProtocol startTls) {
 
   public TlsConfig(
       boolean enabled,
@@ -28,13 +31,29 @@ public record TlsConfig(
       List<String> ciphers,
       String serverName,
       List<String> alpn) {
-    this(enabled, certFile, keyFile, trustFile, verify, ciphers, serverName, alpn, false);
+    this(enabled, certFile, keyFile, trustFile, verify, ciphers, serverName, alpn, false, null);
+  }
+
+  public TlsConfig(
+      boolean enabled,
+      Path certFile,
+      Path keyFile,
+      Path trustFile,
+      boolean verify,
+      List<String> ciphers,
+      String serverName,
+      List<String> alpn,
+      boolean info) {
+    this(enabled, certFile, keyFile, trustFile, verify, ciphers, serverName, alpn, info, null);
   }
 
   public TlsConfig {
     ciphers = List.copyOf(cleanList(ciphers));
     alpn = List.copyOf(cleanList(alpn));
     serverName = serverName == null || serverName.isBlank() ? null : serverName.trim();
+    if (startTls != null) {
+      enabled = true;
+    }
   }
 
   private static List<String> cleanList(List<String> values) {

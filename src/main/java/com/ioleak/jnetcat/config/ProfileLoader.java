@@ -106,7 +106,12 @@ public final class ProfileLoader {
           "forward",
           "proxy",
           "proxyType",
-          "proxyAuth");
+          "proxyAuth",
+          "startTls",
+          "unixSocket",
+          "pty",
+          "dns",
+          "dnsServer");
 
   private ProfileLoader() {}
 
@@ -278,6 +283,60 @@ public final class ProfileLoader {
     applyPing(properties, builder, profileFile);
     applyFilter(properties, builder, profileFile);
     applyPivot(properties, builder, profileFile);
+    applyTransport(properties, builder, profileFile);
+    applyDns(properties, builder, profileFile);
+  }
+
+  private static void applyTransport(
+      Properties properties, RunConfig.Builder builder, Path profileFile) {
+    if (has(properties, "startTls")) {
+      builder.startTls(enumValue(StartTlsProtocol.class, properties, "startTls", profileFile));
+    }
+    if (has(properties, "unixSocket")) {
+      builder.unixSocket(bool(properties, "unixSocket", profileFile));
+    }
+    if (has(properties, "pty")) {
+      builder.pty(bool(properties, "pty", profileFile));
+    }
+  }
+
+  private static void applyDns(Properties properties, RunConfig.Builder builder, Path profileFile) {
+    if (!has(properties, "dns") && !has(properties, "dnsServer")) {
+      return;
+    }
+    DnsRecordType type = null;
+    if (has(properties, "dns")) {
+      try {
+        type = DnsRecordType.parse(text(properties, "dns", profileFile));
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException(
+            "Invalid 'dns' in profile " + profileFile + ": " + ex.getMessage());
+      }
+      if (!has(properties, "mode")) {
+        builder.mode(Mode.DNS);
+      }
+    }
+    String serverHost = null;
+    Integer serverPort = null;
+    if (has(properties, "dnsServer")) {
+      try {
+        DnsOptions.Server server =
+            DnsOptions.parseServer(text(properties, "dnsServer", profileFile));
+        serverHost = server.host();
+        serverPort = server.port();
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException(
+            "Invalid 'dnsServer' in profile " + profileFile + ": " + ex.getMessage());
+      }
+    }
+    List<String> names = new ArrayList<>();
+    if (has(properties, "targets")) {
+      names.addAll(list(properties, "targets", profileFile));
+    }
+    if (has(properties, "host")) {
+      names.add(text(properties, "host", profileFile));
+    }
+    builder.dns(new DnsOptions(type, serverHost, serverPort, names));
   }
 
   private static void applyFilter(

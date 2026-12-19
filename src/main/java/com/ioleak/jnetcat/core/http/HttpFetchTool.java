@@ -28,19 +28,23 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
 
 /**
  * One-shot HTTP request ({@code --jn-curl <url>}): methods GET, HEAD, POST, PUT and any other
- * token, literal or file/stdin body, streamed response body to stdout or {@code -o}, optional
- * header output ({@code --include}, {@code --head}), redirects with a limit ({@code -L}) and a
- * status line on stderr (or in the output with {@code --include}). Built on the JDK {@code
+ * token, literal or file/stdin body, {@code -F/--form} multipart bodies, streamed response body to
+ * stdout or {@code -o}, optional header output ({@code --include}, {@code --head}), redirects with
+ * a limit ({@code -L}), Basic authentication ({@code --user}), cookies ({@code --cookie} sent,
+ * {@code --cookie-jar} written with the received {@code Set-Cookie} pairs) and a status line on
+ * stderr (or in the output with {@code --include}). Built on the JDK {@code
  * java.net.http.HttpClient}; the exit code is 0 when the last status is below 400 and 1 otherwise.
  */
 public final class HttpFetchTool {
@@ -48,9 +52,11 @@ public final class HttpFetchTool {
   private static final Log LOG = Log.of(HttpFetchTool.class);
   private static final int BUFFER_SIZE = 8192;
   private static final String CRLF = "\r\n";
+  private static final String BOUNDARY_PREFIX = "----jnetcat";
 
   private final RunConfig config;
   private final InputStream stdin;
+  private final Map<String, String> cookies = new LinkedHashMap<>();
 
   public HttpFetchTool(RunConfig config, InputStream stdin) {
     if (!config.isHttpClient()) {
@@ -74,10 +80,13 @@ public final class HttpFetchTool {
     if (body.kind() == HttpClientOptions.BodyKind.FILE && !Files.isRegularFile(body.file())) {
       throw new IOException("Data file not found: " + body.file());
     }
+    for (HttpClientOptions.Cookie cookie : options.cookies()) {
+      cookies.put(cookie.name(), cookie.value());
+    }
 
     HttpClient http = buildClient();
     try {
-      int status = execute(http, options, publisher(body), body.present(), out, err);
+      int status = execute(http, options, out, err);
       return status >= 400 ? 1 : 0;
     } finally {
       Io.closeQuietly(http::shutdownNow);
@@ -140,23 +149,81 @@ public final class HttpFetchTool {
     };
   }
 
-  private int execute(
-      HttpClient http,
-      HttpClientOptions options,
-      HttpRequest.BodyPublisher initialPublisher,
-      boolean initialBodyPresent,
-      PrintStream out,
-      PrintStream err)
+  private static String newBoundary() {
+    return BOUNDARY_PREFIX + UUID.randomUUID().toString().replace("-", "");
+  }
+
+  /** Builds the streamed {@code multipart/form-data} body from the {@code -F/--form} fields. */
+  private static HttpRequest.BodyPublisher multipartPublisher(
+      List<HttpClientOptions.FormPart> parts, String boundary) throws IOException {
+    List<HttpRequest.BodyPublisher> publishers = new ArrayList<>();
+    for (HttpClientOptions.FormPart part : parts) {
+      StringBuilder head = new StringBuilder();
+      head.append("--").append(boundary).append(CRLF);
+      head.append("Content-Disposition: form-data; name=\"")
+          .append(escapeQuoted(part.name()))
+          .append('"');
+      if (part.isFile()) {
+        Path fileNamePath = part.file().getFileName();
+        String fileName = fileNamePath == null ? "file" : fileNamePath.toString();
+        head.append("; filename=\"")
+            .append(escapeQuoted(sanitizeFileName(fileName)))
+            .append('"')
+            .append(CRLF);
+        head.append("Content-Type: ").append(MimeTypes.forFileName(fileName)).append(CRLF);
+        head.append(CRLF);
+        publishers.add(
+            HttpRequest.BodyPublishers.ofByteArray(
+                head.toString().getBytes(StandardCharsets.UTF_8)));
+        publishers.add(HttpRequest.BodyPublishers.ofFile(part.file()));
+        publishers.add(
+            HttpRequest.BodyPublishers.ofByteArray(CRLF.getBytes(StandardCharsets.US_ASCII)));
+      } else {
+        head.append(CRLF).append(CRLF);
+        publishers.add(
+            HttpRequest.BodyPublishers.ofByteArray(
+                head.toString().getBytes(StandardCharsets.UTF_8)));
+        publishers.add(HttpRequest.BodyPublishers.ofString(part.value(), StandardCharsets.UTF_8));
+        publishers.add(
+            HttpRequest.BodyPublishers.ofByteArray(CRLF.getBytes(StandardCharsets.US_ASCII)));
+      }
+    }
+    publishers.add(
+        HttpRequest.BodyPublishers.ofString(
+            "--" + boundary + "--" + CRLF, StandardCharsets.US_ASCII));
+    return HttpRequest.BodyPublishers.concat(publishers.toArray(HttpRequest.BodyPublisher[]::new));
+  }
+
+  private static String escapeQuoted(String text) {
+    return text.replace("\\", "\\\\").replace("\"", "\\\"");
+  }
+
+  private static String sanitizeFileName(String name) {
+    StringBuilder result = new StringBuilder(name.length());
+    for (int index = 0; index < name.length(); index++) {
+      char value = name.charAt(index);
+      result.append(value < 0x20 || value == 0x7f ? '_' : value);
+    }
+    return result.toString();
+  }
+
+  private int execute(HttpClient http, HttpClientOptions options, PrintStream out, PrintStream err)
       throws IOException {
     URI uri = options.url();
     String method = options.method();
-    HttpRequest.BodyPublisher publisher = initialPublisher;
-    boolean bodyPresent = initialBodyPresent;
+    boolean multipart = !options.formParts().isEmpty();
+    String boundary = multipart ? newBoundary() : null;
+    HttpRequest.BodyPublisher publisher =
+        multipart ? multipartPublisher(options.formParts(), boundary) : publisher(options.body());
+    boolean bodyPresent = multipart || options.body().present();
+    boolean sendAuthorization = options.user() != null;
     List<HttpClientOptions.Header> headers = new ArrayList<>(options.headers());
     int redirects = 0;
 
     while (true) {
-      HttpRequest request = buildRequest(uri, method, headers, options, publisher, bodyPresent);
+      HttpRequest request =
+          buildRequest(
+              uri, method, headers, options, publisher, bodyPresent, boundary, sendAuthorization);
       HttpResponse<InputStream> response;
       try {
         response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
@@ -185,6 +252,9 @@ public final class HttpFetchTool {
         throw new IOException("HTTP request to " + uri + " interrupted", ex);
       }
 
+      recordCookies(response);
+      writeCookieJar(options);
+
       int status = response.statusCode();
       String statusLine = statusLine(response);
       LOG.debug("{} {} -> {}", method, uri, statusLine);
@@ -198,6 +268,7 @@ public final class HttpFetchTool {
         URI next = resolveRedirect(uri, location);
         if (!sameOrigin(uri, next)) {
           headers.removeIf(header -> header.name().equalsIgnoreCase("Authorization"));
+          sendAuthorization = false;
         }
         if (dropsBody(status, method)) {
           if (!"HEAD".equals(method)) {
@@ -205,6 +276,8 @@ public final class HttpFetchTool {
           }
           publisher = HttpRequest.BodyPublishers.noBody();
           bodyPresent = false;
+          multipart = false;
+          boundary = null;
           headers.removeIf(header -> header.name().equalsIgnoreCase("Content-Type"));
         }
         LOG.debug("Redirect {} {} -> {}", status, uri, next);
@@ -224,28 +297,46 @@ public final class HttpFetchTool {
       List<HttpClientOptions.Header> headers,
       HttpClientOptions options,
       HttpRequest.BodyPublisher publisher,
-      boolean bodyPresent) {
+      boolean bodyPresent,
+      String boundary,
+      boolean sendAuthorization) {
     HttpRequest.Builder builder = HttpRequest.newBuilder(uri);
     if (options.timeout() != null) {
       builder.timeout(options.timeout());
     }
-    for (HttpClientOptions.Header header : effectiveHeaders(headers, bodyPresent)) {
+    for (HttpClientOptions.Header header :
+        effectiveHeaders(headers, options, bodyPresent, boundary, sendAuthorization)) {
       builder.header(header.name(), header.value());
     }
     return builder.method(method, publisher).build();
   }
 
-  private static List<HttpClientOptions.Header> effectiveHeaders(
-      List<HttpClientOptions.Header> custom, boolean bodyPresent) {
+  private List<HttpClientOptions.Header> effectiveHeaders(
+      List<HttpClientOptions.Header> custom,
+      HttpClientOptions options,
+      boolean bodyPresent,
+      String boundary,
+      boolean sendAuthorization) {
     Map<String, HttpClientOptions.Header> defaults = new LinkedHashMap<>();
     defaults.put(
         "user-agent", new HttpClientOptions.Header("User-Agent", "jnetcat/" + JNetcat.version()));
     defaults.put("accept", new HttpClientOptions.Header("Accept", "*/*"));
     defaults.put("accept-encoding", new HttpClientOptions.Header("Accept-Encoding", "identity"));
     if (bodyPresent) {
+      String contentType =
+          boundary != null
+              ? "multipart/form-data; boundary=" + boundary
+              : "application/x-www-form-urlencoded";
+      defaults.put("content-type", new HttpClientOptions.Header("Content-Type", contentType));
+    }
+    if (sendAuthorization && options.user() != null) {
+      String encoded =
+          Base64.getEncoder().encodeToString(options.user().getBytes(StandardCharsets.UTF_8));
       defaults.put(
-          "content-type",
-          new HttpClientOptions.Header("Content-Type", "application/x-www-form-urlencoded"));
+          "authorization", new HttpClientOptions.Header("Authorization", "Basic " + encoded));
+    }
+    if (!cookies.isEmpty()) {
+      defaults.put("cookie", new HttpClientOptions.Header("Cookie", cookieHeaderValue()));
     }
     for (HttpClientOptions.Header header : custom) {
       defaults.remove(header.name().toLowerCase(Locale.ROOT));
@@ -253,6 +344,77 @@ public final class HttpFetchTool {
     List<HttpClientOptions.Header> result = new ArrayList<>(defaults.values());
     result.addAll(custom);
     return result;
+  }
+
+  private String cookieHeaderValue() {
+    StringBuilder value = new StringBuilder();
+    for (Map.Entry<String, String> entry : cookies.entrySet()) {
+      if (value.length() > 0) {
+        value.append("; ");
+      }
+      value.append(entry.getKey()).append('=').append(entry.getValue());
+    }
+    return value.toString();
+  }
+
+  /**
+   * Merges the response {@code Set-Cookie} headers into the cookie store: one flat {@code
+   * name=value} pair per header (no domain/path scoping); {@code Max-Age=0} or a negative value
+   * removes the cookie.
+   */
+  private void recordCookies(HttpResponse<?> response) {
+    for (String setCookie : response.headers().allValues("Set-Cookie")) {
+      String pair = setCookie;
+      String attributes = "";
+      int semicolon = pair.indexOf(';');
+      if (semicolon >= 0) {
+        attributes = pair.substring(semicolon + 1);
+        pair = pair.substring(0, semicolon);
+      }
+      int equals = pair.indexOf('=');
+      if (equals <= 0) {
+        continue;
+      }
+      String name = pair.substring(0, equals).trim();
+      String value = pair.substring(equals + 1).trim();
+      if (name.isEmpty()) {
+        continue;
+      }
+      if (isCookieDeletion(attributes)) {
+        cookies.remove(name);
+      } else {
+        cookies.put(name, value);
+      }
+    }
+  }
+
+  private static boolean isCookieDeletion(String attributes) {
+    for (String attribute : attributes.split(";")) {
+      String trimmed = attribute.trim();
+      if (trimmed.regionMatches(true, 0, "max-age=", 0, 8)) {
+        try {
+          return Long.parseLong(trimmed.substring(8).trim()) <= 0;
+        } catch (NumberFormatException ex) {
+          return false;
+        }
+      }
+    }
+    return false;
+  }
+
+  private void writeCookieJar(HttpClientOptions options) throws IOException {
+    if (options.cookieJar() == null) {
+      return;
+    }
+    StringBuilder text = new StringBuilder();
+    for (Map.Entry<String, String> entry : cookies.entrySet()) {
+      text.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+    }
+    try (OutputStream file = Io.openOutput(options.cookieJar(), false)) {
+      file.write(text.toString().getBytes(StandardCharsets.UTF_8));
+      file.flush();
+    }
+    LOG.debug("Wrote {} cookie(s) to {}", cookies.size(), options.cookieJar());
   }
 
   private void writeResponse(

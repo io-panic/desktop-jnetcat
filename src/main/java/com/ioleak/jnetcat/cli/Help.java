@@ -12,10 +12,12 @@ public final class Help {
 
         Usage:
           jnc [options] [host] [port]     connect as a client (-z: port scan, ranges and lists allowed)
-          jnc -l [options] <port>         listen as a server
+          jnc -U [options] <path>         connect to a Unix domain socket
+          jnc -l [options] <port>         listen as a server (with -U: -lU <socket path>)
           jnc --jn-http [options] [port]  serve the current directory over HTTP (static files)
           jnc --jn-curl [options] <url>   issue one HTTP request (curl-like subset)
           jnc --jn-ping [options] <target...>  TCP connect benchmark / watchdog (latency ranking)
+          jnc --jn-dns <type> [name...]   one-shot DNS query (A, AAAA, MX, TXT, NS, PTR, SOA, CNAME, ANY, AXFR)
           jnc --jn-hash <algo> [file...]  hash files or stdin (md5, sha1, sha256, sha384, sha512)
           jnc --jn-encode <fmt> [file]    encode base64, base64url or hex (--jn-decode reverses)
           jnc --jn-hexdump [file]         hexdump a file or stdin (ASCII column left, hex right)
@@ -24,6 +26,7 @@ public final class Help {
           -4, --ipv4                  IPv4 addresses only
           -6, --ipv6                  IPv6 addresses only
           -l, --listen                bind and listen for incoming connections
+          -U, --unixsock              use a Unix domain socket: the positional argument is the socket path
           -k, --keep-open             listen mode: accept multiple connections concurrently (default: one)
           -m, --max-conns <n>         listen mode: maximum simultaneous connections (requires -k, default 100)
           -u, --udp                   use UDP instead of TCP
@@ -45,6 +48,8 @@ public final class Help {
           -C, --crlf                  use CRLF for end-of-line sequence
           -e, --exec <command>        run a program connected to the socket
           -c, --sh-exec <command>     run a shell command connected to the socket
+              --jn-pty                with -e/-c: run the command on a pseudo-terminal via the OS
+                                      script utility (Unix only; interactive prompts and Ctrl+C)
           -o, --output <file>         dump session data (in and out) to a file
           -x, --hex-dump <file>       dump session data (in and out) as hex to a file
               --append-output         append to -o/-x files instead of truncating them
@@ -62,6 +67,8 @@ public final class Help {
               --ssl-servername <name> SNI server name, also used for host name verification
               --ssl-alpn <list>       comma separated ALPN protocols (e.g. h2,http/1.1)
               --jn-tls-info           with --ssl: log protocol, cipher, ALPN and peer certificate
+              --jn-starttls <proto>   client: negotiate STARTTLS before the TLS handshake
+                                      (smtp, imap, pop3 or ldap); the --ssl-* options apply
               --proxy <host:port>     connect through an HTTP or SOCKS5 proxy (client and scan modes)
               --proxy-type <type>     proxy type: http (default) or socks5 (socks4 not supported)
               --proxy-auth <user:pass> credentials for --proxy <host:port> or --jn-proxy-server
@@ -123,10 +130,15 @@ public final class Help {
                                       column on the left, hex bytes on the right
               --jn-forward <local>=<host>:<port>  TCP relay (repeatable): listen on <local> (port or
                                       addr:port) and forward every client to <host>:<port>; -m, -w, -i,
-                                      --allow/--deny and --jn-bind apply (plain TCP)
-              --jn-proxy-server <port> run a SOCKS5 + HTTP CONNECT proxy on <port> (multi-client like
-                                      -k; --proxy-auth requires authentication; --ssl with
-                                      --ssl-cert/--ssl-key serves TLS)
+                                      --allow/--deny and --jn-bind apply (plain TCP). With -u the relay
+                                      is UDP: one upstream socket per client, sessions end after -i
+              --jn-proxy-server <port> run a SOCKS5 (CONNECT + UDP ASSOCIATE) + HTTP CONNECT proxy
+                                      on <port> (multi-client like -k; --proxy-auth requires
+                                      authentication; --ssl with --ssl-cert/--ssl-key serves TLS)
+              --jn-dns <type>         DNS query mode: query type A, AAAA, MX, TXT, NS, PTR, SOA,
+                                      CNAME, ANY or AXFR for every positional name; prints one
+                                      tab-separated line per record (name ttl class type data)
+              --jn-dns-server <h[:p]> DNS server for --jn-dns (default: system resolver, port 53)
           -f, --jn-profile <file>     load defaults from a .properties profile
 
         Listen mode reads stdin and sends its lines to connected clients (all of them with -k);
@@ -144,6 +156,10 @@ public final class Help {
           --data-binary <...>     same as --data (binary-safe alias)
           -H, --header 'N: v'     extra request header (repeatable); Host, Connection, Content-Length,
                                   Expect, Upgrade and Transfer-Encoding are managed by the client
+          --user <user:pass>      Basic authentication (Authorization header; not with -H Authorization)
+          --cookie <n=v[; n=v]>   Cookie header value; @file reads name=value lines (repeatable)
+          --cookie-jar <file>     write the cookies received (Set-Cookie) as name=value lines
+          -F, --form <n=v|n=@f>   multipart/form-data field or file upload (repeatable, default POST)
           --include               write the status line and response headers before the body
           --head                  send HEAD and print the status line and headers (implies --include)
           --silent                do not print the status line on stderr (errors are still printed)
@@ -186,26 +202,39 @@ public final class Help {
         Local only: all network options (-u, -l, --ssl, --proxy, -e/-c, --jn-* network modes...)
         are rejected. Exit codes: 0 success, 1 error (network, usage, configuration, mismatch).
 
-        Pivoting: jnc --jn-forward 8080=10.0.0.5:80 relays TCP clients to a fixed target;
-        jnc --jn-proxy-server 1080 --jn-bind 127.0.0.1 serves SOCKS5 and HTTP CONNECT on one
-        port (--proxy-auth user:pass enables authentication, --ssl encrypts the listener);
-        --proxy <host:port> tunnels a client or scan connection through an HTTP CONNECT or
-        SOCKS5 proxy (with --proxy-type socks5).
+        Pivoting: jnc --jn-forward 8080=10.0.0.5:80 relays TCP clients to a fixed target (with -u:
+        UDP datagrams); jnc --jn-proxy-server 1080 --jn-bind 127.0.0.1 serves SOCKS5 (CONNECT and
+        UDP ASSOCIATE) and HTTP CONNECT on one port (--proxy-auth user:pass enables authentication,
+        --ssl encrypts the listener); --proxy <host:port> tunnels a client or scan connection
+        through an HTTP CONNECT or SOCKS5 proxy (with --proxy-type socks5).
+
+        Unix domain sockets (-U/--unixsock): jnc -U /tmp/app.sock (client) or jnc -lU /tmp/app.sock
+        (server, -k and -m supported); the socket file is removed when the server stops.
+
+        STARTTLS (--jn-starttls smtp|imap|pop3|ldap): the client negotiates the plaintext upgrade
+        (EHLO+STARTTLS, a001 STARTTLS, STLS or the LDAP StartTLS extended request) and then runs
+        the TLS handshake with the usual --ssl-* options; --ssl itself is implied.
+
+        DNS (--jn-dns <type> [name...]): UDP query (TCP retry when truncated), one tab-separated
+        line per record; --jn-dns-server defaults to the system resolver. AXFR uses TCP and prints
+        every record of the zone transfer. -o writes the lines to a file.
 
         Time values are in seconds; append ms, s, m or h (e.g. 500ms, 2m).
         Options may be grouped (-zv) and values attached (-w5, -p8080, --wait=5).
         Precedence: built-in defaults < profile file < command line.
 
-        Not supported: -t/--telnet, -U/--unixsock, --sctp, source routing (-g/-G), -M (TTL),
-        -T (TOS); SOCKS4 proxies, SOCKS5 UDP ASSOCIATE, HTTP proxy non-CONNECT requests,
-        reverse tunnels, TLS on forward legs; nmap SYN/FIN/Xmas/NULL scans, OS detection,
-        NSE scripts and raw sockets. In HTTP request mode (--jn-curl): -4/-6, -n, -s/-p source
-        binding, SOCKS5 proxies, gzip decoding (Accept-Encoding: identity is sent) and the Ncat
-        options not listed above.
+        Not supported: -t/--telnet, --sctp, source routing (-g/-G), -M (TTL), -T (TOS);
+        SOCKS4 proxies, HTTP proxy non-CONNECT requests, reverse tunnels, TLS on forward legs;
+        nmap SYN/FIN/Xmas/NULL scans, OS detection, NSE scripts and raw sockets. In HTTP request
+        mode (--jn-curl): -4/-6, -n, -s/-p source binding, SOCKS5 proxies, gzip decoding
+        (Accept-Encoding: identity is sent) and the Ncat options not listed above. Unix sockets
+        (-U) do not support --ssl, --proxy, -e/-c, --allow/--deny, -s/-p, -4/-6, -i or the http
+        handler.
         Note: -m is --max-conns as in Ncat (not the OpenBSD minttl option).
 
         Exit codes: 0 success, 1 error (network, usage or configuration, scan with no open port,
-        HTTP request mode with a 4xx/5xx final status).
+        DNS query error, --jn-pty failure, HTTP request mode with a 4xx/5xx final status, ping
+        with no reachable target, filter hash mismatch).
         """
         .formatted(version, PortServices.size());
   }

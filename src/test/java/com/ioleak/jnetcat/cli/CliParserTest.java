@@ -200,10 +200,18 @@ class CliParserTest {
             .getMessage()
             .contains("not supported"));
     assertTrue(
-        assertThrows(
-                CliException.class, () -> parser.parse(new String[] {"-l", "-U", "/tmp/s", "9000"}))
+        assertThrows(CliException.class, () -> parser.parse(new String[] {"--sctp", "h", "443"}))
             .getMessage()
             .contains("not supported"));
+  }
+
+  @Test
+  void parse_unixsockFlag_setsUnixMode() {
+    CliOptions options = parser.parse(new String[] {"-l", "-U", "/tmp/jnc.sock"});
+
+    assertTrue(options.unixSocket());
+    assertEquals(Mode.SERVER, options.mode());
+    assertEquals(List.of("/tmp/jnc.sock"), options.positionals());
   }
 
   @Test

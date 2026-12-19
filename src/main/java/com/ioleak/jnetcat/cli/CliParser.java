@@ -2,6 +2,7 @@ package com.ioleak.jnetcat.cli;
 
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.CodecFormat;
+import com.ioleak.jnetcat.config.DnsRecordType;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.ForwardSpec;
 import com.ioleak.jnetcat.config.HashAlgorithm;
@@ -12,6 +13,7 @@ import com.ioleak.jnetcat.config.ProxyConfig;
 import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
+import com.ioleak.jnetcat.config.StartTlsProtocol;
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.DurationParser;
@@ -43,7 +45,6 @@ public final class CliParser {
           "--chat",
           "--xml",
           "--sctp",
-          "--unixsock",
           "--max-conns");
 
   static {
@@ -85,6 +86,9 @@ public final class CliParser {
     flag("--jn-ping-loop", "ping-loop");
     flag("--jn-ping-stop-on-up", "ping-stop-on-up");
     flag("--jn-reverse-dns", "reverse-dns");
+    flag("-U", "unixsock");
+    flag("--unixsock", "unixsock");
+    flag("--jn-pty", "pty");
     flag("-N", "legacy-shutdown");
     flag("--no-shutdown", "no-shutdown");
     flag("--recv-only", "recv-only");
@@ -173,10 +177,17 @@ public final class CliParser {
     value("--max-redirs", "http-max-redirs");
     value("--timeout", "http-timeout");
     value("--cacert", "ssl-trustfile");
+    value("--jn-starttls", "jn-starttls");
+    value("--jn-dns", "jn-dns");
+    value("--jn-dns-server", "jn-dns-server");
+    value("--user", "http-user");
+    value("--cookie", "http-cookie");
+    value("--cookie-jar", "http-cookie-jar");
+    value("--form", "http-form");
+    value("-F", "http-form");
 
     unsupported("-t", "telnet negotiation");
     unsupported("--telnet", "telnet negotiation");
-    unsupported("-U", "Unix domain sockets");
     unsupported("-g", "source routing");
     unsupported("-G", "source routing");
     unsupported("-M", "TTL");
@@ -274,6 +285,15 @@ public final class CliParser {
     CodecFormat decodeFormat;
     boolean hexdump;
     List<ForwardSpec> forwards = new ArrayList<>();
+    StartTlsProtocol startTls;
+    boolean unixSocket;
+    boolean pty;
+    DnsRecordType dnsType;
+    String dnsServer;
+    String httpUser;
+    List<String> httpCookies = new ArrayList<>();
+    String httpCookieJar;
+    List<String> httpForms = new ArrayList<>();
     Integer proxyServerPort;
     String proxyHost;
     Integer proxyPort;
@@ -482,7 +502,16 @@ public final class CliParser {
         state.hashCheck,
         state.encodeFormat,
         state.decodeFormat,
-        state.hexdump);
+        state.hexdump,
+        state.startTls,
+        state.unixSocket,
+        state.pty,
+        state.dnsType,
+        state.dnsServer,
+        state.httpUser,
+        state.httpCookies.isEmpty() ? null : state.httpCookies,
+        state.httpCookieJar,
+        state.httpForms.isEmpty() ? null : state.httpForms);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -540,6 +569,8 @@ public final class CliParser {
       case "ping-loop" -> state.pingLoop = true;
       case "ping-stop-on-up" -> state.pingStopOnUp = true;
       case "reverse-dns" -> state.reverseDns = true;
+      case "unixsock" -> state.unixSocket = true;
+      case "pty" -> state.pty = true;
       case "legacy-shutdown" -> {
         // -N: shutting down on EOF is already the default (as in Ncat)
       }
@@ -687,6 +718,16 @@ public final class CliParser {
       case "http-header" -> state.httpHeaders.add(requireText(value, "-H/--header"));
       case "http-max-redirs" -> state.httpMaxRedirs = parseInt(value, "--max-redirs", 0, 100);
       case "http-timeout" -> state.httpTimeout = duration(value, "--timeout");
+      case "jn-starttls" -> state.startTls = parseStartTls(value);
+      case "jn-dns" -> {
+        setMode(state, Mode.DNS, "--jn-dns");
+        state.dnsType = parseDnsType(value);
+      }
+      case "jn-dns-server" -> state.dnsServer = requireText(value, "--jn-dns-server");
+      case "http-user" -> state.httpUser = requireText(value, "--user");
+      case "http-cookie" -> state.httpCookies.add(requireText(value, "--cookie"));
+      case "http-cookie-jar" -> state.httpCookieJar = requireText(value, "--cookie-jar");
+      case "http-form" -> state.httpForms.add(requireText(value, "-F/--form"));
       default -> throw new IllegalStateException("Unhandled option " + key);
     }
   }
@@ -800,6 +841,22 @@ public final class CliParser {
       return ProxyType.parse(value);
     } catch (IllegalArgumentException ex) {
       throw new CliException("Invalid value for --proxy-type: " + ex.getMessage());
+    }
+  }
+
+  private static StartTlsProtocol parseStartTls(String value) {
+    try {
+      return StartTlsProtocol.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException("Invalid value for --jn-starttls: " + ex.getMessage());
+    }
+  }
+
+  private static DnsRecordType parseDnsType(String value) {
+    try {
+      return DnsRecordType.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException("Invalid value for --jn-dns: " + ex.getMessage());
     }
   }
 

@@ -12,8 +12,10 @@ import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ScanOptions;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.dns.DnsTool;
 import com.ioleak.jnetcat.core.filter.FilterTool;
 import com.ioleak.jnetcat.core.forward.TcpForwarder;
+import com.ioleak.jnetcat.core.forward.UdpForwarder;
 import com.ioleak.jnetcat.core.http.HttpFetchTool;
 import com.ioleak.jnetcat.core.http.HttpFileServer;
 import com.ioleak.jnetcat.core.ping.IcmpPinger;
@@ -23,6 +25,7 @@ import com.ioleak.jnetcat.core.ping.TcpPinger;
 import com.ioleak.jnetcat.core.ping.report.PingCsvReport;
 import com.ioleak.jnetcat.core.ping.report.PingJsonReport;
 import com.ioleak.jnetcat.core.ping.report.PingTextReport;
+import com.ioleak.jnetcat.core.process.PtyCommand;
 import com.ioleak.jnetcat.core.proxy.ProxyServer;
 import com.ioleak.jnetcat.core.scan.PortScanner;
 import com.ioleak.jnetcat.core.scan.ScanResult;
@@ -33,6 +36,8 @@ import com.ioleak.jnetcat.core.tcp.TcpClient;
 import com.ioleak.jnetcat.core.tcp.TcpServer;
 import com.ioleak.jnetcat.core.udp.UdpClient;
 import com.ioleak.jnetcat.core.udp.UdpServer;
+import com.ioleak.jnetcat.core.unix.UnixClient;
+import com.ioleak.jnetcat.core.unix.UnixServer;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.format.OutputSinks;
 import com.ioleak.jnetcat.format.ReportFormat;
@@ -49,7 +54,7 @@ import java.util.List;
 public final class JNetcat {
 
   private static final Log LOG = Log.of(JNetcat.class);
-  private static final String DEV_VERSION = "2.3.4-dev";
+  private static final String DEV_VERSION = "2.4.0-dev";
 
   private JNetcat() {}
 
@@ -116,6 +121,10 @@ public final class JNetcat {
       return runFilter(config, out, err, stdin);
     }
 
+    if (config.isDns()) {
+      return runDns(config, out, err);
+    }
+
     OutputSink sink;
     try {
       sink = OutputSinks.create(config.output(), out);
@@ -129,6 +138,9 @@ public final class JNetcat {
       tool =
           switch (config.mode()) {
             case SERVER -> {
+              if (config.endpoint().unix()) {
+                yield UnixServer.bind(config, sink, stdin);
+              }
               if (config.handler().kind() == ServerKind.HTTP) {
                 yield HttpFileServer.bind(config);
               }
@@ -136,11 +148,18 @@ public final class JNetcat {
                   ? TcpServer.bind(config, sink, stdin)
                   : UdpServer.bind(config, sink, stdin);
             }
-            case CLIENT ->
+            case CLIENT -> {
+              if (config.endpoint().unix()) {
+                yield UnixClient.open(config, sink, stdin);
+              }
+              yield config.protocol() == Protocol.TCP
+                  ? new TcpClient(config, sink, stdin)
+                  : UdpClient.open(config, sink, stdin);
+            }
+            case FORWARD ->
                 config.protocol() == Protocol.TCP
-                    ? new TcpClient(config, sink, stdin)
-                    : UdpClient.open(config, sink, stdin);
-            case FORWARD -> TcpForwarder.bind(config);
+                    ? TcpForwarder.bind(config)
+                    : UdpForwarder.bind(config);
             case PROXY -> ProxyServer.bind(config);
             case SCAN ->
                 throw new IllegalStateException("Scan mode is handled before creating a tool");
@@ -151,6 +170,8 @@ public final class JNetcat {
                 throw new IllegalStateException("Ping mode is handled before creating a tool");
             case FILTER ->
                 throw new IllegalStateException("Filter mode is handled before creating a tool");
+            case DNS ->
+                throw new IllegalStateException("DNS mode is handled before creating a tool");
           };
     } catch (IOException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
@@ -259,6 +280,17 @@ public final class JNetcat {
     }
   }
 
+  private static int runDns(RunConfig config, PrintStream out, PrintStream err) {
+    DnsTool tool = new DnsTool(config);
+    try {
+      return tool.execute(out, err);
+    } catch (IOException | IllegalArgumentException ex) {
+      err.println("error: " + ex.getMessage());
+      LOG.debug("DNS tool failed", ex);
+      return 1;
+    }
+  }
+
   private static int runPing(RunConfig config, PrintStream out, PrintStream err) {
     Pinger pinger = config.ping().icmp() ? new IcmpPinger(config) : new TcpPinger(config);
     try {
@@ -345,6 +377,18 @@ public final class JNetcat {
         && config.http().body().kind() == HttpClientOptions.BodyKind.FILE
         && !Files.isRegularFile(config.http().body().file())) {
       throw new IllegalArgumentException("Data file not found: " + config.http().body().file());
+    }
+    if (config.isHttpClient()) {
+      for (HttpClientOptions.FormPart part : config.http().formParts()) {
+        if (part.isFile() && !Files.isRegularFile(part.file())) {
+          throw new IllegalArgumentException("Form file not found: " + part.file());
+        }
+      }
+    }
+    if (config.handler().pty() && !PtyCommand.supported()) {
+      throw new IllegalArgumentException(
+          "--jn-pty is only supported on Unix (it uses the OS 'script' utility; Windows has no pty"
+              + " helper)");
     }
     if (config.isServer() && config.handler().kind() == ServerKind.QUOTE) {
       Path quotesFile = config.effectiveQuotesFile();

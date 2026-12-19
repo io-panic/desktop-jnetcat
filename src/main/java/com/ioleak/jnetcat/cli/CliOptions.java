@@ -3,6 +3,8 @@ package com.ioleak.jnetcat.cli;
 import com.ioleak.jnetcat.config.AccessPolicy;
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.CodecFormat;
+import com.ioleak.jnetcat.config.DnsOptions;
+import com.ioleak.jnetcat.config.DnsRecordType;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.ForwardSpec;
 import com.ioleak.jnetcat.config.HashAlgorithm;
@@ -14,6 +16,7 @@ import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
+import com.ioleak.jnetcat.config.StartTlsProtocol;
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.HostTemplate;
@@ -124,7 +127,16 @@ public record CliOptions(
     String hashCheck,
     CodecFormat encodeFormat,
     CodecFormat decodeFormat,
-    boolean hexdump) {
+    boolean hexdump,
+    StartTlsProtocol startTls,
+    boolean unixSocket,
+    boolean pty,
+    DnsRecordType dnsType,
+    String dnsServer,
+    String httpUser,
+    List<String> httpCookies,
+    String httpCookieJar,
+    List<String> httpForms) {
 
   private static final int DEFAULT_NMAP_TOP_PORTS = 100;
 
@@ -138,6 +150,8 @@ public record CliOptions(
     positionals = positionals == null ? List.of() : List.copyOf(positionals);
     httpData = httpData == null ? null : List.copyOf(httpData);
     httpHeaders = httpHeaders == null ? null : List.copyOf(httpHeaders);
+    httpCookies = httpCookies == null ? null : List.copyOf(httpCookies);
+    httpForms = httpForms == null ? null : List.copyOf(httpForms);
   }
 
   /**
@@ -350,6 +364,15 @@ public record CliOptions(
     if (hexdump) {
       builder.hexdump(true);
     }
+    if (startTls != null) {
+      builder.startTls(startTls);
+    }
+    if (unixSocket) {
+      builder.unixSocket(true);
+    }
+    if (pty) {
+      builder.pty(true);
+    }
     if (!forwards.isEmpty()) {
       builder.forwards(forwards);
     }
@@ -371,11 +394,17 @@ public record CliOptions(
     }
 
     if (bindHost != null) {
+      if (unixSocket) {
+        throw new CliException("--jn-bind is not supported with -U/--unixsock");
+      }
       if (!builder.mode().isListener()) {
         throw new CliException(
             "--jn-bind is only valid in listen mode (-l), forward mode or proxy mode");
       }
       builder.host(bindHost);
+    }
+    if (unixSocket && sourcePort != null) {
+      throw new CliException("-p/--source-port is not supported with -U/--unixsock");
     }
 
     Mode effectiveMode = builder.mode();
@@ -390,6 +419,13 @@ public record CliOptions(
     if (effectiveMode == Mode.FILTER) {
       applyFilterOptions(builder);
       return;
+    }
+    if (effectiveMode == Mode.DNS) {
+      applyDnsOptions(builder);
+      return;
+    }
+    if (dnsServer != null) {
+      throw new CliException("Option --jn-dns-server requires --jn-dns <type>");
     }
     boolean nmapMode = builder.isScanNmap();
     if ((exclude != null || targetFile != null) && !(nmapMode || pingMode)) {
@@ -502,6 +538,195 @@ public record CliOptions(
   private void applyFilterOptions(RunConfig.Builder builder) {
     rejectUnsupportedOptions(false);
     builder.filterInputs(positionals);
+  }
+
+  private void applyDnsOptions(RunConfig.Builder builder) {
+    rejectDnsUnsupported();
+    DnsOptions.Server server = null;
+    if (dnsServer != null) {
+      try {
+        server = DnsOptions.parseServer(dnsServer);
+      } catch (IllegalArgumentException ex) {
+        throw new CliException(ex.getMessage());
+      }
+    }
+    try {
+      builder.dns(
+          new DnsOptions(
+              dnsType,
+              server == null ? null : server.host(),
+              server == null ? null : server.port(),
+              positionals));
+    } catch (IllegalArgumentException ex) {
+      throw new CliException(ex.getMessage());
+    }
+  }
+
+  private void rejectDnsUnsupported() {
+    List<String> unsupported = new ArrayList<>();
+    if (protocol == Protocol.UDP) {
+      unsupported.add("-u/--udp");
+    }
+    if (Boolean.TRUE.equals(keepOpen)) {
+      unsupported.add("-k/--keep-open");
+    }
+    if (Boolean.TRUE.equals(noShutdown)) {
+      unsupported.add("--no-shutdown");
+    }
+    if (Boolean.TRUE.equals(recvOnly)) {
+      unsupported.add("--recv-only");
+    }
+    if (Boolean.TRUE.equals(sendOnly)) {
+      unsupported.add("--send-only");
+    }
+    if (Boolean.TRUE.equals(crlf)) {
+      unsupported.add("-C/--crlf");
+    }
+    if (source != null) {
+      unsupported.add("-s/--source");
+    }
+    if (sourcePort != null) {
+      unsupported.add("-p/--source-port");
+    }
+    if (idleTimeout != null) {
+      unsupported.add("-i/--idle-timeout");
+    }
+    if (delay != null) {
+      unsupported.add("-d/--delay");
+    }
+    if (quitAfterEof != null) {
+      unsupported.add("-q");
+    }
+    if (execMode != null) {
+      unsupported.add("-e/-c");
+    }
+    if (hexDumpFile != null) {
+      unsupported.add("-x/--hex-dump");
+    }
+    if (outputFormat != null) {
+      unsupported.add("--jn-format");
+    }
+    if (handlerKind != null) {
+      unsupported.add("--jn-handler");
+    }
+    if (quotesFile != null) {
+      unsupported.add("--jn-quotes");
+    }
+    if (httpRoot != null) {
+      unsupported.add("--jn-root");
+    }
+    if (maxConnections != null) {
+      unsupported.add("-m/--max-conns");
+    }
+    if (receiveBufferSize != null) {
+      unsupported.add("-I/--receive-buffer");
+    }
+    if (sendBufferSize != null) {
+      unsupported.add("-O/--send-buffer");
+    }
+    if (broadcast) {
+      unsupported.add("-b");
+    }
+    if (allow != null || allowFile != null) {
+      unsupported.add("--allow/--allowfile");
+    }
+    if (deny != null || denyFile != null) {
+      unsupported.add("--deny/--denyfile");
+    }
+    if (ssl) {
+      unsupported.add("--ssl");
+    }
+    addDnsRejectedTls(unsupported);
+    if (startTls != null) {
+      unsupported.add("--jn-starttls");
+    }
+    if (unixSocket) {
+      unsupported.add("-U/--unixsock");
+    }
+    if (pty) {
+      unsupported.add("--jn-pty");
+    }
+    if (sendFile != null) {
+      unsupported.add("--jn-send");
+    }
+    if (receiveFile != null) {
+      unsupported.add("--jn-receive");
+    }
+    if (timestamp) {
+      unsupported.add("--jn-timestamp");
+    }
+    if (sslInfo) {
+      unsupported.add("--jn-tls-info");
+    }
+    if (receiveLimit != null) {
+      unsupported.add("-W/--recv-limit");
+    }
+    addDnsRejectedNetwork(unsupported);
+    addDnsRejectedHttp(unsupported);
+    if (!unsupported.isEmpty()) {
+      throw new CliException(
+          "Options " + String.join(", ", unsupported) + " are not supported with --jn-dns");
+    }
+  }
+
+  private void addDnsRejectedTls(List<String> unsupported) {
+    if (sslVerify != null) {
+      unsupported.add("--ssl-verify/--ssl-noverify");
+    }
+    if (sslCert != null) {
+      unsupported.add("--ssl-cert");
+    }
+    if (sslKey != null) {
+      unsupported.add("--ssl-key");
+    }
+    if (sslTrustfile != null) {
+      unsupported.add("--ssl-trustfile");
+    }
+    if (sslServername != null) {
+      unsupported.add("--ssl-servername");
+    }
+    if (sslAlpn != null) {
+      unsupported.add("--ssl-alpn");
+    }
+  }
+
+  private void addDnsRejectedNetwork(List<String> unsupported) {
+    if (proxyHost != null || proxyType != null || proxyUsername != null) {
+      unsupported.add("--proxy/--proxy-type/--proxy-auth");
+    }
+    if (proxyServerPort != null) {
+      unsupported.add("--jn-proxy-server");
+    }
+    if (!forwards.isEmpty()) {
+      unsupported.add("--jn-forward");
+    }
+  }
+
+  private void addDnsRejectedHttp(List<String> unsupported) {
+    if (httpMethod != null || httpData != null || httpHeaders != null) {
+      unsupported.add("-X/--data/-H");
+    }
+    if (httpUser != null) {
+      unsupported.add("--user");
+    }
+    if (httpCookies != null) {
+      unsupported.add("--cookie");
+    }
+    if (httpCookieJar != null) {
+      unsupported.add("--cookie-jar");
+    }
+    if (httpForms != null) {
+      unsupported.add("-F/--form");
+    }
+    if (httpTimeout != null) {
+      unsupported.add("--timeout");
+    }
+    if (httpInclude || httpHead || httpSilent || httpFollow) {
+      unsupported.add("--include/--head/--silent/-L");
+    }
+    if (httpMaxRedirs != null) {
+      unsupported.add("--max-redirs");
+    }
   }
 
   /**
@@ -629,6 +854,18 @@ public record CliOptions(
       if (httpMethod != null || httpData != null || httpHeaders != null) {
         unsupported.add("-X/--data/-H");
       }
+      if (httpUser != null) {
+        unsupported.add("--user");
+      }
+      if (httpCookies != null) {
+        unsupported.add("--cookie");
+      }
+      if (httpCookieJar != null) {
+        unsupported.add("--cookie-jar");
+      }
+      if (httpForms != null) {
+        unsupported.add("-F/--form");
+      }
       if (httpTimeout != null) {
         unsupported.add("--timeout");
       }
@@ -678,7 +915,7 @@ public record CliOptions(
               + ")");
     }
     URI url = parseHttpUrl(positionals.get(0));
-    boolean hasBody = httpData != null && !httpData.isEmpty();
+    boolean hasBody = (httpData != null && !httpData.isEmpty()) || httpForms != null;
     String method;
     if (Boolean.TRUE.equals(httpHead)) {
       if (httpMethod != null && !"HEAD".equals(httpMethod)) {
@@ -705,10 +942,90 @@ public record CliOptions(
               Boolean.TRUE.equals(httpSilent),
               Boolean.TRUE.equals(httpFollow),
               maxRedirs,
-              httpTimeout));
+              httpTimeout,
+              httpUser,
+              resolveHttpCookies(),
+              httpCookieJar == null ? null : Path.of(httpCookieJar),
+              resolveHttpForms()));
     } catch (IllegalArgumentException ex) {
       throw new CliException(ex.getMessage());
     }
+  }
+
+  private List<HttpClientOptions.Cookie> resolveHttpCookies() {
+    if (httpCookies == null || httpCookies.isEmpty()) {
+      return List.of();
+    }
+    List<HttpClientOptions.Cookie> cookies = new ArrayList<>();
+    for (String token : httpCookies) {
+      if (token.startsWith("@")) {
+        String file = token.substring(1);
+        if (file.isBlank()) {
+          throw new CliException("Option --cookie @file requires a file name");
+        }
+        List<String> lines;
+        try {
+          lines = ListFiles.readLines(Path.of(file));
+        } catch (IOException ex) {
+          throw new CliException("Cannot read --cookie file '" + file + "': " + ex.getMessage());
+        }
+        for (String line : lines) {
+          addCookiesFromToken(cookies, line);
+        }
+      } else {
+        addCookiesFromToken(cookies, token);
+      }
+    }
+    return cookies;
+  }
+
+  private static void addCookiesFromToken(List<HttpClientOptions.Cookie> cookies, String token) {
+    for (String pair : token.split(";", -1)) {
+      String trimmed = pair.trim();
+      int equals = trimmed.indexOf('=');
+      if (equals <= 0) {
+        throw new CliException(
+            "Invalid cookie '" + trimmed + "' (expected name=value, e.g. --cookie session=abc)");
+      }
+      try {
+        cookies.add(
+            new HttpClientOptions.Cookie(
+                trimmed.substring(0, equals), trimmed.substring(equals + 1)));
+      } catch (IllegalArgumentException ex) {
+        throw new CliException(ex.getMessage());
+      }
+    }
+  }
+
+  private List<HttpClientOptions.FormPart> resolveHttpForms() {
+    if (httpForms == null || httpForms.isEmpty()) {
+      return List.of();
+    }
+    List<HttpClientOptions.FormPart> parts = new ArrayList<>();
+    for (String token : httpForms) {
+      int equals = token.indexOf('=');
+      if (equals <= 0) {
+        throw new CliException(
+            "Invalid form field '" + token + "' (expected name=value or name=@file)");
+      }
+      String name = token.substring(0, equals);
+      String rest = token.substring(equals + 1);
+      try {
+        if (rest.startsWith("@")) {
+          String file = rest.substring(1);
+          if (file.isBlank()) {
+            throw new CliException(
+                "Form field '" + name + "' requires a file name after '@' (name=@file)");
+          }
+          parts.add(HttpClientOptions.FormPart.file(name, Path.of(file)));
+        } else {
+          parts.add(HttpClientOptions.FormPart.field(name, rest));
+        }
+      } catch (IllegalArgumentException ex) {
+        throw new CliException(ex.getMessage());
+      }
+    }
+    return parts;
   }
 
   private static URI parseHttpUrl(String raw) {
@@ -924,6 +1241,15 @@ public record CliOptions(
 
     return switch (effectiveMode) {
       case SERVER -> {
+        if (unixSocket) {
+          if (positionals.size() != 1) {
+            throw new CliException(
+                "Unix socket listen mode accepts a single socket path "
+                    + "(e.g. jnc -lU /tmp/jnc.sock)");
+          }
+          builder.host(positionals.get(0));
+          yield false;
+        }
         if (positionals.size() > 1) {
           throw new CliException(
               "Listen mode accepts a single port argument (got: "
@@ -938,6 +1264,15 @@ public record CliOptions(
         yield true;
       }
       case CLIENT -> {
+        if (unixSocket) {
+          if (positionals.size() != 1) {
+            throw new CliException(
+                "Unix socket client mode accepts a single socket path "
+                    + "(e.g. jnc -U /tmp/jnc.sock)");
+          }
+          builder.host(positionals.get(0));
+          yield false;
+        }
         if (positionals.size() > 2) {
           throw new CliException("Too many arguments: " + String.join(" ", positionals));
         }
@@ -971,6 +1306,7 @@ public record CliOptions(
               "HTTP request mode accepts a single URL argument (use --jn-curl <url>)");
       case PING -> throw new CliException("Ping mode arguments are handled as multi-targets");
       case FILTER -> throw new CliException("Filter mode arguments are handled separately");
+      case DNS -> throw new CliException("DNS mode arguments are handled separately");
     };
   }
 

@@ -20,7 +20,9 @@ public enum Mode {
    * Local stream filter: hashing, encoding/decoding or file hexdump ({@code --jn-hash}, {@code
    * --jn-encode}, {@code --jn-decode}, {@code --jn-hexdump}).
    */
-  FILTER;
+  FILTER,
+  /** One-shot DNS queries ({@code --jn-dns <type> <name...>}). */
+  DNS;
 
   /** True for the modes that bind a listening socket (server, forward, proxy). */
   public boolean isListener() {

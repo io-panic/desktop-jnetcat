@@ -862,19 +862,13 @@ class RunConfigTest {
   }
 
   @Test
-  void build_forwardMode_rejectsUdpExecOutputSourcePortAndSsl() {
+  void build_forwardMode_acceptsUdpAndRejectsExecOutputSourcePortAndSsl() {
     List<ForwardSpec> specs = List.of(new ForwardSpec("127.0.0.1", 8080, "10.0.0.5", 80));
 
-    IllegalArgumentException udp =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                RunConfig.builder()
-                    .mode(Mode.FORWARD)
-                    .forwards(specs)
-                    .protocol(Protocol.UDP)
-                    .build());
-    assertTrue(udp.getMessage().contains("--jn-forward"), udp.getMessage());
+    RunConfig udp =
+        RunConfig.builder().mode(Mode.FORWARD).forwards(specs).protocol(Protocol.UDP).build();
+    assertEquals(Protocol.UDP, udp.protocol());
+    assertTrue(udp.isForward());
 
     IllegalArgumentException exec =
         assertThrows(

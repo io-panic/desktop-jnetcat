@@ -4,6 +4,7 @@ import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
 import com.ioleak.jnetcat.core.proxy.ProxyConnector;
+import com.ioleak.jnetcat.core.tls.StartTls;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.core.tls.TlsInfo;
 import com.ioleak.jnetcat.core.transfer.FileTransfer;
@@ -115,6 +116,9 @@ public final class TcpClient implements NetworkTool {
           ex);
     }
 
+    if (config.tls().startTls() != null) {
+      negotiateStartTls();
+    }
     if (config.tls().enabled()) {
       wrapTls();
     }
@@ -166,6 +170,28 @@ public final class TcpClient implements NetworkTool {
       if (!closed) {
         LOG.debug("Response drain stopped: {}", ex.getMessage());
       }
+    }
+  }
+
+  private void negotiateStartTls() throws IOException {
+    String protocol = config.tls().startTls().name().toLowerCase(java.util.Locale.ROOT);
+    try {
+      StartTls.negotiate(config.tls().startTls(), socket, config.endpoint().host());
+      LOG.info(
+          "STARTTLS {} negotiated with {}:{}", protocol, config.endpoint().host(), config.port());
+    } catch (IOException ex) {
+      Io.closeQuietly(socket);
+      throw new IOException(
+          "STARTTLS "
+              + protocol
+              + " with "
+              + config.endpoint().host()
+              + ":"
+              + config.port()
+              + " failed ("
+              + ex.getMessage()
+              + ")",
+          ex);
     }
   }
 

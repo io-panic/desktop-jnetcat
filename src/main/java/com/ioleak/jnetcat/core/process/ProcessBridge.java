@@ -29,7 +29,13 @@ public final class ProcessBridge {
 
   public static void run(Socket socket, RunConfig config, OutputSink sink) {
     String command = config.handler().execCommand();
-    List<String> commandLine = commandLine(config.handler().execMode(), command);
+    List<String> commandLine;
+    try {
+      commandLine = commandLine(config.handler().execMode(), command, config.handler().pty());
+    } catch (IllegalArgumentException ex) {
+      LOG.warn("Cannot start command '{}': {}", command, ex.getMessage());
+      return;
+    }
     LOG.info("Executing command: {}", command);
 
     Process process;
@@ -93,7 +99,10 @@ public final class ProcessBridge {
     return parts;
   }
 
-  private static List<String> commandLine(ExecMode mode, String command) {
+  static List<String> commandLine(ExecMode mode, String command, boolean pty) {
+    if (pty) {
+      return PtyCommand.wrap(mode, command);
+    }
     if (mode == ExecMode.SH_EXEC) {
       boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
       return windows ? List.of("cmd.exe", "/c", command) : List.of("sh", "-c", command);

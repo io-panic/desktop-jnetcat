@@ -16,6 +16,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PushbackInputStream;
 import java.net.ConnectException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NoRouteToHostException;
@@ -25,6 +27,8 @@ import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -33,11 +37,13 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
- * SOCKS5 ({@code CONNECT} only) and HTTP {@code CONNECT} proxy server ({@code --jn-proxy-server
- * <port>}). Both protocols share one listener: a first byte of {@code 0x05} selects SOCKS5,
- * anything else is parsed as an HTTP request. Optional authentication ({@code --proxy-auth}),
- * {@code --allow/--deny}, {@code -m}, {@code -w}, {@code -i}, {@code -s} and a TLS listener ({@code
- * --ssl}) reuse the other tools.
+ * SOCKS5 ({@code CONNECT} and {@code UDP ASSOCIATE}) and HTTP {@code CONNECT} proxy server ({@code
+ * --jn-proxy-server <port>}). Both protocols share one listener: a first byte of {@code 0x05}
+ * selects SOCKS5, anything else is parsed as an HTTP request. Optional authentication ({@code
+ * --proxy-auth}), {@code --allow/--deny}, {@code -m}, {@code -w}, {@code -i}, {@code -s} and a TLS
+ * listener ({@code --ssl}) reuse the other tools. SOCKS5 {@code UDP ASSOCIATE} relays datagrams
+ * over one ephemeral UDP port per association until the control connection closes or the {@code -i}
+ * idle timeout expires.
  */
 public final class ProxyServer implements NetworkTool {
 
@@ -45,8 +51,18 @@ public final class ProxyServer implements NetworkTool {
   private static final long PERMIT_POLL_MS = 200;
   private static final int MAX_LINE = 8192;
   private static final int MAX_HEADER_BYTES = 16384;
+  private static final int MAX_UDP_PACKET = 65535;
 
   private record Tunnel(Socket target, String description) {}
+
+  private static final class UdpUpstream {
+
+    private final DatagramSocket socket;
+
+    private UdpUpstream(DatagramSocket socket) {
+      this.socket = socket;
+    }
+  }
 
   private final RunConfig config;
   private final ServerSocket serverSocket;
@@ -55,6 +71,7 @@ public final class ProxyServer implements NetworkTool {
   private final Semaphore permits;
   private final ExecutorService connections = Executors.newVirtualThreadPerTaskExecutor();
   private final Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
+  private final Set<DatagramSocket> activeDatagrams = ConcurrentHashMap.newKeySet();
 
   private volatile boolean closed;
 
@@ -181,6 +198,9 @@ public final class ProxyServer implements NetworkTool {
     closed = true;
     Io.closeQuietly(serverSocket);
     for (Socket socket : activeSockets) {
+      Io.closeQuietly(socket);
+    }
+    for (DatagramSocket socket : activeDatagrams) {
       Io.closeQuietly(socket);
     }
     connections.shutdownNow();
@@ -339,11 +359,6 @@ public final class ProxyServer implements NetworkTool {
       throw new IOException("Invalid SOCKS5 request version");
     }
     int command = header[1] & 0xFF;
-    if (command != 0x01) {
-      socks5Reply(output, 0x07);
-      LOG.warn("SOCKS5 client {} requested unsupported command {}", clientAddress, command);
-      return null;
-    }
 
     String host;
     switch (header[3] & 0xFF) {
@@ -365,6 +380,15 @@ public final class ProxyServer implements NetworkTool {
 
     byte[] portBytes = ProxyIo.readFully(input, 2);
     int port = ((portBytes[0] & 0xFF) << 8) | (portBytes[1] & 0xFF);
+    if (command == 0x03) {
+      handleUdpAssociate(client, input, output, host, port, clientAddress);
+      return null;
+    }
+    if (command != 0x01) {
+      socks5Reply(output, 0x07);
+      LOG.warn("SOCKS5 client {} requested unsupported command {}", clientAddress, command);
+      return null;
+    }
     if (port == 0) {
       socks5Reply(output, 0x01);
       return null;
@@ -418,6 +442,280 @@ public final class ProxyServer implements NetworkTool {
       LOG.warn("SOCKS5 authentication failed for {}", clientAddress);
     }
     return ok;
+  }
+
+  /**
+   * SOCKS5 {@code UDP ASSOCIATE}: opens an ephemeral UDP relay port, answers with {@code
+   * BND.ADDR:BND.PORT} and relays datagrams between the client and any destination until the TCP
+   * control connection closes, the {@code -i} idle timeout expires or the proxy stops.
+   */
+  private void handleUdpAssociate(
+      Socket client,
+      InputStream controlInput,
+      OutputStream output,
+      String requestedHost,
+      int requestedPort,
+      String clientAddress)
+      throws IOException {
+    InetAddress clientIp = client.getInetAddress();
+    InetAddress requested;
+    try {
+      requested = InetAddress.getByName(requestedHost);
+    } catch (UnknownHostException ex) {
+      socks5Reply(output, 0x04);
+      LOG.warn(
+          "SOCKS5 UDP ASSOCIATE from {} names an unknown address {}", clientAddress, requestedHost);
+      return;
+    }
+    if (!requested.isAnyLocalAddress() && !requested.equals(clientIp)) {
+      socks5Reply(output, 0x02);
+      LOG.warn(
+          "SOCKS5 UDP ASSOCIATE from {} names another client address {}", clientAddress, requested);
+      return;
+    }
+
+    DatagramSocket relay = new DatagramSocket(null);
+    try {
+      SocketTunings.apply(relay, config.tuning());
+      if (sourceAddress != null) {
+        relay.bind(new InetSocketAddress(sourceAddress, 0));
+      } else {
+        relay.bind(new InetSocketAddress(client.getLocalAddress(), 0));
+      }
+    } catch (IOException ex) {
+      Io.closeQuietly(relay);
+      socks5Reply(output, 0x01);
+      LOG.warn("SOCKS5 UDP ASSOCIATE from {} failed: {}", clientAddress, ex.getMessage());
+      return;
+    }
+    activeDatagrams.add(relay);
+    int idleMs = config.timing().idleTimeoutMs();
+    if (idleMs > 0) {
+      relay.setSoTimeout(idleMs);
+    }
+
+    InetAddress boundAddress = relay.getLocalAddress();
+    if (boundAddress.isAnyLocalAddress()) {
+      boundAddress = client.getLocalAddress();
+    }
+    output.write(socks5UdpReply(boundAddress, relay.getLocalPort()));
+    output.flush();
+    LOG.info(
+        "Proxy SOCKS5 UDP ASSOCIATE from {} (relay {}:{})",
+        clientAddress,
+        boundAddress.getHostAddress(),
+        relay.getLocalPort());
+
+    Thread controlMonitor =
+        Thread.ofVirtual()
+            .name("socks5-udp-control")
+            .start(
+                () -> {
+                  try {
+                    while (controlInput.read() != -1) {
+                      // The control connection carries no data: wait for EOF
+                    }
+                  } catch (IOException ignored) {
+                    // Connection closed: tear the association down below
+                  }
+                  Io.closeQuietly(relay);
+                });
+
+    Map<String, UdpUpstream> upstreams = new ConcurrentHashMap<>();
+    byte[] buffer = new byte[MAX_UDP_PACKET];
+    try {
+      while (!closed && !relay.isClosed()) {
+        DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+        try {
+          relay.receive(packet);
+        } catch (SocketTimeoutException ex) {
+          LOG.info("SOCKS5 UDP ASSOCIATE from {} idle timeout", clientAddress);
+          break;
+        } catch (SocketException ex) {
+          break;
+        }
+        if (!packet.getAddress().equals(clientIp)) {
+          LOG.debug("SOCKS5 UDP datagram from unexpected source {} dropped", packet.getAddress());
+          continue;
+        }
+        if (requestedPort != 0 && packet.getPort() != requestedPort) {
+          LOG.debug("SOCKS5 UDP datagram from unexpected port {} dropped", packet.getPort());
+          continue;
+        }
+        InetSocketAddress clientEndpoint =
+            new InetSocketAddress(packet.getAddress(), packet.getPort());
+        try {
+          relaySocks5Datagram(relay, clientEndpoint, packet, upstreams);
+        } catch (IOException ex) {
+          LOG.debug("SOCKS5 UDP datagram dropped: {}", ex.getMessage());
+        }
+      }
+    } finally {
+      for (UdpUpstream upstream : upstreams.values()) {
+        Io.closeQuietly(upstream.socket);
+      }
+      upstreams.clear();
+      activeDatagrams.remove(relay);
+      Io.closeQuietly(relay);
+      controlMonitor.interrupt();
+      LOG.info("Proxy SOCKS5 UDP ASSOCIATE closed for {}", clientAddress);
+    }
+  }
+
+  private static final int SOCKS5_UDP_HEADER = 3;
+
+  private void relaySocks5Datagram(
+      DatagramSocket relay,
+      InetSocketAddress clientEndpoint,
+      DatagramPacket packet,
+      Map<String, UdpUpstream> upstreams)
+      throws IOException {
+    byte[] data = packet.getData();
+    int offset = packet.getOffset();
+    int end = offset + packet.getLength();
+    if (packet.getLength() < SOCKS5_UDP_HEADER + 4 + 2) {
+      return;
+    }
+    if (data[offset] != 0 || data[offset + 1] != 0) {
+      return;
+    }
+    if (data[offset + 2] != 0) {
+      // FRAG != 0: fragmented datagrams are not supported and are dropped
+      return;
+    }
+    int position = offset + SOCKS5_UDP_HEADER;
+    int addressType = data[position++] & 0xff;
+    String host;
+    switch (addressType) {
+      case 1 -> {
+        if (position + 4 > end) {
+          return;
+        }
+        host =
+            InetAddress.getByAddress(Arrays.copyOfRange(data, position, position + 4))
+                .getHostAddress();
+        position += 4;
+      }
+      case 4 -> {
+        if (position + 16 > end) {
+          return;
+        }
+        host =
+            InetAddress.getByAddress(Arrays.copyOfRange(data, position, position + 16))
+                .getHostAddress();
+        position += 16;
+      }
+      case 3 -> {
+        int length = data[position++] & 0xff;
+        if (length == 0 || position + length > end) {
+          return;
+        }
+        host = new String(data, position, length, StandardCharsets.ISO_8859_1);
+        position += length;
+      }
+      default -> {
+        return;
+      }
+    }
+    if (position + 2 > end) {
+      return;
+    }
+    int port = ((data[position] & 0xff) << 8) | (data[position + 1] & 0xff);
+    position += 2;
+    if (port == 0 || position > end) {
+      return;
+    }
+    byte[] payload = Arrays.copyOfRange(data, position, end);
+
+    InetAddress targetAddress;
+    try {
+      targetAddress =
+          AddressResolver.resolveDestination(
+              host, config.endpoint().family(), config.endpoint().resolveDns());
+    } catch (UnknownHostException ex) {
+      LOG.debug("SOCKS5 UDP destination {} cannot be resolved: {}", host, ex.getMessage());
+      return;
+    }
+
+    String key = targetAddress.getHostAddress() + ":" + port;
+    UdpUpstream upstream = upstreams.get(key);
+    if (upstream == null) {
+      DatagramSocket socket = new DatagramSocket(null);
+      try {
+        SocketTunings.apply(socket, config.tuning());
+        if (sourceAddress != null) {
+          socket.bind(new InetSocketAddress(sourceAddress, 0));
+        }
+      } catch (IOException ex) {
+        Io.closeQuietly(socket);
+        throw ex;
+      }
+      UdpUpstream created = new UdpUpstream(socket);
+      UdpUpstream existing = upstreams.putIfAbsent(key, created);
+      if (existing != null) {
+        Io.closeQuietly(socket);
+        upstream = existing;
+      } else {
+        upstream = created;
+        UdpUpstream running = created;
+        Thread.ofVirtual()
+            .name("socks5-udp-upstream")
+            .start(() -> pumpSocks5Replies(relay, clientEndpoint, running));
+        LOG.info("Proxy SOCKS5 UDP -> {} from {}", key, clientEndpoint);
+      }
+    }
+    upstream.socket.send(new DatagramPacket(payload, payload.length, targetAddress, port));
+  }
+
+  private void pumpSocks5Replies(
+      DatagramSocket relay, InetSocketAddress clientEndpoint, UdpUpstream upstream) {
+    byte[] buffer = new byte[MAX_UDP_PACKET];
+    try {
+      while (!closed && !upstream.socket.isClosed()) {
+        DatagramPacket reply = new DatagramPacket(buffer, buffer.length);
+        upstream.socket.receive(reply);
+        byte[] encoded =
+            encodeSocks5UdpReply(
+                reply.getAddress(),
+                reply.getPort(),
+                reply.getData(),
+                reply.getOffset(),
+                reply.getLength());
+        relay.send(new DatagramPacket(encoded, encoded.length, clientEndpoint));
+      }
+    } catch (IOException ex) {
+      if (!closed) {
+        LOG.debug("SOCKS5 UDP reply pump stopped: {}", ex.getMessage());
+      }
+    }
+  }
+
+  private static byte[] encodeSocks5UdpReply(
+      InetAddress address, int port, byte[] data, int offset, int length) {
+    byte[] raw = address.getAddress();
+    byte[] result = new byte[SOCKS5_UDP_HEADER + 1 + raw.length + 2 + length];
+    result[0] = 0;
+    result[1] = 0;
+    result[2] = 0;
+    result[3] = (byte) (raw.length == 4 ? 1 : 4);
+    System.arraycopy(raw, 0, result, 4, raw.length);
+    result[4 + raw.length] = (byte) ((port >> 8) & 0xff);
+    result[5 + raw.length] = (byte) (port & 0xff);
+    System.arraycopy(data, offset, result, 6 + raw.length, length);
+    return result;
+  }
+
+  private static byte[] socks5UdpReply(InetAddress address, int port) {
+    byte[] raw = address.getAddress();
+    byte[] result = new byte[4 + raw.length + 2];
+    result[0] = 5;
+    result[1] = 0;
+    result[2] = 0;
+    result[3] = (byte) (raw.length == 4 ? 1 : 4);
+    System.arraycopy(raw, 0, result, 4, raw.length);
+    result[4 + raw.length] = (byte) ((port >> 8) & 0xff);
+    result[5 + raw.length] = (byte) (port & 0xff);
+    return result;
   }
 
   private static void socks5Reply(OutputStream output, int code) throws IOException {

@@ -27,7 +27,8 @@ public record RunConfig(
     ForwardConfig forward,
     ProxyConfig proxy,
     HttpClientOptions http,
-    FilterOptions filter) {
+    FilterOptions filter,
+    DnsOptions dns) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
@@ -56,29 +57,53 @@ public record RunConfig(
         || forward == null
         || proxy == null
         || http == null
-        || filter == null) {
+        || filter == null
+        || dns == null) {
       throw new IllegalArgumentException(
-          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, ping, forward, proxy, http and filter configurations are required");
+          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, ping, forward, proxy, http, filter and dns configurations are required");
     }
     if (endpoint.ports().isEmpty()
         && mode != Mode.FORWARD
         && mode != Mode.HTTP_CLIENT
         && mode != Mode.FILTER
+        && mode != Mode.DNS
+        && !endpoint.unix()
         && !(mode == Mode.PING && ping.icmp())) {
       throw new IllegalArgumentException("port is required");
     }
 
     switch (mode) {
       case SERVER -> {
-        if (endpoint.ports().size() != 1 || endpoint.ports().get(0).isRange()) {
+        if (endpoint.unix()) {
+          if (endpoint.host() == null || endpoint.host().isBlank()) {
+            throw new IllegalArgumentException(
+                "Unix socket path is required in listen mode (e.g. jnc -lU /tmp/jnc.sock)");
+          }
+        } else if (endpoint.ports().size() != 1 || endpoint.ports().get(0).isRange()) {
           throw new IllegalArgumentException("listen mode accepts a single port");
         }
       }
       case CLIENT -> {
         if (endpoint.host() == null || endpoint.host().isBlank()) {
-          throw new IllegalArgumentException("host is required in client mode");
+          throw new IllegalArgumentException(
+              endpoint.unix()
+                  ? "Unix socket path is required in client mode (e.g. jnc -U /tmp/jnc.sock)"
+                  : "host is required in client mode");
         }
-        validateSingleConcretePort("client", endpoint.ports());
+        if (!endpoint.unix()) {
+          validateSingleConcretePort("client", endpoint.ports());
+        }
+      }
+      case DNS -> {
+        if (dns.type() == null) {
+          throw new IllegalArgumentException(
+              "DNS mode requires --jn-dns <type> (A, AAAA, MX, TXT, NS, PTR, SOA, CNAME, ANY or"
+                  + " AXFR)");
+        }
+        if (dns.names().isEmpty()) {
+          throw new IllegalArgumentException(
+              "DNS mode requires at least one name to query (e.g. jnc --jn-dns A example.com)");
+        }
       }
       case SCAN -> {
         if (endpoint.host() == null || endpoint.host().isBlank()) {
@@ -222,14 +247,69 @@ public record RunConfig(
               + " require --jn-hash, --jn-encode, --jn-decode or --jn-hexdump");
     }
 
+    if (mode == Mode.DNS) {
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("--jn-dns does not use -u/--udp");
+      }
+      if (tls.enabled()) {
+        throw new IllegalArgumentException("--ssl is not supported with --jn-dns");
+      }
+      if (proxy.enabled()) {
+        throw new IllegalArgumentException("--proxy is not supported with --jn-dns");
+      }
+    }
+    if (mode != Mode.DNS && dns.hasOptions()) {
+      throw new IllegalArgumentException(
+          "DNS options (--jn-dns, --jn-dns-server) require --jn-dns <type>");
+    }
+
+    if (endpoint.unix()) {
+      if (mode != Mode.CLIENT && mode != Mode.SERVER) {
+        throw new IllegalArgumentException(
+            "-U/--unixsock is only valid in client mode or listen mode (-l)");
+      }
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("-U/--unixsock is only supported over TCP");
+      }
+      if (tls.enabled()) {
+        throw new IllegalArgumentException("--ssl is not supported with -U/--unixsock");
+      }
+      if (proxy.enabled()) {
+        throw new IllegalArgumentException("--proxy is not supported with -U/--unixsock");
+      }
+      if (handler.hasExec()) {
+        throw new IllegalArgumentException("-e/-c is not supported with -U/--unixsock");
+      }
+      if (!io.access().isEmpty()) {
+        throw new IllegalArgumentException(
+            "--allow/--deny are not supported with -U/--unixsock (no peer addresses)");
+      }
+      if (io.sourceAddress() != null || io.sourcePort() != null) {
+        throw new IllegalArgumentException("-s/-p are not supported with -U/--unixsock");
+      }
+      if (endpoint.family() != AddressFamily.ANY) {
+        throw new IllegalArgumentException("-4/-6 are not supported with -U/--unixsock");
+      }
+      if (!timing.idleTimeout().isZero() && !timing.idleTimeout().isNegative()) {
+        throw new IllegalArgumentException("-i/--idle-timeout is not supported with -U/--unixsock");
+      }
+    }
+    if (tls.startTls() != null && mode != Mode.CLIENT) {
+      throw new IllegalArgumentException("--jn-starttls is only valid in client mode");
+    }
+    if (tls.startTls() != null && protocol != Protocol.TCP) {
+      throw new IllegalArgumentException("--jn-starttls is only supported over TCP");
+    }
+    if (handler.pty() && !handler.hasExec()) {
+      throw new IllegalArgumentException("--jn-pty requires -e/--exec or -c/--sh-exec");
+    }
+
     if (!forward.specs().isEmpty() && mode != Mode.FORWARD) {
       throw new IllegalArgumentException("--jn-forward is only valid in forward mode");
     }
     if (mode == Mode.FORWARD || mode == Mode.PROXY) {
-      if (protocol != Protocol.TCP) {
-        throw new IllegalArgumentException(
-            (mode == Mode.FORWARD ? "--jn-forward" : "--jn-proxy-server")
-                + " is only supported over TCP");
+      if (protocol != Protocol.TCP && mode == Mode.PROXY) {
+        throw new IllegalArgumentException("--jn-proxy-server is only supported over TCP");
       }
       if (handler.hasExec()) {
         throw new IllegalArgumentException("-e/-c cannot be used in forward or proxy mode");
@@ -267,6 +347,9 @@ public record RunConfig(
     if (handler.kind() == ServerKind.HTTP) {
       if (protocol != Protocol.TCP) {
         throw new IllegalArgumentException("the http handler is only available over TCP");
+      }
+      if (endpoint.unix()) {
+        throw new IllegalArgumentException("the http handler is not supported with -U/--unixsock");
       }
       if (handler.hasExec()) {
         throw new IllegalArgumentException("the http handler cannot be combined with -e/-c");
@@ -306,7 +389,7 @@ public record RunConfig(
       if (mode == Mode.SERVER && !io.keepListening()) {
         throw new IllegalArgumentException("-m/--max-conns requires -k/--keep-open");
       }
-      if (protocol != Protocol.TCP) {
+      if (protocol != Protocol.TCP && mode != Mode.FORWARD) {
         throw new IllegalArgumentException("-m/--max-conns is only supported over TCP");
       }
       if (io.maxConnections() < 1) {
@@ -391,7 +474,9 @@ public record RunConfig(
 
     String host =
         endpoint.host() == null || endpoint.host().isBlank() ? null : endpoint.host().trim();
-    endpoint = new Endpoint(host, endpoint.ports(), endpoint.family(), endpoint.resolveDns());
+    endpoint =
+        new Endpoint(
+            host, endpoint.ports(), endpoint.family(), endpoint.resolveDns(), endpoint.unix());
 
     String source =
         io.sourceAddress() == null || io.sourceAddress().isBlank()
@@ -485,6 +570,10 @@ public record RunConfig(
 
   public boolean isFilter() {
     return mode == Mode.FILTER;
+  }
+
+  public boolean isDns() {
+    return mode == Mode.DNS;
   }
 
   /** Single destination or listen port (client and server modes). */
@@ -595,6 +684,10 @@ public record RunConfig(
     private String proxyUsername;
     private String proxyPassword;
     private HttpClientOptions httpClient = HttpClientOptions.disabled();
+    private StartTlsProtocol startTls;
+    private boolean unixSocket;
+    private boolean pty;
+    private DnsOptions dns = DnsOptions.defaults();
 
     private Builder() {}
 
@@ -1016,10 +1109,30 @@ public record RunConfig(
       return this;
     }
 
+    public Builder startTls(StartTlsProtocol v) {
+      this.startTls = v;
+      return this;
+    }
+
+    public Builder unixSocket(boolean v) {
+      this.unixSocket = v;
+      return this;
+    }
+
+    public Builder pty(boolean v) {
+      this.pty = v;
+      return this;
+    }
+
+    public Builder dns(DnsOptions v) {
+      this.dns = v == null ? DnsOptions.defaults() : v;
+      return this;
+    }
+
     public RunConfig build() {
       TlsConfig tlsConfig =
           new TlsConfig(
-              ssl,
+              ssl || startTls != null,
               sslCert,
               sslKey,
               sslTrustfile,
@@ -1027,13 +1140,14 @@ public record RunConfig(
               sslCiphers,
               sslServername,
               sslAlpn,
-              sslInfo);
+              sslInfo,
+              startTls);
 
       return new RunConfig(
           mode,
           protocol,
-          new Endpoint(host, ports, family, resolveDns),
-          new HandlerConfig(serverKind, execMode, execCommand, quotesFile, httpRoot),
+          new Endpoint(host, ports, family, resolveDns, unixSocket),
+          new HandlerConfig(serverKind, execMode, execCommand, quotesFile, httpRoot, pty),
           new IoOptions(
               keepListening,
               maxConnections,
@@ -1075,7 +1189,8 @@ public record RunConfig(
           new ForwardConfig(forwards),
           new ProxyConfig(proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword),
           httpClient,
-          filterOptions());
+          filterOptions(),
+          dns);
     }
 
     private FilterOptions filterOptions() {
