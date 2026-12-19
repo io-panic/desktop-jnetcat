@@ -18,6 +18,7 @@ public record RunConfig(
         IoOptions io,
         Timing timing,
         SocketTuning tuning,
+        TlsConfig tls,
         OutputOptions output) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
@@ -30,8 +31,9 @@ public record RunConfig(
     if (protocol == null) {
       throw new IllegalArgumentException("protocol is required (tcp or udp)");
     }
-    if (endpoint == null || handler == null || io == null || timing == null || tuning == null || output == null) {
-      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning and output configurations are required");
+    if (endpoint == null || handler == null || io == null || timing == null || tuning == null
+            || tls == null || output == null) {
+      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning, tls and output configurations are required");
     }
     if (endpoint.ports().isEmpty()) {
       throw new IllegalArgumentException("port is required");
@@ -102,6 +104,16 @@ public record RunConfig(
     }
     if (tuning.broadcast() && protocol != Protocol.UDP) {
       throw new IllegalArgumentException("-b is only valid with -u (UDP)");
+    }
+    if (tls.hasOptionsWithoutTls()) {
+      throw new IllegalArgumentException("TLS options (--ssl-cert, --ssl-key, --ssl-trustfile, --ssl-verify/"
+              + "--ssl-noverify, --ssl-ciphers, --ssl-servername, --ssl-alpn) require --ssl");
+    }
+    if (tls.enabled() && protocol != Protocol.TCP) {
+      throw new IllegalArgumentException("--ssl is only supported over TCP");
+    }
+    if (tls.enabled() && mode == Mode.SERVER && (tls.certFile() == null || tls.keyFile() == null)) {
+      throw new IllegalArgumentException("TLS listen mode requires --ssl-cert and --ssl-key");
     }
 
     String host = endpoint.host() == null || endpoint.host().isBlank() ? null : endpoint.host().trim();
@@ -178,6 +190,14 @@ public record RunConfig(
     private Integer receiveBufferSize;
     private Integer sendBufferSize;
     private boolean broadcast;
+    private boolean ssl;
+    private Path sslCert;
+    private Path sslKey;
+    private Path sslTrustfile;
+    private Boolean sslVerify;
+    private List<String> sslCiphers;
+    private String sslServername;
+    private List<String> sslAlpn;
     private OutputFormat outputFormat = OutputFormat.RAW;
     private Path outputFile;
     private Path hexDumpFile;
@@ -221,6 +241,22 @@ public record RunConfig(
 
     public Builder broadcast(boolean v) { this.broadcast = v; return this; }
 
+    public Builder ssl(boolean v) { this.ssl = v; return this; }
+
+    public Builder sslCert(Path v) { this.sslCert = v; return this; }
+
+    public Builder sslKey(Path v) { this.sslKey = v; return this; }
+
+    public Builder sslTrustfile(Path v) { this.sslTrustfile = v; return this; }
+
+    public Builder sslVerify(Boolean v) { this.sslVerify = v; return this; }
+
+    public Builder sslCiphers(List<String> v) { this.sslCiphers = v == null ? null : List.copyOf(v); return this; }
+
+    public Builder sslServername(String v) { this.sslServername = v; return this; }
+
+    public Builder sslAlpn(List<String> v) { this.sslAlpn = v == null ? null : List.copyOf(v); return this; }
+
     public Builder sourceAddress(String v) { this.sourceAddress = v; return this; }
 
     public Builder sourcePort(Integer v) { this.sourcePort = v; return this; }
@@ -260,6 +296,9 @@ public record RunConfig(
     public Builder verbosity(int v) { this.verbosity = v; return this; }
 
     public RunConfig build() {
+      TlsConfig tlsConfig = new TlsConfig(ssl, sslCert, sslKey, sslTrustfile,
+              sslVerify == null || sslVerify, sslCiphers, sslServername, sslAlpn);
+
       return new RunConfig(
               mode,
               protocol,
@@ -269,6 +308,7 @@ public record RunConfig(
                             readStdin, readSocket, shutdownOnEof, crlf, quitAfterEof),
               new Timing(connectTimeout, idleTimeout, delay),
               new SocketTuning(receiveBufferSize, sendBufferSize, broadcast),
+              tlsConfig,
               new OutputOptions(outputFormat, outputFile, hexDumpFile, appendOutput, verbosity));
     }
   }

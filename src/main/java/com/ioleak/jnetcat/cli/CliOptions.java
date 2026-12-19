@@ -58,6 +58,14 @@ public record CliOptions(
         String allowFile,
         List<String> deny,
         String denyFile,
+        boolean ssl,
+        Boolean sslVerify,
+        String sslCert,
+        String sslKey,
+        String sslTrustfile,
+        List<String> sslCiphers,
+        String sslServername,
+        List<String> sslAlpn,
         List<String> positionals) {
 
   public CliOptions {
@@ -99,6 +107,15 @@ public record CliOptions(
     if (sendBufferSize != null) { builder.sendBufferSize(sendBufferSize); }
     if (broadcast) { builder.broadcast(true); }
     applyAccessPolicy(builder);
+
+    if (ssl) { builder.ssl(true); }
+    if (sslVerify != null) { builder.sslVerify(sslVerify); }
+    if (sslCert != null) { builder.sslCert(Path.of(sslCert)); }
+    if (sslKey != null) { builder.sslKey(Path.of(sslKey)); }
+    if (sslTrustfile != null) { builder.sslTrustfile(Path.of(sslTrustfile)); }
+    if (sslCiphers != null) { builder.sslCiphers(sslCiphers); }
+    if (sslServername != null) { builder.sslServername(sslServername); }
+    if (sslAlpn != null) { builder.sslAlpn(sslAlpn); }
 
     if (bindHost != null) {
       if (builder.mode() != Mode.SERVER) {

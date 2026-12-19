@@ -14,12 +14,16 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
@@ -39,7 +43,7 @@ public final class TcpClient implements NetworkTool {
   private final RunConfig config;
   private final OutputSink sink;
   private final InputStream stdin;
-  private final Socket socket = new Socket();
+  private volatile Socket socket = new Socket();
   private final Object sendLock = new Object();
   private final CountDownLatch stdinEof = new CountDownLatch(1);
 
@@ -94,6 +98,10 @@ public final class TcpClient implements NetworkTool {
               + " (" + ex.getMessage() + ")", ex);
     }
 
+    if (config.tls().enabled()) {
+      wrapTls();
+    }
+
     connected = true;
     LOG.info("Connected to {}:{} (local port {})", config.endpoint().host(), config.port(), socket.getLocalPort());
 
@@ -112,6 +120,23 @@ public final class TcpClient implements NetworkTool {
       readLoop();
     } finally {
       close();
+    }
+  }
+
+  private void wrapTls() throws IOException {
+    SSLSocket sslSocket = null;
+    try {
+      String name = TlsContexts.verificationName(config.tls(), config.endpoint().host());
+      SSLContext context = TlsContexts.context(config.tls(), false);
+      sslSocket = (SSLSocket) context.getSocketFactory().createSocket(socket, name, config.port(), true);
+      sslSocket.setSSLParameters(TlsContexts.parameters(config.tls(), false, name));
+      sslSocket.startHandshake();
+      socket = sslSocket;
+      LOG.info("TLS established with {} (protocol {})", name, sslSocket.getSession().getProtocol());
+    } catch (IOException ex) {
+      Io.closeQuietly(sslSocket != null ? sslSocket : socket);
+      throw new IOException("TLS handshake with " + config.endpoint().host() + ":" + config.port()
+              + " failed (" + ex.getMessage() + ")", ex);
     }
   }
 

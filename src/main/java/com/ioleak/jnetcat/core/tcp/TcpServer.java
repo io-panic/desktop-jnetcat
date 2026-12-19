@@ -23,6 +23,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -32,6 +36,7 @@ import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.handler.Handlers;
 import com.ioleak.jnetcat.core.handler.SocketHandler;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
@@ -106,7 +111,7 @@ public final class TcpServer implements NetworkTool {
               + "' (" + ex.getMessage() + ")", ex);
     }
 
-    ServerSocket serverSocket = new ServerSocket();
+    ServerSocket serverSocket = createServerSocket(config);
     try {
       SocketTunings.apply(serverSocket, config.tuning());
       serverSocket.bind(new InetSocketAddress(bindAddress, config.port()));
@@ -117,6 +122,18 @@ public final class TcpServer implements NetworkTool {
     }
 
     return new TcpServer(config, sink, handler, serverSocket, stdin, access);
+  }
+
+  private static ServerSocket createServerSocket(RunConfig config) throws IOException {
+    if (!config.tls().enabled()) {
+      return new ServerSocket();
+    }
+
+    SSLContext context = TlsContexts.context(config.tls(), true);
+    SSLServerSocket socket = (SSLServerSocket) context.getServerSocketFactory().createServerSocket();
+    socket.setSSLParameters(TlsContexts.parameters(config.tls(), true, null));
+    LOG.info("TLS enabled");
+    return socket;
   }
 
   @Override
@@ -201,6 +218,14 @@ public final class TcpServer implements NetworkTool {
     try (client) {
       if (closed) {
         return;
+      }
+      if (client instanceof SSLSocket sslSocket) {
+        try {
+          sslSocket.startHandshake();
+        } catch (IOException ex) {
+          LOG.warn("TLS handshake failed with {}: {}", client.getRemoteSocketAddress(), ex.getMessage());
+          return;
+        }
       }
       int idleMs = config.timing().idleTimeoutMs();
       if (idleMs > 0) {

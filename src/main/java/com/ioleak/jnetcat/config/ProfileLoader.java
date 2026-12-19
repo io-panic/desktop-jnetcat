@@ -49,6 +49,8 @@ public final class ProfileLoader {
           Boolean readStdin, Boolean readSocket, Boolean shutdownOnEof, Boolean crlf,
           String quitAfterEof, String connectTimeout, String idleTimeout, String delay,
           Integer receiveBufferSize, Integer sendBufferSize, Boolean broadcast,
+          Boolean ssl, String sslCert, String sslKey, String sslTrustfile, Boolean sslVerify,
+          List<String> sslCiphers, String sslServername, List<String> sslAlpn,
           String format, String outputFile, String hexDumpFile, Boolean appendOutput,
           Integer verbosity) {
   }
@@ -94,6 +96,14 @@ public final class ProfileLoader {
     if (profile.receiveBufferSize() != null) { builder.receiveBufferSize(profile.receiveBufferSize()); }
     if (profile.sendBufferSize() != null) { builder.sendBufferSize(profile.sendBufferSize()); }
     if (profile.broadcast() != null) { builder.broadcast(profile.broadcast()); }
+    if (profile.ssl() != null) { builder.ssl(profile.ssl()); }
+    if (profile.sslCert() != null) { builder.sslCert(Path.of(profile.sslCert())); }
+    if (profile.sslKey() != null) { builder.sslKey(Path.of(profile.sslKey())); }
+    if (profile.sslTrustfile() != null) { builder.sslTrustfile(Path.of(profile.sslTrustfile())); }
+    if (profile.sslVerify() != null) { builder.sslVerify(profile.sslVerify()); }
+    if (profile.sslCiphers() != null) { builder.sslCiphers(profile.sslCiphers()); }
+    if (profile.sslServername() != null) { builder.sslServername(profile.sslServername()); }
+    if (profile.sslAlpn() != null) { builder.sslAlpn(profile.sslAlpn()); }
     if (profile.format() != null) { builder.outputFormat(format(profile.format(), profileFile)); }
     if (profile.outputFile() != null) { builder.outputFile(Path.of(profile.outputFile())); }
     if (profile.hexDumpFile() != null) { builder.hexDumpFile(Path.of(profile.hexDumpFile())); }

@@ -26,7 +26,7 @@ public final class CliParser {
   private static final Map<String, String> VALUE_OPTIONS = new HashMap<>();
   private static final Map<String, String> UNSUPPORTED = new HashMap<>();
   private static final List<String> UNSUPPORTED_PREFIXES = List.of(
-          "--ssl", "--proxy", "--lua-exec", "--allow", "--deny", "--broker", "--chat",
+          "--proxy", "--lua-exec", "--allow", "--deny", "--broker", "--chat",
           "--xml", "--sctp", "--unixsock", "--max-conns");
 
   static {
@@ -47,6 +47,9 @@ public final class CliParser {
     flag("--crlf", "crlf");
     flag("-z", "scan");
     flag("-b", "broadcast");
+    flag("--ssl", "ssl");
+    flag("--ssl-verify", "ssl-verify");
+    flag("--ssl-noverify", "ssl-noverify");
     flag("-N", "legacy-shutdown");
     flag("--no-shutdown", "no-shutdown");
     flag("--recv-only", "recv-only");
@@ -91,6 +94,12 @@ public final class CliParser {
     value("--allowfile", "allow-file");
     value("--deny", "deny");
     value("--denyfile", "deny-file");
+    value("--ssl-cert", "ssl-cert");
+    value("--ssl-key", "ssl-key");
+    value("--ssl-trustfile", "ssl-trustfile");
+    value("--ssl-ciphers", "ssl-ciphers");
+    value("--ssl-servername", "ssl-servername");
+    value("--ssl-alpn", "ssl-alpn");
 
     unsupported("-t", "telnet negotiation");
     unsupported("--telnet", "telnet negotiation");
@@ -153,6 +162,14 @@ public final class CliParser {
     String allowFile;
     List<String> deny;
     String denyFile;
+    boolean ssl;
+    Boolean sslVerify;
+    String sslCert;
+    String sslKey;
+    String sslTrustfile;
+    List<String> sslCiphers;
+    String sslServername;
+    List<String> sslAlpn;
   }
 
   public CliOptions parse(String[] args) {
@@ -251,7 +268,9 @@ public final class CliParser {
             state.execMode, state.execCommand, state.outputFile, state.hexDumpFile,
             state.outputFormat, state.handlerKind, state.quotesFile, state.bindHost,
             state.profile, state.maxConnections, state.receiveBufferSize, state.sendBufferSize,
-            state.broadcast, state.allow, state.allowFile, state.deny, state.denyFile, positionals);
+            state.broadcast, state.allow, state.allowFile, state.deny, state.denyFile,
+            state.ssl, state.sslVerify, state.sslCert, state.sslKey, state.sslTrustfile,
+            state.sslCiphers, state.sslServername, state.sslAlpn, positionals);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -281,6 +300,9 @@ public final class CliParser {
       case "verbose" -> state.verbosity = (state.verbosity == null ? 0 : state.verbosity) + 1;
       case "crlf" -> state.crlf = true;
       case "broadcast" -> state.broadcast = true;
+      case "ssl" -> state.ssl = true;
+      case "ssl-verify" -> setSslVerify(state, true);
+      case "ssl-noverify" -> setSslVerify(state, false);
       case "legacy-shutdown" -> {
         // -N: shutting down on EOF is already the default (as in Ncat)
       }
@@ -307,6 +329,13 @@ public final class CliParser {
     }
   }
 
+  private static void setSslVerify(State state, boolean verify) {
+    if (state.sslVerify != null && state.sslVerify != verify) {
+      throw new CliException("Options --ssl-verify and --ssl-noverify are mutually exclusive");
+    }
+    state.sslVerify = verify;
+  }
+
   private static void applyValue(State state, String key, String value) {
     switch (key) {
       case "source-port" -> state.sourcePort = parseInt(value, "-p/--source-port", 0, 65535);
@@ -331,6 +360,12 @@ public final class CliParser {
       case "deny" -> state.deny = splitList(value, "--deny");
       case "allow-file" -> state.allowFile = requireText(value, "--allowfile");
       case "deny-file" -> state.denyFile = requireText(value, "--denyfile");
+      case "ssl-cert" -> state.sslCert = requireText(value, "--ssl-cert");
+      case "ssl-key" -> state.sslKey = requireText(value, "--ssl-key");
+      case "ssl-trustfile" -> state.sslTrustfile = requireText(value, "--ssl-trustfile");
+      case "ssl-ciphers" -> state.sslCiphers = splitList(value, "--ssl-ciphers");
+      case "ssl-servername" -> state.sslServername = requireText(value, "--ssl-servername");
+      case "ssl-alpn" -> state.sslAlpn = splitList(value, "--ssl-alpn");
       default -> throw new IllegalStateException("Unhandled option " + key);
     }
   }

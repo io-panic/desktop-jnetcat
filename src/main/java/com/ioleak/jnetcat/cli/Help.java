@@ -44,7 +44,16 @@ public final class Help {
               --allowfile <file>      listen mode: read allowed hosts from a file (one per line)
               --deny <list>           listen mode: comma separated denied hosts/CIDR
               --denyfile <file>       listen mode: read denied hosts from a file (one per line)
-          -z                          zero-I/O mode: report open ports only
+              --ssl                   use TLS (TCP only; other --ssl-* options require --ssl)
+              --ssl-cert <pem>        certificate chain in PEM (listen mode; client certificate in client mode)
+              --ssl-key <pem>         private key in PKCS#8 PEM
+              --ssl-trustfile <pem>   trust file to verify the peer (listen mode: require a client certificate)
+              --ssl-verify            verify the peer certificate and host name (default)
+              --ssl-noverify          do not verify the peer certificate
+              --ssl-ciphers <list>    comma separated TLS cipher suite names (JDK names)
+              --ssl-servername <name> SNI server name, also used for host name verification
+              --ssl-alpn <list>       comma separated ALPN protocols (e.g. h2,http/1.1)
+          -z                          zero-I/O mode: report open ports only (-z --ssl tests the TLS handshake)
           -v, --verbose               increase log verbosity (may be repeated)
           -h, --help                  show this help
               --version               show the version
@@ -63,7 +72,7 @@ public final class Help {
         Options may be grouped (-zv) and values attached (-w5, -p8080, --wait=5).
         Precedence: built-in defaults < profile file < command line.
 
-        Not supported: -t/--telnet, -U/--unixsock, --sctp, --ssl*, --proxy*,
+        Not supported: -t/--telnet, -U/--unixsock, --sctp, --proxy*,
         source routing (-g/-G), -M (TTL), -T (TOS).
         Note: -m is --max-conns as in Ncat (not the OpenBSD minttl option).
 

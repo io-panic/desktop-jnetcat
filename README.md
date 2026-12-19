@@ -32,6 +32,10 @@ jnc -l -u --jn-handler quote 9000       UDP quote server (reads conf/quotes.txt)
 jnc -zv 192.168.1.10 20-30 80 443       TCP port scan, open ports reported, exit 0 if any is open
 jnc -p 31337 -s 10.1.2.3 example.com 42 source port and source address
 jnc -u -i 800ms host 53                 UDP client with an 800 ms idle timeout
+
+jnc -l -k --ssl --ssl-cert server.crt --ssl-key server.key --jn-handler echo 8443
+jnc --ssl --ssl-trustfile server.crt localhost 8443
+jnc --ssl --ssl-noverify --ssl-servername www.example.com --ssl-alpn h2,http/1.1 host 443
 ```
 
 ### Options (netcat / Ncat compatible)
@@ -66,7 +70,14 @@ jnc -u -i 800ms host 53                 UDP client with an 800 ms idle timeout
 | `--allow <list>` | listen mode: comma separated allowed hosts/CIDR (`*` for all) |
 | `--allowfile <file>` | listen mode: read allowed hosts from a file (one per line, `#` comments) |
 | `--deny <list>` / `--denyfile <file>` | listen mode: denied hosts/CIDR (mutually exclusive with `--allow*`) |
-| `-z` | zero-I/O mode: report open ports only (TCP connect; UDP datagram sent) |
+| `--ssl` | use TLS (TCP only; the other `--ssl-*` options require `--ssl`) |
+| `--ssl-cert <pem>` / `--ssl-key <pem>` | certificate chain and PKCS#8 private key in PEM (listen mode; client certificate in client mode) |
+| `--ssl-trustfile <pem>` | trust file to verify the peer (listen mode: require a client certificate) |
+| `--ssl-verify` / `--ssl-noverify` | verify the peer certificate and host name (default: verify; `--ssl-noverify` accepts any certificate) |
+| `--ssl-ciphers <list>` | comma separated TLS cipher suite names (JDK names, e.g. `TLS_AES_256_GCM_SHA384`) |
+| `--ssl-servername <name>` | SNI server name, also used for host name verification |
+| `--ssl-alpn <list>` | comma separated ALPN protocols (e.g. `h2,http/1.1`) |
+| `-z` | zero-I/O mode: report open ports only (TCP connect; UDP datagram sent; `-z --ssl` tests the TLS handshake) |
 | `-v`, `--verbose` | increase log verbosity (repeatable: `-v` debug, `-vv` trace) |
 | `-h`, `--help` | show help |
 | `--version` | show the version |
@@ -111,6 +122,34 @@ Data goes to stdout, logs go to stderr, so output can be redirected safely.
 > **Security note**: `-e`, `-c` and `--jn-handler shell` run commands received over the network.
 > They are opt-in and must only be used on trusted networks.
 
+## TLS
+
+JNetcat wraps TCP connections in TLS 1.2/1.3 using the JDK implementation (no extra dependency, nothing
+added to the bundled runtime):
+
+* listen: `jnc -l -k --ssl --ssl-cert server.crt --ssl-key server.key 8443`
+  (add `--ssl-trustfile clients.pem` to require and verify client certificates);
+* client: `jnc --ssl host 443` verifies the server certificate and host name against the JVM trust store;
+  `--ssl-trustfile ca.pem` uses a private CA, `--ssl-noverify` disables both chain and host name checks;
+* key formats: X.509 certificate chain and an unencrypted PKCS#8 private key in PEM
+  (`-----BEGIN PRIVATE KEY-----`; `openssl pkcs8 -topk8 -nocrypt`); PKCS#1/SEC1 or encrypted keys are rejected
+  with an explicit message;
+* `--ssl-servername` sets the SNI extension (and the name used for host name verification);
+  `--ssl-alpn` sets the ALPN protocols;
+* TLS is TCP only; `-z --ssl` reports whether the TLS handshake succeeds.
+
+**TLS is not HTTP.** `--ssl` gives an encrypted TLS tunnel; it does not speak HTTP/2 or HTTP/1.1. On a
+passive capture, `--ssl` with a real certificate, `--ssl-servername` and `--ssl-alpn h2,http/1.1` looks like
+any other TLS/443 flow, but an active probe can still tell that no HTTP is spoken inside. If you need a real
+HTTPS endpoint, put a reverse proxy you control in front of JNetcat and keep JNetcat on a local port, e.g. Caddy:
+
+```
+example.com {
+  tls /path/fullchain.pem /path/privkey.pem
+  reverse_proxy 127.0.0.1:9000
+}
+```
+
 ## Profile file (optional)
 
 Any run can be described by a flat JSON file. Every field is optional; missing fields keep their default.
@@ -140,7 +179,8 @@ Precedence: built-in defaults < profile file < command line.
 
 Other accepted fields: `exec`, `shExec`, `quotesFile`, `sourceAddress`, `sourcePort`, `quitAfterEof`,
 `outputFile`, `hexDumpFile`, `appendOutput`, `maxConnections`, `allow`, `deny`, `allowFile`, `denyFile`,
-`receiveBufferSize`, `sendBufferSize`, `broadcast`. `ports` accepts numbers and ranges (`[80, "8000-8002"]`).
+`receiveBufferSize`, `sendBufferSize`, `broadcast`, `ssl`, `sslCert`, `sslKey`, `sslTrustfile`, `sslVerify`,
+`sslCiphers`, `sslServername`, `sslAlpn`. `ports` accepts numbers and ranges (`[80, "8000-8002"]`).
 Enum values are case insensitive; an unknown field is a configuration error.
 
 ```
@@ -167,8 +207,10 @@ jnc -f conf/options.json -w 2 127.0.0.1 10081     # CLI overrides the profile
 | Scan output | ⚠️ `<host> <port> succeeded` on stdout; failures only with `-v` |
 | `-e`/`-c` over UDP | ⚠️ rejected (TCP only) |
 | Exit codes | identical: `0` success, `1` error (network, usage, configuration, scan with no open port) |
+| TLS: `--ssl`, `--ssl-cert/key/trustfile`, `--ssl-verify/--ssl-noverify`, `--ssl-ciphers`, `--ssl-servername` | ✅ JDK TLS 1.2/1.3; ⚠️ `--ssl-ciphers` takes JDK cipher suite names (not OpenSSL syntax), private key must be PKCS#8 PEM, TCP only |
+| `--ssl-alpn` | ✅ JNetcat extension: comma separated ALPN protocols (`h2,http/1.1`) |
 | `-t/--telnet`, `-U/--unixsock`, `--sctp` | ❌ not supported (explicit error message) |
-| `--ssl*`, `--proxy*`, `-g/-G`, `-M/-T`, `--broker`, `--chat`, `--lua-exec` | ❌ not supported |
+| `--proxy*`, `-g/-G`, `-M/-T`, `--broker`, `--chat`, `--lua-exec` | ❌ not supported |
 
 ## Build and distribution
 

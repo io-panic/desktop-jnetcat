@@ -11,11 +11,15 @@ import java.net.UnknownHostException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+
 import com.ioleak.jnetcat.config.Endpoint;
 import com.ioleak.jnetcat.config.PortRange;
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
 
@@ -74,6 +78,13 @@ public final class PortScanner implements NetworkTool {
         socket.connect(target, timeoutMs);
       } else {
         socket.connect(target);
+      }
+      if (config.tls().enabled()) {
+        String name = TlsContexts.verificationName(config.tls(), host);
+        SSLContext context = TlsContexts.context(config.tls(), false);
+        SSLSocket sslSocket = (SSLSocket) context.getSocketFactory().createSocket(socket, name, port, true);
+        sslSocket.setSSLParameters(TlsContexts.parameters(config.tls(), false, name));
+        sslSocket.startHandshake();
       }
       results.add(new ScanResult(host, port, ScanResult.Status.SUCCEEDED, elapsedMs(start)));
     } catch (SocketTimeoutException ex) {
