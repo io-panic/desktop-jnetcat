@@ -17,10 +17,13 @@ import org.junit.jupiter.api.Test;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.PortRange;
 import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ServerKind;
+import com.ioleak.jnetcat.core.proxy.ProxyServer;
 import com.ioleak.jnetcat.core.tcp.TcpServer;
 import com.ioleak.jnetcat.format.OutputFormat;
+import com.ioleak.jnetcat.testsupport.EchoServer;
 import com.ioleak.jnetcat.testsupport.RecordingSink;
 import com.ioleak.jnetcat.testsupport.TlsFixtures;
 
@@ -303,6 +306,63 @@ class PortScannerTest {
       assertEquals("ssh", result.service().name());
       assertEquals("OpenSSH", result.service().product());
       assertEquals("9.6", result.service().version());
+    }
+  }
+
+  @Test
+  void start_nmapReverseDns_fillsAddressAndPtr() throws Exception {
+    int closedPort = freePort();
+    RunConfig config = RunConfig.builder()
+            .mode(Mode.SCAN).host("127.0.0.1")
+            .ports(List.of(PortRange.of(closedPort)))
+            .scanNmap(true).scanTargets(List.of("127.0.0.1")).scanReverseDns(true)
+            .connectTimeout(Duration.ofSeconds(2)).outputFormat(OutputFormat.SILENT).build();
+    PortScanner scanner = new PortScanner(config);
+
+    scanner.start();
+
+    ScanResult result = scanner.results().get(0);
+    assertEquals("127.0.0.1", result.address());
+    assertTrue(result.ptr() == null || !result.ptr().isBlank());
+    assertTrue(result.ptr() == null || !result.ptr().equals("127.0.0.1"));
+  }
+
+  @Test
+  void start_throughProxy_scansOpenAndClosedPortsForHttpAndSocks5() throws Exception {
+    try (EchoServer echo = new EchoServer()) {
+      int closedPort = freePort();
+      for (ProxyType type : List.of(ProxyType.HTTP, ProxyType.SOCKS5)) {
+        RunConfig proxyConfig = RunConfig.builder()
+                .mode(Mode.PROXY).port(0)
+                .connectTimeout(Duration.ofSeconds(2)).outputFormat(OutputFormat.SILENT).build();
+        ProxyServer proxy = ProxyServer.bind(proxyConfig);
+        Thread thread = new Thread(() -> {
+          try {
+            proxy.start();
+          } catch (IOException ignored) {
+            // closed
+          }
+        }, "scan-proxy-test");
+        thread.setDaemon(true);
+        thread.start();
+        try {
+          RunConfig scanConfig = RunConfig.builder()
+                  .mode(Mode.SCAN).host("127.0.0.1")
+                  .ports(List.of(PortRange.of(echo.port()), PortRange.of(closedPort)))
+                  .proxyType(type).proxyHost("127.0.0.1").proxyPort(proxy.localPort())
+                  .connectTimeout(Duration.ofSeconds(2)).outputFormat(OutputFormat.SILENT).build();
+          PortScanner scanner = new PortScanner(scanConfig);
+
+          scanner.start();
+
+          List<ScanResult> results = scanner.results();
+          assertEquals(ScanResult.Status.SUCCEEDED, results.get(0).status(), type + " open port");
+          assertEquals(ScanResult.Status.FAILED, results.get(1).status(), type + " closed port");
+        } finally {
+          proxy.close();
+          thread.join(2000);
+        }
+      }
     }
   }
 }

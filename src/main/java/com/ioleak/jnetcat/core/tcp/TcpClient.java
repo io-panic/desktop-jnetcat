@@ -21,6 +21,7 @@ import javax.net.ssl.SSLSocket;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
+import com.ioleak.jnetcat.core.proxy.ProxyConnector;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.core.tls.TlsInfo;
 import com.ioleak.jnetcat.core.transfer.FileTransfer;
@@ -86,12 +87,19 @@ public final class TcpClient implements NetworkTool {
       SocketTunings.apply(socket, config.tuning());
       bindLocal();
 
-      InetSocketAddress target = new InetSocketAddress(destination, config.port());
       int connectTimeoutMs = config.timing().connectTimeoutMs();
-      if (connectTimeoutMs > 0) {
-        socket.connect(target, connectTimeoutMs);
+      if (config.proxy().enabled()) {
+        InetAddress proxyAddress = ProxyConnector.resolveProxy(config.proxy(),
+                config.endpoint().family(), config.endpoint().resolveDns());
+        ProxyConnector.connect(socket, config.proxy(), proxyAddress, destination, config.port(), connectTimeoutMs);
+        socket.setSoTimeout(config.timing().idleTimeoutMs());
       } else {
-        socket.connect(target);
+        InetSocketAddress target = new InetSocketAddress(destination, config.port());
+        if (connectTimeoutMs > 0) {
+          socket.connect(target, connectTimeoutMs);
+        } else {
+          socket.connect(target);
+        }
       }
     } catch (IOException ex) {
       Io.closeQuietly(socket);

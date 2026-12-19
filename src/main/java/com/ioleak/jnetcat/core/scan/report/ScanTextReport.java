@@ -40,7 +40,7 @@ public final class ScanTextReport {
       if (text.length() > 0) {
         text.append('\n');
       }
-      text.append("Scan report for ").append(entry.getKey()).append('\n');
+      text.append("Scan report for ").append(hostTitle(entry.getKey(), hostResults)).append('\n');
       if (open.isEmpty()) {
         text.append("Host appears down (no open port responded).\n");
       } else {
@@ -59,6 +59,27 @@ public final class ScanTextReport {
       case FAILED -> "closed";
       case TIMED_OUT -> "filtered";
     };
+  }
+
+  /** {@code ptr (address)} when a PTR was resolved, {@code label (address)} when they differ. */
+  private static String hostTitle(String label, List<ScanResult> results) {
+    String address = null;
+    String ptr = null;
+    for (ScanResult result : results) {
+      if (address == null) {
+        address = result.address();
+      }
+      if (ptr == null) {
+        ptr = result.ptr();
+      }
+    }
+    if (ptr != null && !ptr.equals(label)) {
+      return address == null ? ptr : ptr + " (" + address + ")";
+    }
+    if (address != null && !address.equals(label)) {
+      return label + " (" + address + ")";
+    }
+    return label;
   }
 
   private static void appendTable(StringBuilder text, List<ScanResult> rows, String suffix) {

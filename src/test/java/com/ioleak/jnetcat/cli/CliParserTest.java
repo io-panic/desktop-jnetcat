@@ -7,8 +7,10 @@ import org.junit.jupiter.api.Test;
 
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.ExecMode;
+import com.ioleak.jnetcat.config.ForwardSpec;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.format.OutputFormat;
@@ -146,7 +148,7 @@ class CliParserTest {
 
   @Test
   void parse_unsupportedOptions_areReported() {
-    assertTrue(assertThrows(CliException.class, () -> parser.parse(new String[] {"--proxy", "p:8080", "h", "443"}))
+    assertTrue(assertThrows(CliException.class, () -> parser.parse(new String[] {"--lua-exec", "x.lua", "h", "443"}))
             .getMessage().contains("not supported"));
     assertTrue(assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "-U", "/tmp/s", "9000"}))
             .getMessage().contains("not supported"));
@@ -405,5 +407,85 @@ class CliParserTest {
     assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-ports", " ", "h"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-ports"}));
     assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-nmap", "--jn-exclude", "10.0.0.1,", "h"}));
+  }
+
+  @Test
+  void parse_forwardOptions_setForwardModeAndRepeatableSpecs() {
+    CliOptions options = parser.parse(new String[] {"--jn-forward", "8080=10.0.0.5:80",
+        "--jn-forward", "127.0.0.1:8443=example.com:443"});
+
+    assertEquals(Mode.FORWARD, options.mode());
+    assertEquals(2, options.forwards().size());
+    ForwardSpec first = options.forwards().get(0);
+    assertEquals(null, first.bindHost());
+    assertEquals(8080, first.bindPort());
+    assertEquals("10.0.0.5", first.targetHost());
+    assertEquals(80, first.targetPort());
+    assertEquals("127.0.0.1", options.forwards().get(1).bindHost());
+    assertEquals(443, options.forwards().get(1).targetPort());
+  }
+
+  @Test
+  void parse_forwardInvalidSpec_throws() {
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward", "8080"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward", "8080=host:0"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward"}));
+  }
+
+  @Test
+  void parse_proxyServerOptions_setProxyModeAndFields() {
+    CliOptions options = parser.parse(new String[] {"--jn-proxy-server", "1080", "--proxy-auth", "user:pass",
+        "--proxy-type", "socks5"});
+
+    assertEquals(Mode.PROXY, options.mode());
+    assertEquals(1080, options.proxyServerPort());
+    assertEquals("user", options.proxyUsername());
+    assertEquals("pass", options.proxyPassword());
+    assertEquals(ProxyType.SOCKS5, options.proxyType());
+  }
+
+  @Test
+  void parse_proxyClientOptions_setFields() {
+    CliOptions options = parser.parse(new String[] {"--proxy", "corp:8080", "--proxy-type", "http",
+        "--proxy-auth", "u:p", "target", "443"});
+
+    assertNull(options.mode());
+    assertEquals("corp", options.proxyHost());
+    assertEquals(8080, options.proxyPort());
+    assertEquals(ProxyType.HTTP, options.proxyType());
+    assertEquals("u", options.proxyUsername());
+    assertEquals("p", options.proxyPassword());
+    assertEquals(List.of("target", "443"), options.positionals());
+  }
+
+  @Test
+  void parse_proxyOptions_invalidValues_throw() {
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--proxy", "nohost"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--proxy-type", "socks4", "h", "80"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--proxy-type", "nope", "h", "80"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--proxy-auth", "nocolon", "h", "80"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "0"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "70000"}));
+  }
+
+  @Test
+  void parse_newModes_areMutuallyExclusive() {
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"-l", "--jn-forward", "8080=h:80"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward", "8080=h:80", "-z", "h"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-forward", "8080=h:80", "--jn-http"}));
+    assertThrows(CliException.class,
+            () -> parser.parse(new String[] {"--jn-forward", "8080=h:80", "--jn-proxy-server", "1080"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "1080", "-l", "9000"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "1080", "--jn-http"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-proxy-server", "1080", "--jn-nmap", "h"}));
+  }
+
+  @Test
+  void parse_reverseDnsFlag_withNmap() {
+    CliOptions options = parser.parse(new String[] {"--jn-nmap", "--jn-reverse-dns", "h"});
+
+    assertTrue(options.reverseDns());
+    assertTrue(options.nmap());
+    assertEquals(Mode.SCAN, options.mode());
   }
 }

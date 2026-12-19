@@ -5,6 +5,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -72,8 +73,33 @@ public final class ScanJsonReport {
   }
 
   private static void appendHost(StringBuilder json, String host, List<ScanResult> results) {
+    String address = null;
+    LinkedHashSet<String> hostnames = new LinkedHashSet<>();
+    for (ScanResult result : results) {
+      if (address == null) {
+        address = result.address();
+      }
+      if (result.ptr() != null && !result.ptr().isEmpty()) {
+        hostnames.add(result.ptr());
+      }
+    }
+
     json.append("    {\n");
     json.append("      \"host\": \"").append(escape(host)).append("\",\n");
+    if (address != null && !address.isEmpty()) {
+      json.append("      \"address\": \"").append(escape(address)).append("\",\n");
+    }
+    if (!hostnames.isEmpty()) {
+      json.append("      \"hostnames\": [");
+      int index = 0;
+      for (String name : hostnames) {
+        if (index++ > 0) {
+          json.append(", ");
+        }
+        json.append('"').append(escape(name)).append('"');
+      }
+      json.append("],\n");
+    }
     OptionalLong latency = results.stream()
             .filter(result -> result.status() == ScanResult.Status.SUCCEEDED)
             .mapToLong(ScanResult::elapsedMs)

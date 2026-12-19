@@ -15,6 +15,7 @@ import java.util.Set;
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.DurationParser;
+import com.ioleak.jnetcat.util.HostPort;
 import com.ioleak.jnetcat.util.ListFiles;
 import com.ioleak.jnetcat.util.PortRanges;
 import com.ioleak.jnetcat.util.PortServices;
@@ -35,7 +36,8 @@ public final class ProfileLoader {
           "sslCiphers", "sslServername", "sslAlpn", "format", "outputFile", "hexDumpFile",
           "appendOutput", "verbosity", "sendFile", "receiveFile", "timestamp", "sslInfo",
           "scanThreads", "receiveLimit", "nmap", "service", "topPorts", "scanProfile",
-          "targets", "targetFile", "exclude", "reportFile", "reportFormat");
+          "targets", "targetFile", "exclude", "reportFile", "reportFormat", "reverseDns",
+          "forward", "proxy", "proxyType", "proxyAuth");
 
   private ProfileLoader() {
   }
@@ -122,6 +124,61 @@ public final class ProfileLoader {
     if (has(properties, "scanThreads")) { builder.scanThreads(integer(properties, "scanThreads", profileFile)); }
     if (has(properties, "receiveLimit")) { builder.receiveLimit(integer(properties, "receiveLimit", profileFile)); }
     applyScan(properties, builder, profileFile);
+    applyPivot(properties, builder, profileFile);
+  }
+
+  private static void applyPivot(Properties properties, RunConfig.Builder builder, Path profileFile) {
+    if (has(properties, "forward")) {
+      List<ForwardSpec> specs = new ArrayList<>();
+      for (String item : list(properties, "forward", profileFile)) {
+        try {
+          specs.add(ForwardSpec.parse(item));
+        } catch (IllegalArgumentException ex) {
+          throw new ProfileException("Invalid 'forward' in profile " + profileFile + ": " + ex.getMessage());
+        }
+      }
+      if (!has(properties, "mode")) {
+        builder.mode(Mode.FORWARD);
+      }
+      builder.forwards(specs);
+    }
+    if (has(properties, "proxy")) {
+      HostPort.Endpoint endpoint;
+      try {
+        endpoint = HostPort.parse(text(properties, "proxy", profileFile), "proxy");
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException("Invalid 'proxy' in profile " + profileFile + ": " + ex.getMessage());
+      }
+      builder.proxyHost(endpoint.host()).proxyPort(endpoint.port());
+    }
+    if (has(properties, "proxyType")) {
+      String value = text(properties, "proxyType", profileFile);
+      builder.proxyType(proxyType(value, profileFile));
+    }
+    if (has(properties, "proxyAuth")) {
+      String[] credentials = proxyAuth(text(properties, "proxyAuth", profileFile), profileFile);
+      builder.proxyUsername(credentials[0]).proxyPassword(credentials[1]);
+    }
+  }
+
+  private static ProxyType proxyType(String value, Path profileFile) {
+    return switch (value.toLowerCase(Locale.ROOT)) {
+      case "http" -> ProxyType.HTTP;
+      case "socks5" -> ProxyType.SOCKS5;
+      case "socks4" -> throw new ProfileException("Invalid 'proxyType' in profile " + profileFile
+              + ": SOCKS4 proxies are not supported by JNetcat (use http or socks5)");
+      default -> throw new ProfileException("Invalid 'proxyType' in profile " + profileFile + ": '" + value
+              + "' (expected http or socks5)");
+    };
+  }
+
+  static String[] proxyAuth(String value, Path profileFile) {
+    int colon = value.indexOf(':');
+    if (colon <= 0 || colon == value.length() - 1) {
+      throw new ProfileException("Invalid 'proxyAuth' in profile " + profileFile
+              + ": expected user:password");
+    }
+    return new String[] {value.substring(0, colon), value.substring(colon + 1)};
   }
 
   private static void applyScan(Properties properties, RunConfig.Builder builder, Path profileFile) {
@@ -134,6 +191,7 @@ public final class ProfileLoader {
         throw new ProfileException("Invalid 'scanProfile' in profile " + profileFile + ": " + ex.getMessage());
       }
     }
+    if (has(properties, "reverseDns")) { builder.scanReverseDns(bool(properties, "reverseDns", profileFile)); }
     if (has(properties, "topPorts")) {
       int count = integer(properties, "topPorts", profileFile);
       try {

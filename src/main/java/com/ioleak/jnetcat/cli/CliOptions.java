@@ -9,9 +9,11 @@ import java.util.List;
 import com.ioleak.jnetcat.config.AccessPolicy;
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.ExecMode;
+import com.ioleak.jnetcat.config.ForwardSpec;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.PortRange;
 import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
@@ -86,11 +88,20 @@ public record CliOptions(
         String targetFile,
         String reportFile,
         ReportFormat reportFormat,
+        boolean reverseDns,
+        List<ForwardSpec> forwards,
+        Integer proxyServerPort,
+        String proxyHost,
+        Integer proxyPort,
+        ProxyType proxyType,
+        String proxyUsername,
+        String proxyPassword,
         List<String> positionals) {
 
   private static final int DEFAULT_NMAP_TOP_PORTS = 100;
 
   public CliOptions {
+    forwards = forwards == null ? List.of() : List.copyOf(forwards);
     positionals = positionals == null ? List.of() : List.copyOf(positionals);
   }
 
@@ -163,16 +174,35 @@ public record CliOptions(
     if (exclude != null) { builder.scanExclude(exclude); }
     if (reportFile != null) { builder.scanReportFile(Path.of(reportFile)); }
     if (reportFormat != null) { builder.scanReportFormat(reportFormat); }
+    if (reverseDns) { builder.scanReverseDns(true); }
+    if (!forwards.isEmpty()) { builder.forwards(forwards); }
+    if (proxyServerPort != null) { builder.port(proxyServerPort); }
+    if (proxyHost != null) { builder.proxyHost(proxyHost); }
+    if (proxyPort != null) { builder.proxyPort(proxyPort); }
+    if (proxyType != null) { builder.proxyType(proxyType); }
+    if (proxyUsername != null) {
+      builder.proxyUsername(proxyUsername);
+      builder.proxyPassword(proxyPassword);
+    }
 
     if (bindHost != null) {
-      if (builder.mode() != Mode.SERVER) {
-        throw new CliException("--jn-bind is only valid in listen mode (-l)");
+      if (!builder.mode().isListener()) {
+        throw new CliException("--jn-bind is only valid in listen mode (-l), forward mode or proxy mode");
       }
       builder.host(bindHost);
     }
 
     Mode effectiveMode = builder.mode();
+    if (reverseDns) {
+      if (!builder.isScanNmap()) {
+        throw new CliException("--jn-reverse-dns requires --jn-nmap");
+      }
+      if (Boolean.TRUE.equals(nodns)) {
+        throw new CliException("--jn-reverse-dns cannot be combined with -n/--nodns");
+      }
+    }
     validateScanOptions(effectiveMode);
+    validateProxyOptions(builder, effectiveMode);
     boolean nmapMode = builder.isScanNmap();
     if ((exclude != null || targetFile != null) && !nmapMode) {
       throw new CliException("Options --jn-exclude and --jn-target-file require --jn-nmap");
@@ -220,6 +250,25 @@ public record CliOptions(
     if (reportFormat != null) { scanOnly.add("--jn-report-format"); }
     if (!scanOnly.isEmpty()) {
       throw new CliException("Options " + String.join(", ", scanOnly) + " require -z (scan mode)");
+    }
+  }
+
+  private void validateProxyOptions(RunConfig.Builder builder, Mode effectiveMode) {
+    boolean hasEffectiveProxy = proxyHost != null || builder.proxyHost() != null;
+    if (effectiveMode == Mode.PROXY) {
+      if (proxyHost != null) {
+        throw new CliException("--proxy is only valid in client or scan mode");
+      }
+      if (proxyType != null) {
+        throw new CliException("--proxy-type requires --proxy <host:port>");
+      }
+      return;
+    }
+    if (proxyType != null && !hasEffectiveProxy && proxyServerPort == null) {
+      throw new CliException("--proxy-type requires --proxy <host:port>");
+    }
+    if (proxyUsername != null && !hasEffectiveProxy && proxyServerPort == null) {
+      throw new CliException("--proxy-auth requires --proxy <host:port>");
     }
   }
 
@@ -345,6 +394,10 @@ public record CliOptions(
         }
         yield false;
       }
+      case FORWARD -> throw new CliException(
+              "Forward mode does not accept positional arguments (use --jn-forward <local>=<host>:<port>)");
+      case PROXY -> throw new CliException(
+              "Proxy mode does not accept positional arguments (use --jn-proxy-server <port>)");
     };
   }
 

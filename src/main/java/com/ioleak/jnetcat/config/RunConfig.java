@@ -22,7 +22,9 @@ public record RunConfig(
         TlsConfig tls,
         TransferConfig transfer,
         OutputOptions output,
-        ScanOptions scan) {
+        ScanOptions scan,
+        ForwardConfig forward,
+        ProxyConfig proxy) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
@@ -31,16 +33,17 @@ public record RunConfig(
 
   public RunConfig {
     if (mode == null) {
-      throw new IllegalArgumentException("mode is required (client, server or scan)");
+      throw new IllegalArgumentException("mode is required (client, server, scan, forward or proxy)");
     }
     if (protocol == null) {
       throw new IllegalArgumentException("protocol is required (tcp or udp)");
     }
     if (endpoint == null || handler == null || io == null || timing == null || tuning == null
-            || tls == null || transfer == null || output == null || scan == null) {
-      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning, tls, transfer, output and scan configurations are required");
+            || tls == null || transfer == null || output == null || scan == null
+            || forward == null || proxy == null) {
+      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning, tls, transfer, output, scan, forward and proxy configurations are required");
     }
-    if (endpoint.ports().isEmpty()) {
+    if (endpoint.ports().isEmpty() && mode != Mode.FORWARD) {
       throw new IllegalArgumentException("port is required");
     }
 
@@ -66,11 +69,21 @@ public record RunConfig(
           }
         }
       }
+      case FORWARD -> {
+        if (forward.specs().isEmpty()) {
+          throw new IllegalArgumentException("forward mode requires at least one --jn-forward <local>=<host>:<port>");
+        }
+      }
+      case PROXY -> {
+        if (endpoint.ports().size() != 1 || endpoint.ports().get(0).isRange()) {
+          throw new IllegalArgumentException("proxy mode requires a single port (--jn-proxy-server <port>)");
+        }
+      }
     }
 
     if (mode != Mode.SCAN && scan.hasOptions()) {
-      throw new IllegalArgumentException("scan options (--jn-nmap, --jn-service, --jn-scan-profile, "
-              + "--jn-target-file, --jn-exclude, --jn-report) require -z (scan mode)");
+      throw new IllegalArgumentException("scan options (--jn-nmap, --jn-service, --jn-reverse-dns, "
+              + "--jn-scan-profile, --jn-target-file, --jn-exclude, --jn-report) require -z (scan mode)");
     }
     if (mode == Mode.SCAN) {
       if (scan.service() && !scan.nmap()) {
@@ -82,12 +95,46 @@ public record RunConfig(
       if (!scan.targets().isEmpty() && !scan.nmap()) {
         throw new IllegalArgumentException("--jn-target-file requires --jn-nmap");
       }
+      if (scan.reverseDns() && !scan.nmap()) {
+        throw new IllegalArgumentException("--jn-reverse-dns requires --jn-nmap");
+      }
+      if (scan.reverseDns() && !endpoint.resolveDns()) {
+        throw new IllegalArgumentException("--jn-reverse-dns cannot be combined with -n/--nodns");
+      }
       if (scan.service() && protocol != Protocol.TCP) {
         throw new IllegalArgumentException("--jn-service is only supported over TCP");
       }
       if (scan.reportFormat() != null && scan.reportFile() == null) {
         throw new IllegalArgumentException("--jn-report-format requires --jn-report <file>");
       }
+    }
+
+    if (!forward.specs().isEmpty() && mode != Mode.FORWARD) {
+      throw new IllegalArgumentException("--jn-forward is only valid in forward mode");
+    }
+    if (mode == Mode.FORWARD || mode == Mode.PROXY) {
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException((mode == Mode.FORWARD ? "--jn-forward" : "--jn-proxy-server")
+                + " is only supported over TCP");
+      }
+      if (handler.hasExec()) {
+        throw new IllegalArgumentException("-e/-c cannot be used in forward or proxy mode");
+      }
+      if (output.outputFile() != null || output.hexDumpFile() != null) {
+        throw new IllegalArgumentException("-o/-x are not supported in forward or proxy mode yet");
+      }
+      if (io.sourcePort() != null) {
+        throw new IllegalArgumentException("-p/--source-port is not supported in forward or proxy mode");
+      }
+    }
+    if (proxy.enabled() && !(mode == Mode.CLIENT || mode == Mode.SCAN)) {
+      throw new IllegalArgumentException("--proxy is only valid in client or scan mode");
+    }
+    if (proxy.enabled() && protocol != Protocol.TCP) {
+      throw new IllegalArgumentException("--proxy is only supported over TCP");
+    }
+    if (proxy.hasAuth() && !proxy.enabled() && mode != Mode.PROXY) {
+      throw new IllegalArgumentException("--proxy-auth requires --proxy <host:port>");
     }
 
     if (mode != Mode.SERVER && handler.kind() != ServerKind.BASIC) {
@@ -123,14 +170,14 @@ public record RunConfig(
     if (io.sourcePort() != null && (io.sourcePort() < 0 || io.sourcePort() > 65535)) {
       throw new IllegalArgumentException("source port must be between 0 and 65535 (got " + io.sourcePort() + ")");
     }
-    if (io.keepListening() && mode != Mode.SERVER) {
-      throw new IllegalArgumentException("-k/--keep-open is only valid in listen mode (-l)");
+    if (io.keepListening() && !mode.isListener()) {
+      throw new IllegalArgumentException("-k/--keep-open is only valid in listen mode (-l), forward mode (--jn-forward) or proxy mode (--jn-proxy-server)");
     }
     if (io.maxConnections() != null) {
-      if (mode != Mode.SERVER) {
-        throw new IllegalArgumentException("-m/--max-conns is only valid in listen mode (-l)");
+      if (!mode.isListener()) {
+        throw new IllegalArgumentException("-m/--max-conns is only valid in listen mode (-l), forward mode or proxy mode");
       }
-      if (!io.keepListening()) {
+      if (mode == Mode.SERVER && !io.keepListening()) {
         throw new IllegalArgumentException("-m/--max-conns requires -k/--keep-open");
       }
       if (protocol != Protocol.TCP) {
@@ -140,8 +187,8 @@ public record RunConfig(
         throw new IllegalArgumentException("max connections must be >= 1 (got " + io.maxConnections() + ")");
       }
     }
-    if (!io.access().isEmpty() && mode != Mode.SERVER) {
-      throw new IllegalArgumentException("--allow/--deny are only valid in listen mode (-l)");
+    if (!io.access().isEmpty() && !mode.isListener()) {
+      throw new IllegalArgumentException("--allow/--deny are only valid in listen mode (-l), forward mode or proxy mode");
     }
     if (tuning.broadcast() && protocol != Protocol.UDP) {
       throw new IllegalArgumentException("-b is only valid with -u (UDP)");
@@ -153,7 +200,11 @@ public record RunConfig(
     if (tls.enabled() && protocol != Protocol.TCP) {
       throw new IllegalArgumentException("--ssl is only supported over TCP");
     }
-    if (tls.enabled() && mode == Mode.SERVER && (tls.certFile() == null || tls.keyFile() == null)) {
+    if (tls.enabled() && mode == Mode.FORWARD) {
+      throw new IllegalArgumentException("--ssl is not supported in forward mode yet (tunnels are plain TCP)");
+    }
+    if (tls.enabled() && (mode == Mode.SERVER || mode == Mode.PROXY)
+            && (tls.certFile() == null || tls.keyFile() == null)) {
       throw new IllegalArgumentException("TLS listen mode requires --ssl-cert and --ssl-key");
     }
     if (output.timestamp() && output.format() != OutputFormat.HEX) {
@@ -232,6 +283,14 @@ public record RunConfig(
     return mode == Mode.SCAN;
   }
 
+  public boolean isForward() {
+    return mode == Mode.FORWARD;
+  }
+
+  public boolean isProxy() {
+    return mode == Mode.PROXY;
+  }
+
   /** Single destination or listen port (client and server modes). */
   public int port() {
     return endpoint.ports().get(0).low();
@@ -249,6 +308,9 @@ public record RunConfig(
   public int maxConnections() {
     if (io.maxConnections() != null) {
       return io.maxConnections();
+    }
+    if (mode == Mode.FORWARD || mode == Mode.PROXY) {
+      return 100;
     }
     return io.keepListening() ? 100 : 1;
   }
@@ -312,6 +374,13 @@ public record RunConfig(
     private List<String> scanExclude;
     private Path scanReportFile;
     private ReportFormat scanReportFormat;
+    private boolean scanReverseDns;
+    private List<ForwardSpec> forwards;
+    private ProxyType proxyType;
+    private String proxyHost;
+    private Integer proxyPort;
+    private String proxyUsername;
+    private String proxyPassword;
 
     private Builder() {
     }
@@ -445,6 +514,24 @@ public record RunConfig(
 
     public Builder scanReportFormat(ReportFormat v) { this.scanReportFormat = v; return this; }
 
+    public Builder scanReverseDns(boolean v) { this.scanReverseDns = v; return this; }
+
+    public Builder forwards(List<ForwardSpec> v) { this.forwards = v; return this; }
+
+    public Builder proxyType(ProxyType v) { this.proxyType = v; return this; }
+
+    public Builder proxyHost(String v) { this.proxyHost = v; return this; }
+
+    public Builder proxyPort(Integer v) { this.proxyPort = v; return this; }
+
+    public Builder proxyUsername(String v) { this.proxyUsername = v; return this; }
+
+    public Builder proxyPassword(String v) { this.proxyPassword = v; return this; }
+
+    public String proxyHost() {
+      return proxyHost;
+    }
+
     public RunConfig build() {
       TlsConfig tlsConfig = new TlsConfig(ssl, sslCert, sslKey, sslTrustfile,
               sslVerify == null || sslVerify, sslCiphers, sslServername, sslAlpn, sslInfo);
@@ -462,7 +549,9 @@ public record RunConfig(
               new TransferConfig(sendFile, receiveFile),
               new OutputOptions(outputFormat, outputFile, hexDumpFile, appendOutput, verbosity, timestamp),
               new ScanOptions(scanNmap, scanService, scanProfile, scanTargets, scanExclude,
-                      scanReportFile, scanReportFormat));
+                      scanReportFile, scanReportFormat, scanReverseDns),
+              new ForwardConfig(forwards),
+              new ProxyConfig(proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword));
     }
   }
 }

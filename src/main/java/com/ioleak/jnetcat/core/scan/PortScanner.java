@@ -11,6 +11,7 @@ import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -31,8 +32,10 @@ import com.ioleak.jnetcat.config.ScanOptions;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.Timing;
 import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.proxy.ProxyConnector;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.ReverseDns;
 import com.ioleak.jnetcat.util.TargetSpecs;
 
 /**
@@ -49,7 +52,11 @@ public final class PortScanner implements NetworkTool {
 
   public static final int DEFAULT_SCAN_THREADS = 16;
 
-  private record ScanContext(int connectTimeoutMs, int readTimeoutMs, long delayMs, boolean service) {
+  private record ScanContext(int connectTimeoutMs, int readTimeoutMs, long delayMs, boolean service,
+                             InetAddress proxyAddress) {
+  }
+
+  private record ResolvedTarget(String label, InetAddress address, String addressText, String ptr) {
   }
 
   private final RunConfig config;
@@ -69,7 +76,7 @@ public final class PortScanner implements NetworkTool {
   @Override
   public void start() throws IOException {
     ScanOptions scan = config.scan();
-    List<TargetSpecs.Target> targets = resolveTargets(config.endpoint(), scan);
+    List<ResolvedTarget> targets = resolveTargets(config.endpoint(), scan);
     if (targets.isEmpty()) {
       return;
     }
@@ -84,12 +91,16 @@ public final class PortScanner implements NetworkTool {
     int threads = config.io().scanThreads() != null ? config.io().scanThreads() : profile.concurrency();
     long delayMs = timing.delayMs() > 0 ? timing.delayMs() : profile.delayMs();
     int readTimeoutMs = timing.idleTimeoutMs() > 0 ? timing.idleTimeoutMs() : profile.readTimeoutMs();
-    ScanContext context = new ScanContext(timing.connectTimeoutMs(), readTimeoutMs, delayMs, scan.service());
+    InetAddress proxyAddress = config.proxy().enabled()
+            ? ProxyConnector.resolveProxy(config.proxy(), config.endpoint().family(), config.endpoint().resolveDns())
+            : null;
+    ScanContext context = new ScanContext(timing.connectTimeoutMs(), readTimeoutMs, delayMs,
+            scan.service(), proxyAddress);
 
     ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     Semaphore permits = new Semaphore(Math.max(1, Math.min(threads, ports.size())));
     try {
-      for (TargetSpecs.Target target : targets) {
+      for (ResolvedTarget target : targets) {
         if (closed || Thread.currentThread().isInterrupted()) {
           break;
         }
@@ -158,7 +169,7 @@ public final class PortScanner implements NetworkTool {
     }
   }
 
-  private List<TargetSpecs.Target> resolveTargets(Endpoint endpoint, ScanOptions scan) throws IOException {
+  private List<ResolvedTarget> resolveTargets(Endpoint endpoint, ScanOptions scan) throws IOException {
     List<String> specs;
     if (scan.nmap()) {
       specs = scan.targets().isEmpty() ? List.of(endpoint.host()) : scan.targets();
@@ -170,12 +181,31 @@ public final class PortScanner implements NetworkTool {
             endpoint.family(), endpoint.resolveDns());
     if (scan.nmap()) {
       errors.addAll(expansion.errors());
-      return expansion.targets();
-    }
-    if (!expansion.errors().isEmpty()) {
+    } else if (!expansion.errors().isEmpty()) {
       throw new IOException(expansion.errors().get(0));
     }
-    return expansion.targets();
+
+    Map<InetAddress, String> ptrs;
+    if (scan.reverseDns()) {
+      List<InetAddress> addresses = new ArrayList<>(expansion.targets().size());
+      for (TargetSpecs.Target target : expansion.targets()) {
+        addresses.add(target.address());
+      }
+      ptrs = ReverseDns.resolveAll(addresses, ReverseDns.DEFAULT_TIMEOUT_MS);
+    } else {
+      ptrs = Map.of();
+    }
+
+    List<ResolvedTarget> resolved = new ArrayList<>(expansion.targets().size());
+    for (TargetSpecs.Target target : expansion.targets()) {
+      String ptr = ptrs.get(target.address());
+      if (ptr != null && ptr.equals(target.label())) {
+        ptr = null;
+      }
+      resolved.add(new ResolvedTarget(target.label(), target.address(),
+              target.address().getHostAddress(), ptr));
+    }
+    return resolved;
   }
 
   private static List<Integer> ports(Endpoint endpoint) {
@@ -186,7 +216,7 @@ public final class PortScanner implements NetworkTool {
     return List.copyOf(unique);
   }
 
-  private ScanResult scanTcp(TargetSpecs.Target target, int port, ScanContext context) {
+  private ScanResult scanTcp(ResolvedTarget target, int port, ScanContext context) {
     long start = System.nanoTime();
     Socket socket = new Socket();
 
@@ -196,11 +226,16 @@ public final class PortScanner implements NetworkTool {
         return null;
       }
 
-      InetSocketAddress address = new InetSocketAddress(target.address(), port);
-      if (context.connectTimeoutMs() > 0) {
-        socket.connect(address, context.connectTimeoutMs());
+      if (context.proxyAddress() != null) {
+        ProxyConnector.connect(socket, config.proxy(), context.proxyAddress(),
+                target.address(), port, context.connectTimeoutMs());
       } else {
-        socket.connect(address);
+        InetSocketAddress address = new InetSocketAddress(target.address(), port);
+        if (context.connectTimeoutMs() > 0) {
+          socket.connect(address, context.connectTimeoutMs());
+        } else {
+          socket.connect(address);
+        }
       }
       long latencyMs = elapsedMs(start);
 
@@ -216,11 +251,16 @@ public final class PortScanner implements NetworkTool {
       }
 
       return closed ? null
-              : new ScanResult(target.label(), port, ScanResult.Status.SUCCEEDED, latencyMs, service);
+              : new ScanResult(target.label(), port, ScanResult.Status.SUCCEEDED, latencyMs, service,
+                      target.addressText(), target.ptr());
     } catch (SocketTimeoutException ex) {
-      return closed ? null : new ScanResult(target.label(), port, ScanResult.Status.TIMED_OUT, elapsedMs(start));
+      return closed ? null
+              : new ScanResult(target.label(), port, ScanResult.Status.TIMED_OUT, elapsedMs(start),
+                      null, target.addressText(), target.ptr());
     } catch (IOException ex) {
-      return closed ? null : new ScanResult(target.label(), port, ScanResult.Status.FAILED, elapsedMs(start));
+      return closed ? null
+              : new ScanResult(target.label(), port, ScanResult.Status.FAILED, elapsedMs(start),
+                      null, target.addressText(), target.ptr());
     } finally {
       activeSockets.remove(socket);
       Io.closeQuietly(socket);
@@ -235,7 +275,7 @@ public final class PortScanner implements NetworkTool {
     sslSocket.startHandshake();
   }
 
-  private ScanResult scanUdp(TargetSpecs.Target target, int port) {
+  private ScanResult scanUdp(ResolvedTarget target, int port) {
     long start = System.nanoTime();
     DatagramSocket socket = null;
 
@@ -246,9 +286,12 @@ public final class PortScanner implements NetworkTool {
         return null;
       }
       socket.send(new DatagramPacket(new byte[1], 1, target.address(), port));
-      return new ScanResult(target.label(), port, ScanResult.Status.SUCCEEDED, elapsedMs(start));
+      return new ScanResult(target.label(), port, ScanResult.Status.SUCCEEDED, elapsedMs(start),
+              null, target.addressText(), target.ptr());
     } catch (IOException ex) {
-      return closed ? null : new ScanResult(target.label(), port, ScanResult.Status.FAILED, elapsedMs(start));
+      return closed ? null
+              : new ScanResult(target.label(), port, ScanResult.Status.FAILED, elapsedMs(start),
+                      null, target.addressText(), target.ptr());
     } finally {
       if (socket != null) {
         activeSockets.remove(socket);

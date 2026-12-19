@@ -11,6 +11,7 @@ import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.PortRange;
 import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
@@ -505,5 +506,115 @@ class CliOptionsTest {
             () -> parseToConfig("--jn-service", "-u", "h"));
 
     assertTrue(ex.getMessage().contains("TCP"), ex.getMessage());
+  }
+
+  @Test
+  void apply_nmapReverseDns_mapsToConfig() {
+    RunConfig config = parseToConfig("--jn-nmap", "--jn-reverse-dns", "192.168.1.0/24");
+
+    assertTrue(config.scan().reverseDns());
+  }
+
+  @Test
+  void apply_reverseDnsValidation_throws() {
+    CliOptions withoutNmap = parser.parse(new String[] {"-z", "--jn-reverse-dns", "h", "80"});
+    CliException noNmap = assertThrows(CliException.class, () -> withoutNmap.applyTo(RunConfig.builder()));
+    assertTrue(noNmap.getMessage().contains("--jn-nmap"), noNmap.getMessage());
+
+    CliOptions nodns = parser.parse(new String[] {"-n", "--jn-nmap", "--jn-reverse-dns", "h"});
+    CliException nodnsEx = assertThrows(CliException.class, () -> nodns.applyTo(RunConfig.builder()));
+    assertTrue(nodnsEx.getMessage().contains("-n/--nodns"), nodnsEx.getMessage());
+  }
+
+  @Test
+  void apply_forward_mapsSpecsAndOptions() {
+    RunConfig config = parseToConfig("--jn-forward", "8080=10.0.0.5:80",
+            "--jn-forward", "127.0.0.1:8443=10.0.0.6:443", "-m", "5", "--jn-bind", "127.0.0.1");
+
+    assertEquals(Mode.FORWARD, config.mode());
+    assertEquals(2, config.forward().specs().size());
+    assertEquals("10.0.0.5", config.forward().specs().get(0).targetHost());
+    assertEquals(5, config.maxConnections());
+    assertEquals("127.0.0.1", config.endpoint().host());
+  }
+
+  @Test
+  void apply_forwardDefaults_maxConnections100() {
+    RunConfig config = parseToConfig("--jn-forward", "8080=10.0.0.5:80");
+
+    assertEquals(100, config.maxConnections());
+    assertFalse(config.io().keepListening());
+  }
+
+  @Test
+  void apply_forwardRejectsPositionalsAndTls() {
+    CliOptions options = parser.parse(new String[] {"--jn-forward", "8080=10.0.0.5:80", "extra"});
+    CliException positional = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+    assertTrue(positional.getMessage().contains("positional"), positional.getMessage());
+
+    IllegalArgumentException tls = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("--jn-forward", "8080=10.0.0.5:80", "--ssl"));
+    assertTrue(tls.getMessage().contains("--ssl"), tls.getMessage());
+  }
+
+  @Test
+  void apply_proxyServer_mapsPortAuthBindAndLimit() {
+    RunConfig config = parseToConfig("--jn-proxy-server", "1080", "--proxy-auth", "user:pass",
+            "--jn-bind", "127.0.0.1", "-m", "7");
+
+    assertEquals(Mode.PROXY, config.mode());
+    assertEquals(1080, config.port());
+    assertEquals("127.0.0.1", config.endpoint().host());
+    assertEquals("user", config.proxy().username());
+    assertEquals("pass", config.proxy().password());
+    assertFalse(config.proxy().enabled());
+    assertEquals(7, config.maxConnections());
+  }
+
+  @Test
+  void apply_proxyServer_rejectsPositionalsOutboundProxyAndType() {
+    CliOptions positional = parser.parse(new String[] {"--jn-proxy-server", "1080", "extra"});
+    CliException posEx = assertThrows(CliException.class, () -> positional.applyTo(RunConfig.builder()));
+    assertTrue(posEx.getMessage().contains("positional"), posEx.getMessage());
+
+    CliOptions both = parser.parse(new String[] {"--jn-proxy-server", "1080", "--proxy", "corp:8080"});
+    CliException bothEx = assertThrows(CliException.class, () -> both.applyTo(RunConfig.builder()));
+    assertTrue(bothEx.getMessage().contains("--proxy is only valid"), bothEx.getMessage());
+
+    CliOptions type = parser.parse(new String[] {"--jn-proxy-server", "1080", "--proxy-type", "socks5"});
+    CliException typeEx = assertThrows(CliException.class, () -> type.applyTo(RunConfig.builder()));
+    assertTrue(typeEx.getMessage().contains("--proxy-type"), typeEx.getMessage());
+  }
+
+  @Test
+  void apply_proxyClient_mapsToConfig() {
+    RunConfig config = parseToConfig("--proxy", "corp:8080", "--proxy-type", "socks5",
+            "--proxy-auth", "u:p", "target", "443");
+
+    assertTrue(config.proxy().enabled());
+    assertEquals(ProxyType.SOCKS5, config.proxy().type());
+    assertEquals("corp", config.proxy().host());
+    assertEquals(8080, config.proxy().port());
+    assertEquals("u", config.proxy().username());
+    assertEquals("p", config.proxy().password());
+  }
+
+  @Test
+  void apply_proxyTypeOrAuthWithoutProxy_throws() {
+    CliOptions type = parser.parse(new String[] {"--proxy-type", "socks5", "h", "80"});
+    CliException typeEx = assertThrows(CliException.class, () -> type.applyTo(RunConfig.builder()));
+    assertTrue(typeEx.getMessage().contains("requires --proxy"), typeEx.getMessage());
+
+    CliOptions auth = parser.parse(new String[] {"--proxy-auth", "u:p", "h", "80"});
+    CliException authEx = assertThrows(CliException.class, () -> auth.applyTo(RunConfig.builder()));
+    assertTrue(authEx.getMessage().contains("requires --proxy"), authEx.getMessage());
+  }
+
+  @Test
+  void apply_proxyInListenMode_throwsAtBuild() {
+    IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> parseToConfig("-l", "--proxy", "corp:8080", "9000"));
+
+    assertTrue(ex.getMessage().contains("--proxy is only valid"), ex.getMessage());
   }
 }

@@ -4,9 +4,13 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.util.List;
 
+import com.ioleak.jnetcat.config.ForwardSpec;
 import com.ioleak.jnetcat.config.ProfileLoader;
 import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.ProxyConfig;
+import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.proxy.ProxyIo;
 import com.ioleak.jnetcat.core.scan.ScanResult;
 import com.ioleak.jnetcat.core.scan.ServiceInfo;
 import com.ioleak.jnetcat.core.scan.report.ScanCsvReport;
@@ -14,8 +18,10 @@ import com.ioleak.jnetcat.core.scan.report.ScanJsonReport;
 import com.ioleak.jnetcat.core.scan.report.ScanTextReport;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.HexOutput;
+import com.ioleak.jnetcat.util.HostPort;
 import com.ioleak.jnetcat.util.Log;
 import com.ioleak.jnetcat.util.PortServices;
+import com.ioleak.jnetcat.util.ReverseDns;
 
 /**
  * Build-time self-test run with the bundled {@code jlink} runtime (see pom.xml).
@@ -58,6 +64,19 @@ public final class SelfTest {
       }
       if (PortServices.top(1).isEmpty()) {
         throw new IllegalStateException("self-test port table is empty");
+      }
+
+      ForwardSpec forward = ForwardSpec.parse("127.0.0.1:8080=127.0.0.1:80");
+      if (forward.bindPort() != 8080 || forward.targetPort() != 80
+              || HostPort.parse("[::1]:1080", "--proxy").port() != 1080) {
+        throw new IllegalStateException("self-test forward/proxy parsing failed");
+      }
+      ProxyConfig disabled = ProxyConfig.disabled();
+      ProxyConfig enabledProxy = new ProxyConfig(ProxyType.SOCKS5, "127.0.0.1", 1080, "u", "p");
+      if (disabled.enabled() || disabled.hasAuth() || !enabledProxy.enabled() || !enabledProxy.hasAuth()
+              || ProxyIo.basicAuth("u", "p").isEmpty() || !"[::1]".equals(ProxyIo.hostForUrl("::1"))
+              || !ReverseDns.resolveAll(List.of(), 100).isEmpty()) {
+        throw new IllegalStateException("self-test proxy helpers failed");
       }
 
       System.out.println("self-test: OK (" + config.mode() + " " + config.protocol()

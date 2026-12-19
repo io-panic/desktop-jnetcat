@@ -111,10 +111,53 @@ class ScanReportsTest {
     String csv = ScanCsvReport.render(results, Protocol.UDP);
     String[] lines = csv.split("\n");
 
-    assertEquals("host,port,protocol,state,latencyMs,service,product,version,banner,tls", lines[0]);
+    assertEquals("host,port,protocol,state,latencyMs,service,product,version,banner,tls,address,ptr", lines[0]);
     assertEquals(3, lines.length);
-    assertEquals("h,22,udp,open,2,ssh,OpenSSH,9.6,SSH-2.0-OpenSSH_9.6,", lines[1]);
-    assertEquals("h,80,udp,closed,1,,,,,", lines[2]);
+    assertEquals("h,22,udp,open,2,ssh,OpenSSH,9.6,SSH-2.0-OpenSSH_9.6,,,", lines[1]);
+    assertEquals("h,80,udp,closed,1,,,,,,,", lines[2]);
+  }
+
+  @Test
+  void text_usesPtrAndAddressInHostHeader() {
+    ScanResult result = new ScanResult("10.0.0.5", 22, ScanResult.Status.SUCCEEDED, 2,
+            new ServiceInfo("ssh", "OpenSSH", "9.6", null, null), "10.0.0.5", "web01.corp.local");
+
+    String text = ScanTextReport.render(List.of(result), Protocol.TCP, 0);
+
+    assertTrue(text.contains("Scan report for web01.corp.local (10.0.0.5)\n"), text);
+  }
+
+  @Test
+  void text_usesLabelAndAddressWhenNoPtr() {
+    ScanResult result = new ScanResult("localhost", 22, ScanResult.Status.SUCCEEDED, 2,
+            null, "127.0.0.1", null);
+
+    String text = ScanTextReport.render(List.of(result), Protocol.TCP, 0);
+
+    assertTrue(text.contains("Scan report for localhost (127.0.0.1)\n"), text);
+  }
+
+  @Test
+  void json_emitsAddressAndHostnames() {
+    ScanResult result = new ScanResult("10.0.0.5", 22, ScanResult.Status.SUCCEEDED, 2,
+            new ServiceInfo("ssh", "OpenSSH", "9.6", "SSH-2.0", null), "10.0.0.5", "web01.corp.local");
+
+    String json = ScanJsonReport.render(List.of(result), Protocol.TCP, "2.3.0", GENERATED);
+
+    assertTrue(json.contains("\"host\": \"10.0.0.5\""), json);
+    assertTrue(json.contains("\"address\": \"10.0.0.5\""), json);
+    assertTrue(json.contains("\"hostnames\": [\"web01.corp.local\"]"), json);
+  }
+
+  @Test
+  void csv_appendsAddressAndPtrColumns() {
+    ScanResult result = new ScanResult("h", 22, ScanResult.Status.SUCCEEDED, 2,
+            null, "10.0.0.5", "web01.corp.local");
+
+    String csv = ScanCsvReport.render(List.of(result), Protocol.TCP);
+    String[] lines = csv.split("\n");
+
+    assertTrue(lines[1].endsWith(",10.0.0.5,web01.corp.local"), lines[1]);
   }
 
   @Test

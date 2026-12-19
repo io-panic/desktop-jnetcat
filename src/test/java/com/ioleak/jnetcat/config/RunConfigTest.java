@@ -583,4 +583,107 @@ class RunConfigTest {
     assertEquals(ReportFormat.TEXT, ScanOptions.defaults().effectiveReportFormat());
     assertEquals(ScanProfile.T3, ScanOptions.defaults().effectiveProfile());
   }
+
+  @Test
+  void build_forwardMode_validatesSpecsAndDefaults() {
+    IllegalArgumentException empty = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.FORWARD).build());
+    assertTrue(empty.getMessage().contains("--jn-forward"), empty.getMessage());
+
+    RunConfig config = RunConfig.builder().mode(Mode.FORWARD)
+            .forwards(List.of(new ForwardSpec("127.0.0.1", 8080, "10.0.0.5", 80)))
+            .build();
+    assertEquals(Mode.FORWARD, config.mode());
+    assertTrue(config.isForward());
+    assertEquals(100, config.maxConnections());
+  }
+
+  @Test
+  void build_forwardMode_rejectsUdpExecOutputSourcePortAndSsl() {
+    List<ForwardSpec> specs = List.of(new ForwardSpec("127.0.0.1", 8080, "10.0.0.5", 80));
+
+    IllegalArgumentException udp = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs).protocol(Protocol.UDP).build());
+    assertTrue(udp.getMessage().contains("--jn-forward"), udp.getMessage());
+
+    IllegalArgumentException exec = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs)
+                    .execMode(ExecMode.SH_EXEC).execCommand("id").build());
+    assertTrue(exec.getMessage().contains("-e/-c"), exec.getMessage());
+
+    IllegalArgumentException output = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs).outputFile(Path.of("out.bin")).build());
+    assertTrue(output.getMessage().contains("-o/-x"), output.getMessage());
+
+    IllegalArgumentException sourcePort = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs).sourcePort(1234).build());
+    assertTrue(sourcePort.getMessage().contains("-p/--source-port"), sourcePort.getMessage());
+
+    IllegalArgumentException ssl = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.FORWARD).forwards(specs).ssl(true).build());
+    assertTrue(ssl.getMessage().contains("--ssl"), ssl.getMessage());
+  }
+
+  @Test
+  void build_proxyMode_validatesPortAndTls() {
+    IllegalArgumentException noPort = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.PROXY).build());
+    assertTrue(noPort.getMessage().contains("port"), noPort.getMessage());
+
+    IllegalArgumentException range = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.PROXY).ports(List.of(new PortRange(1, 2))).build());
+    assertTrue(range.getMessage().contains("single port"), range.getMessage());
+
+    RunConfig config = RunConfig.builder().mode(Mode.PROXY).port(1080).build();
+    assertTrue(config.isProxy());
+    assertEquals(100, config.maxConnections());
+
+    IllegalArgumentException tls = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.PROXY).port(1080).ssl(true).build());
+    assertTrue(tls.getMessage().contains("--ssl-cert"), tls.getMessage());
+
+    IllegalArgumentException udp = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.PROXY).protocol(Protocol.UDP).port(1080).build());
+    assertTrue(udp.getMessage().contains("TCP"), udp.getMessage());
+  }
+
+  @Test
+  void build_proxyConfig_validations() {
+    IllegalArgumentException serverProxy = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.SERVER).port(9000)
+                    .proxyHost("corp").proxyPort(8080).build());
+    assertTrue(serverProxy.getMessage().contains("--proxy is only valid"), serverProxy.getMessage());
+
+    IllegalArgumentException udpProxy = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().protocol(Protocol.UDP).host("h").port(53)
+                    .proxyHost("corp").proxyPort(8080).build());
+    assertTrue(udpProxy.getMessage().contains("TCP"), udpProxy.getMessage());
+
+    IllegalArgumentException auth = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().host("h").port(80).proxyUsername("u").proxyPassword("p").build());
+    assertTrue(auth.getMessage().contains("--proxy-auth"), auth.getMessage());
+
+    RunConfig client = RunConfig.builder().host("h").port(443)
+            .proxyHost("corp").proxyPort(8080).proxyType(ProxyType.SOCKS5)
+            .proxyUsername("u").proxyPassword("p").build();
+    assertTrue(client.proxy().enabled());
+    assertEquals(ProxyType.SOCKS5, client.proxy().type());
+    assertTrue(client.proxy().hasAuth());
+  }
+
+  @Test
+  void build_reverseDns_validations() {
+    IllegalArgumentException noNmap = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80).scanReverseDns(true).build());
+    assertTrue(noNmap.getMessage().contains("--jn-nmap"), noNmap.getMessage());
+
+    IllegalArgumentException nodns = assertThrows(IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.SCAN).host("h").port(80)
+                    .scanNmap(true).scanReverseDns(true).resolveDns(false).build());
+    assertTrue(nodns.getMessage().contains("-n/--nodns"), nodns.getMessage());
+
+    RunConfig ok = RunConfig.builder().mode(Mode.SCAN).host("10.0.0.0/30").port(80)
+            .scanNmap(true).scanReverseDns(true).build();
+    assertTrue(ok.scan().reverseDns());
+  }
 }

@@ -9,13 +9,16 @@ import java.util.Map;
 
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.ExecMode;
+import com.ioleak.jnetcat.config.ForwardSpec;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.DurationParser;
+import com.ioleak.jnetcat.util.HostPort;
 import com.ioleak.jnetcat.util.PortServices;
 
 /**
@@ -29,7 +32,7 @@ public final class CliParser {
   private static final Map<String, String> VALUE_OPTIONS = new HashMap<>();
   private static final Map<String, String> UNSUPPORTED = new HashMap<>();
   private static final List<String> UNSUPPORTED_PREFIXES = List.of(
-          "--proxy", "--lua-exec", "--allow", "--deny", "--broker", "--chat",
+          "--lua-exec", "--allow", "--deny", "--broker", "--chat",
           "--xml", "--sctp", "--unixsock", "--max-conns");
 
   static {
@@ -58,6 +61,7 @@ public final class CliParser {
     flag("--jn-http", "jn-http");
     flag("--jn-nmap", "jn-nmap");
     flag("--jn-service", "jn-service");
+    flag("--jn-reverse-dns", "reverse-dns");
     flag("-N", "legacy-shutdown");
     flag("--no-shutdown", "no-shutdown");
     flag("--recv-only", "recv-only");
@@ -119,6 +123,11 @@ public final class CliParser {
     value("--jn-exclude", "exclude");
     value("--jn-report", "report");
     value("--jn-report-format", "report-format");
+    value("--jn-forward", "forward");
+    value("--jn-proxy-server", "proxy-server");
+    value("--proxy", "proxy");
+    value("--proxy-type", "proxy-type");
+    value("--proxy-auth", "proxy-auth");
     value("-W", "recv-limit");
     value("--recv-limit", "recv-limit");
 
@@ -208,6 +217,15 @@ public final class CliParser {
     String targetFile;
     String reportFile;
     ReportFormat reportFormat;
+    boolean reverseDns;
+    List<ForwardSpec> forwards = new ArrayList<>();
+    Integer proxyServerPort;
+    String proxyHost;
+    Integer proxyPort;
+    ProxyType proxyType;
+    String proxyUsername;
+    String proxyPassword;
+    String modeOption;
   }
 
   public CliOptions parse(String[] args) {
@@ -319,6 +337,8 @@ public final class CliParser {
             state.scanThreads, state.receiveLimit,
             state.nmap, state.service, state.portsSpec, state.topPorts, state.scanProfile,
             state.exclude, state.targetFile, state.reportFile, state.reportFormat,
+            state.reverseDns, state.forwards, state.proxyServerPort, state.proxyHost, state.proxyPort,
+            state.proxyType, state.proxyUsername, state.proxyPassword,
             positionals);
   }
 
@@ -335,14 +355,8 @@ public final class CliParser {
     switch (key) {
       case "ipv4" -> setFamily(state, AddressFamily.IPV4);
       case "ipv6" -> setFamily(state, AddressFamily.IPV6);
-      case "listen" -> {
-        requireModeNot(state, Mode.SCAN, "-l and -z are mutually exclusive");
-        state.mode = Mode.SERVER;
-      }
-      case "scan" -> {
-        requireModeNot(state, Mode.SERVER, "-l and -z are mutually exclusive");
-        state.mode = Mode.SCAN;
-      }
+      case "listen" -> setMode(state, Mode.SERVER, "-l");
+      case "scan" -> setMode(state, Mode.SCAN, "-z");
       case "keep-open" -> state.keepOpen = true;
       case "udp" -> state.protocol = Protocol.UDP;
       case "nodns" -> state.nodns = true;
@@ -355,22 +369,20 @@ public final class CliParser {
       case "timestamp" -> state.timestamp = true;
       case "ssl-info" -> state.sslInfo = true;
       case "jn-http" -> {
-        requireModeNot(state, Mode.SCAN, "-z and --jn-http are mutually exclusive");
+        setMode(state, Mode.SERVER, "--jn-http");
         state.jnHttp = true;
-        state.mode = Mode.SERVER;
         state.keepOpen = true;
       }
       case "jn-nmap" -> {
-        requireModeNot(state, Mode.SERVER, "-l and --jn-nmap are mutually exclusive");
+        setMode(state, Mode.SCAN, "--jn-nmap");
         state.nmap = true;
-        state.mode = Mode.SCAN;
       }
       case "jn-service" -> {
-        requireModeNot(state, Mode.SERVER, "-l and --jn-service are mutually exclusive");
+        setMode(state, Mode.SCAN, "--jn-service");
         state.nmap = true;
         state.service = true;
-        state.mode = Mode.SCAN;
       }
+      case "reverse-dns" -> state.reverseDns = true;
       case "legacy-shutdown" -> {
         // -N: shutting down on EOF is already the default (as in Ncat)
       }
@@ -391,9 +403,13 @@ public final class CliParser {
     state.family = family;
   }
 
-  private static void requireModeNot(State state, Mode forbidden, String message) {
-    if (state.mode == forbidden) {
-      throw new CliException("Options " + message);
+  private static void setMode(State state, Mode mode, String option) {
+    if (state.mode != null && state.mode != mode) {
+      throw new CliException("Options " + state.modeOption + " and " + option + " are mutually exclusive");
+    }
+    state.mode = mode;
+    if (state.modeOption == null) {
+      state.modeOption = option;
     }
   }
 
@@ -446,6 +462,35 @@ public final class CliParser {
       case "exclude" -> state.exclude = splitList(value, "--jn-exclude");
       case "report" -> state.reportFile = requireText(value, "--jn-report");
       case "report-format" -> state.reportFormat = parseReportFormat(value);
+      case "forward" -> {
+        setMode(state, Mode.FORWARD, "--jn-forward");
+        try {
+          state.forwards.add(ForwardSpec.parse(value));
+        } catch (IllegalArgumentException ex) {
+          throw new CliException(ex.getMessage());
+        }
+      }
+      case "proxy-server" -> {
+        int port = parseInt(value, "--jn-proxy-server", 1, 65535);
+        setMode(state, Mode.PROXY, "--jn-proxy-server");
+        state.proxyServerPort = port;
+      }
+      case "proxy" -> {
+        HostPort.Endpoint endpoint;
+        try {
+          endpoint = HostPort.parse(value, "--proxy");
+        } catch (IllegalArgumentException ex) {
+          throw new CliException(ex.getMessage());
+        }
+        state.proxyHost = endpoint.host();
+        state.proxyPort = endpoint.port();
+      }
+      case "proxy-type" -> state.proxyType = parseProxyType(value);
+      case "proxy-auth" -> {
+        String[] credentials = parseProxyAuth(value);
+        state.proxyUsername = credentials[0];
+        state.proxyPassword = credentials[1];
+      }
       default -> throw new IllegalStateException("Unhandled option " + key);
     }
   }
@@ -522,6 +567,23 @@ public final class CliParser {
       default -> throw new CliException("Invalid format for --jn-report-format: '" + value
               + "' (expected text, json or csv)");
     };
+  }
+
+  private static ProxyType parseProxyType(String value) {
+    return switch (value.trim().toLowerCase(Locale.ROOT)) {
+      case "http" -> ProxyType.HTTP;
+      case "socks5" -> ProxyType.SOCKS5;
+      case "socks4" -> throw new CliException("SOCKS4 proxies are not supported by JNetcat (use http or socks5)");
+      default -> throw new CliException("Invalid value for --proxy-type: '" + value + "' (expected http or socks5)");
+    };
+  }
+
+  private static String[] parseProxyAuth(String value) {
+    int colon = value.indexOf(':');
+    if (colon <= 0 || colon == value.length() - 1) {
+      throw new CliException("Invalid value for --proxy-auth: expected user:password");
+    }
+    return new String[] {value.substring(0, colon), value.substring(colon + 1)};
   }
 
   private static OutputFormat parseFormat(String value) {

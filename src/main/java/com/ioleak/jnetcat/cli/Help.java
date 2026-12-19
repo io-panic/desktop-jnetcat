@@ -58,6 +58,9 @@ public final class Help {
               --ssl-servername <name> SNI server name, also used for host name verification
               --ssl-alpn <list>       comma separated ALPN protocols (e.g. h2,http/1.1)
               --jn-tls-info           with --ssl: log protocol, cipher, ALPN and peer certificate
+              --proxy <host:port>     connect through an HTTP or SOCKS5 proxy (client and scan modes)
+              --proxy-type <type>     proxy type: http (default) or socks5 (socks4 not supported)
+              --proxy-auth <user:pass> credentials for --proxy <host:port> or --jn-proxy-server
           -z                          zero-I/O scan: report open ports only (-z --ssl tests the TLS handshake;
                                       --jn-nmap switches to the nmap-style output and target syntax)
           -v, --verbose               increase log verbosity (may be repeated)
@@ -86,6 +89,13 @@ public final class Help {
               --jn-exclude <list>     nmap mode: excluded targets (host, range, CIDR, comma list)
               --jn-report <file>      scan: write a report (text, JSON or CSV)
               --jn-report-format <f>  report format: text | json | csv (default: from the extension)
+              --jn-reverse-dns        with --jn-nmap: resolve PTR names for scanned addresses
+              --jn-forward <local>=<host>:<port>  TCP relay (repeatable): listen on <local> (port or
+                                      addr:port) and forward every client to <host>:<port>; -m, -w, -i,
+                                      --allow/--deny and --jn-bind apply (plain TCP)
+              --jn-proxy-server <port> run a SOCKS5 + HTTP CONNECT proxy on <port> (multi-client like
+                                      -k; --proxy-auth requires authentication; --ssl with
+                                      --ssl-cert/--ssl-key serves TLS)
           -f, --jn-profile <file>     load defaults from a .properties profile
 
         Listen mode reads stdin and sends its lines to connected clients (all of them with -k);
@@ -99,13 +109,20 @@ public final class Help {
         reads, an HTTP/1.0 GET on web ports and a TLS handshake on TLS ports (read-only probes).
         Exportable with --jn-report (text table, JSON or CSV).
 
+        Pivoting: jnc --jn-forward 8080=10.0.0.5:80 relays TCP clients to a fixed target;
+        jnc --jn-proxy-server 1080 --jn-bind 127.0.0.1 serves SOCKS5 and HTTP CONNECT on one
+        port (--proxy-auth user:pass enables authentication, --ssl encrypts the listener);
+        --proxy <host:port> tunnels a client or scan connection through an HTTP CONNECT or
+        SOCKS5 proxy (with --proxy-type socks5).
+
         Time values are in seconds; append ms, s, m or h (e.g. 500ms, 2m).
         Options may be grouped (-zv) and values attached (-w5, -p8080, --wait=5).
         Precedence: built-in defaults < profile file < command line.
 
-        Not supported: -t/--telnet, -U/--unixsock, --sctp, --proxy*,
-        source routing (-g/-G), -M (TTL), -T (TOS); nmap SYN/FIN/Xmas/NULL scans,
-        OS detection, NSE scripts and raw sockets.
+        Not supported: -t/--telnet, -U/--unixsock, --sctp, source routing (-g/-G), -M (TTL),
+        -T (TOS); SOCKS4 proxies, SOCKS5 UDP ASSOCIATE, HTTP proxy non-CONNECT requests,
+        reverse tunnels, TLS on forward legs; nmap SYN/FIN/Xmas/NULL scans, OS detection,
+        NSE scripts and raw sockets.
         Note: -m is --max-conns as in Ncat (not the OpenBSD minttl option).
 
         Exit codes: 0 success, 1 error (network, usage or configuration, scan with no open port).

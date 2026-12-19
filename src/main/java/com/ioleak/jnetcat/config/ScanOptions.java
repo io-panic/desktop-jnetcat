@@ -18,7 +18,13 @@ public record ScanOptions(
         List<String> targets,
         List<String> exclude,
         Path reportFile,
-        ReportFormat reportFormat) {
+        ReportFormat reportFormat,
+        boolean reverseDns) {
+
+  public ScanOptions(boolean nmap, boolean service, ScanProfile profile, List<String> targets,
+                     List<String> exclude, Path reportFile, ReportFormat reportFormat) {
+    this(nmap, service, profile, targets, exclude, reportFile, reportFormat, false);
+  }
 
   public ScanOptions {
     targets = cleanList(targets);
@@ -26,7 +32,7 @@ public record ScanOptions(
   }
 
   public static ScanOptions defaults() {
-    return new ScanOptions(false, false, null, List.of(), List.of(), null, null);
+    return new ScanOptions(false, false, null, List.of(), List.of(), null, null, false);
   }
 
   private static List<String> cleanList(List<String> values) {
@@ -44,7 +50,7 @@ public record ScanOptions(
 
   /** True when any scan-only option is set (used to reject them outside scan mode). */
   public boolean hasOptions() {
-    return nmap || service || profile != null || !targets.isEmpty() || !exclude.isEmpty()
+    return nmap || service || reverseDns || profile != null || !targets.isEmpty() || !exclude.isEmpty()
             || reportFile != null || reportFormat != null;
   }
 

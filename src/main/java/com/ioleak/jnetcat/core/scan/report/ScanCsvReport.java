@@ -11,7 +11,7 @@ import com.ioleak.jnetcat.core.scan.ServiceInfo;
 public final class ScanCsvReport {
 
   private static final String HEADER =
-          "host,port,protocol,state,latencyMs,service,product,version,banner,tls";
+          "host,port,protocol,state,latencyMs,service,product,version,banner,tls,address,ptr";
 
   private ScanCsvReport() {
   }
@@ -30,7 +30,9 @@ public final class ScanCsvReport {
               .append(quote(service == null ? null : service.product())).append(',')
               .append(quote(service == null ? null : service.version())).append(',')
               .append(quote(service == null ? null : service.banner())).append(',')
-              .append(quote(service == null ? null : service.tls())).append('\n');
+              .append(quote(service == null ? null : service.tls())).append(',')
+              .append(quote(result.address())).append(',')
+              .append(quote(result.ptr())).append('\n');
     }
     return csv.toString();
   }

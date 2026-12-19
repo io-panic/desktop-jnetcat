@@ -18,7 +18,9 @@ import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ScanOptions;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.forward.TcpForwarder;
 import com.ioleak.jnetcat.core.http.HttpFileServer;
+import com.ioleak.jnetcat.core.proxy.ProxyServer;
 import com.ioleak.jnetcat.core.scan.PortScanner;
 import com.ioleak.jnetcat.core.scan.ScanResult;
 import com.ioleak.jnetcat.core.scan.report.ScanCsvReport;
@@ -36,7 +38,7 @@ import com.ioleak.jnetcat.util.Log;
 public final class JNetcat {
 
   private static final Log LOG = Log.of(JNetcat.class);
-  private static final String DEV_VERSION = "2.2.0-dev";
+  private static final String DEV_VERSION = "2.3.0-dev";
 
   private JNetcat() {
   }
@@ -114,6 +116,8 @@ public final class JNetcat {
         case CLIENT -> config.protocol() == Protocol.TCP
                 ? new TcpClient(config, sink, stdin)
                 : UdpClient.open(config, sink, stdin);
+        case FORWARD -> TcpForwarder.bind(config);
+        case PROXY -> ProxyServer.bind(config);
         case SCAN -> throw new IllegalStateException("Scan mode is handled before creating a tool");
       };
     } catch (IOException | IllegalArgumentException ex) {

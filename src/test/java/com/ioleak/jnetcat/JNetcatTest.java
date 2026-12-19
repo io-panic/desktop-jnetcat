@@ -347,4 +347,63 @@ class JNetcatTest {
     assertEquals(1, result.code());
     assertTrue(result.err().contains("--jn-report"), result.err());
   }
+
+  @Test
+  void run_helpMentionsPivotingOptions() {
+    Result result = run("-h");
+
+    assertEquals(0, result.code());
+    assertTrue(result.out().contains("--jn-forward"), result.out());
+    assertTrue(result.out().contains("--jn-proxy-server"), result.out());
+    assertTrue(result.out().contains("--proxy <host:port>"), result.out());
+    assertTrue(result.out().contains("--jn-reverse-dns"), result.out());
+  }
+
+  @Test
+  void run_forwardInvalidSpec_returnsConfigError() {
+    Result result = run("--jn-forward", "8080");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("Invalid forward specification"), result.err());
+  }
+
+  @Test
+  void run_listenAndForward_returnsConfigError() {
+    Result result = run("-l", "--jn-forward", "8080=10.0.0.5:80");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("mutually exclusive"), result.err());
+  }
+
+  @Test
+  void run_reverseDnsWithoutNmap_returnsConfigError() {
+    Result result = run("-z", "--jn-reverse-dns", "127.0.0.1", "80");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--jn-nmap"), result.err());
+  }
+
+  @Test
+  void run_proxyAuthWithoutProxy_returnsConfigError() {
+    Result result = run("--proxy-auth", "user:pass", "127.0.0.1", "80");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--proxy"), result.err());
+  }
+
+  @Test
+  void run_proxyInListenMode_returnsConfigError() {
+    Result result = run("-l", "--proxy", "corp:8080", "9000");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--proxy is only valid"), result.err());
+  }
+
+  @Test
+  void run_forwardMode_withSsl_returnsConfigError() {
+    Result result = run("--jn-forward", "8080=10.0.0.5:80", "--ssl");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--ssl"), result.err());
+  }
 }

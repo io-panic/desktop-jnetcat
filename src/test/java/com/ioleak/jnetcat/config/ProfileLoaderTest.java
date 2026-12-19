@@ -79,6 +79,90 @@ class ProfileLoaderTest {
   }
 
   @Test
+  void apply_pivotProfileKeys_applied() throws IOException {
+    Path proxyProfile = writeProfile("proxy.properties", """
+        mode = proxy
+        host = 127.0.0.1
+        ports = 1080
+        proxyAuth = user:pass
+        """);
+    RunConfig.Builder proxyBuilder = RunConfig.builder();
+    ProfileLoader.apply(proxyProfile, proxyBuilder);
+    RunConfig proxy = proxyBuilder.build();
+
+    assertEquals(Mode.PROXY, proxy.mode());
+    assertEquals(1080, proxy.port());
+    assertEquals("127.0.0.1", proxy.endpoint().host());
+    assertTrue(proxy.proxy().hasAuth());
+    assertEquals("user", proxy.proxy().username());
+    assertEquals("pass", proxy.proxy().password());
+
+    Path forwardProfile = writeProfile("forward.properties", """
+        forward = 127.0.0.1:8080=10.0.0.5:80,8443=10.0.0.6:443
+        """);
+    RunConfig.Builder forwardBuilder = RunConfig.builder();
+    ProfileLoader.apply(forwardProfile, forwardBuilder);
+    RunConfig forward = forwardBuilder.build();
+
+    assertEquals(Mode.FORWARD, forward.mode());
+    assertEquals(2, forward.forward().specs().size());
+    assertEquals("127.0.0.1", forward.forward().specs().get(0).bindHost());
+    assertEquals(8443, forward.forward().specs().get(1).bindPort());
+
+    Path clientProfile = writeProfile("client-proxy.properties", """
+        host = target
+        ports = 443
+        proxy = corp:8080
+        proxyType = socks5
+        proxyAuth = user:pass
+        """);
+    RunConfig.Builder clientBuilder = RunConfig.builder();
+    ProfileLoader.apply(clientProfile, clientBuilder);
+    RunConfig client = clientBuilder.build();
+
+    assertTrue(client.proxy().enabled());
+    assertEquals(com.ioleak.jnetcat.config.ProxyType.SOCKS5, client.proxy().type());
+    assertEquals("corp", client.proxy().host());
+    assertEquals(8080, client.proxy().port());
+    assertTrue(client.proxy().hasAuth());
+
+    Path reverseProfile = writeProfile("reverse.properties", """
+        mode = scan
+        nmap = true
+        host = 127.0.0.1
+        ports = 80
+        reverseDns = true
+        """);
+    RunConfig.Builder reverseBuilder = RunConfig.builder();
+    ProfileLoader.apply(reverseProfile, reverseBuilder);
+
+    assertTrue(reverseBuilder.build().scan().reverseDns());
+  }
+
+  @Test
+  void apply_pivotInvalidProfileValues_throwProfileException() throws IOException {
+    Path badProxy = writeProfile("bad-proxy.properties", "proxy=nocolon\n");
+    ProfileLoader.ProfileException proxyEx = assertThrows(ProfileLoader.ProfileException.class,
+            () -> ProfileLoader.apply(badProxy, RunConfig.builder()));
+    assertTrue(proxyEx.getMessage().contains("proxy"), proxyEx.getMessage());
+
+    Path badType = writeProfile("bad-proxy-type.properties", "proxy=auth:8080\nproxyType=socks4\n");
+    ProfileLoader.ProfileException typeEx = assertThrows(ProfileLoader.ProfileException.class,
+            () -> ProfileLoader.apply(badType, RunConfig.builder()));
+    assertTrue(typeEx.getMessage().contains("SOCKS4"), typeEx.getMessage());
+
+    Path badAuth = writeProfile("bad-proxy-auth.properties", "proxy=auth:8080\nproxyAuth=nocolon\n");
+    ProfileLoader.ProfileException authEx = assertThrows(ProfileLoader.ProfileException.class,
+            () -> ProfileLoader.apply(badAuth, RunConfig.builder()));
+    assertTrue(authEx.getMessage().contains("proxyAuth"), authEx.getMessage());
+
+    Path badForward = writeProfile("bad-forward.properties", "forward=8080\n");
+    ProfileLoader.ProfileException forwardEx = assertThrows(ProfileLoader.ProfileException.class,
+            () -> ProfileLoader.apply(badForward, RunConfig.builder()));
+    assertTrue(forwardEx.getMessage().contains("forward"), forwardEx.getMessage());
+  }
+
+  @Test
   void apply_fullProfile_appliesEveryField() throws IOException {
     Path file = writeProfile("full.properties", """
         # full profile
