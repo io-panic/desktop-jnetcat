@@ -23,8 +23,7 @@ target/dist/
 │   ├── options.properties   example profile
 │   └── quotes.txt           quotes for the quote server
 └── lib/
-    ├── jnetcat.jar
-    └── log4j-api, log4j-core runtime dependencies
+    └── jnetcat.jar            no runtime dependency outside the JDK
 ```
 
 ## Bundled minimal JRE (`jlink`)
@@ -36,27 +35,24 @@ jlink --add-modules ${jnetcat.jre.modules} --module-path "$JAVA_HOME/jmods" \
       --output target/dist/jre --strip-debug --no-header-files --no-man-pages --compress zip-6
 ```
 
-The module list is the `jnetcat.jre.modules` property in `pom.xml`:
-`java.base,java.desktop,java.xml,java.logging,java.management,java.naming`
-* `java.desktop` is required by Log4j 2 core (`java.beans.PropertyChangeEvent` in `LoggerContext`),
-* `java.xml` by Log4j 2 XML configuration parsing,
-* `java.management` / `java.naming` / `java.logging` by the Log4j 2 lookups and plugins.
+The module list is the `jnetcat.jre.modules` property in `pom.xml`: `java.base` only.
+JNetcat has no runtime dependency outside the JDK: logging is the small internal `util.Log` facade
+on `stderr`, the profile is read with `java.util.Properties` and TLS uses `javax.net.ssl` — all in `java.base`.
 
 `exec-maven-plugin` (execution `jre-self-test`) then runs `com.ioleak.jnetcat.SelfTest` with the
-generated runtime (`dist/jre/bin/java -cp "lib/*" com.ioleak.jnetcat.SelfTest`). It initialises
-Log4j, parses `conf/options.properties` and formats a hex dump; any missing JDK module makes
-the build fail. If a dependency starts using another JDK module, add it to `jnetcat.jre.modules`.
-(Jackson was removed: no JSON dependency, the profile is read with `java.util.Properties`.)
+generated runtime (`dist/jre/bin/java -cp "lib/*" com.ioleak.jnetcat.SelfTest`). It emits a log line,
+parses `conf/options.properties` and formats a hex dump; any missing JDK module makes
+the build fail. If the code starts using another JDK module, add it to `jnetcat.jre.modules`.
 
 To inspect the actual module dependencies of the jars:
 
 ```
 jdeps --print-module-deps --ignore-missing-deps --multi-release 21 --class-path "lib/*" lib/jnetcat.jar
-jar --describe-module --file lib/log4j-core-<version>.jar
 ```
 
-Measured size on Windows with JDK 21.0.9: `target/dist/jre` is about 47 MB, the whole `target/dist`
-about 52 MB (the v1 bundle embedded an 84 MB full JRE, a full JDK is ~330 MB).
+Measured size on Windows with JDK 21.0.9: `target/dist/jre` is about 30 MB and the whole
+`target/dist` about 30 MB (for comparison: 52 MB when Log4j/Jackson were bundled, the v1 package
+embedded an 84 MB full JRE, a full JDK is ~330 MB).
 
 Notes:
 * A `jlink` image is platform specific: building on Windows produces a Windows runtime. Build on

@@ -15,15 +15,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
 import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
@@ -33,7 +31,7 @@ import com.ioleak.jnetcat.util.SocketTunings;
  */
 public final class UdpClient implements NetworkTool {
 
-  private static final Logger LOG = LogManager.getLogger(UdpClient.class);
+  private static final Log LOG = Log.of(UdpClient.class);
   private static final int BUFFER_SIZE = 65507;
 
   private final RunConfig config;

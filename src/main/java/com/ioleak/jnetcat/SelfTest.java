@@ -3,22 +3,20 @@ package com.ioleak.jnetcat;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-
 import com.ioleak.jnetcat.config.ProfileLoader;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.HexOutput;
+import com.ioleak.jnetcat.util.Log;
 
 /**
  * Build-time self-test run with the bundled {@code jlink} runtime (see pom.xml).
- * It exercises every runtime code path: Log4j configuration, profile parsing and the output
- * formatters. Any missing JDK module or library fails here.
+ * It exercises the runtime code paths: logger, profile parsing and the output formatters.
+ * Any missing JDK module fails here.
  */
 public final class SelfTest {
 
-  private static final Logger LOG = LogManager.getLogger(SelfTest.class);
+  private static final Log LOG = Log.of(SelfTest.class);
 
   private SelfTest() {
   }

@@ -9,14 +9,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
 
 /**
  * Ncat-like {@code -e} / {@code -c}: runs a process connected to a socket.
@@ -25,7 +23,7 @@ import com.ioleak.jnetcat.util.Io;
  */
 public final class ProcessBridge {
 
-  private static final Logger LOG = LogManager.getLogger(ProcessBridge.class);
+  private static final Log LOG = Log.of(ProcessBridge.class);
   private static final int BUFFER_SIZE = 8192;
 
   private ProcessBridge() {

@@ -27,9 +27,6 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.AccessPolicyMatcher;
 import com.ioleak.jnetcat.core.NetworkTool;
@@ -41,6 +38,7 @@ import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
+import com.ioleak.jnetcat.util.Log;
 import com.ioleak.jnetcat.util.SocketTunings;
 
 /**
@@ -50,7 +48,7 @@ import com.ioleak.jnetcat.util.SocketTunings;
  */
 public final class TcpServer implements NetworkTool {
 
-  private static final Logger LOG = LogManager.getLogger(TcpServer.class);
+  private static final Log LOG = Log.of(TcpServer.class);
   private static final int BUFFER_SIZE = 8192;
   private static final long PERMIT_POLL_MS = 200;
 

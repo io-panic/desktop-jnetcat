@@ -9,8 +9,7 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import com.ioleak.jnetcat.util.Log;
 
 /**
  * Executes the received text as an OS command and returns its output (stdout and stderr merged).
@@ -18,7 +17,7 @@ import org.apache.logging.log4j.Logger;
  */
 public final class ExecHandler implements SocketHandler, DatagramHandler {
 
-  private static final Logger LOG = LogManager.getLogger(ExecHandler.class);
+  private static final Log LOG = Log.of(ExecHandler.class);
   private static final long COMMAND_TIMEOUT_MS = 10_000;
   private static final int MAX_OUTPUT_BYTES = 64 * 1024;
 

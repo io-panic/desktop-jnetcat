@@ -6,11 +6,6 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import org.apache.logging.log4j.Level;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-import org.apache.logging.log4j.core.config.Configurator;
-
 import com.ioleak.jnetcat.cli.CliException;
 import com.ioleak.jnetcat.cli.CliOptions;
 import com.ioleak.jnetcat.cli.CliParser;
@@ -28,12 +23,12 @@ import com.ioleak.jnetcat.core.udp.UdpClient;
 import com.ioleak.jnetcat.core.udp.UdpServer;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.format.OutputSinks;
+import com.ioleak.jnetcat.util.Log;
 
 public final class JNetcat {
 
-  private static final Logger LOG = LogManager.getLogger(JNetcat.class);
+  private static final Log LOG = Log.of(JNetcat.class);
   private static final String DEV_VERSION = "2.0.0-dev";
-  private static final String LOGGER_NAME = "com.ioleak.jnetcat";
 
   private JNetcat() {
   }
@@ -167,8 +162,7 @@ public final class JNetcat {
   }
 
   private static void applyVerbosity(int verbosity) {
-    Level level = verbosity <= 0 ? Level.INFO : (verbosity == 1 ? Level.DEBUG : Level.TRACE);
-    Configurator.setLevel(LOGGER_NAME, level);
+    Log.setVerbosity(verbosity);
   }
 
   private static void closeSink(OutputSink sink) {
