@@ -16,7 +16,13 @@ public record TlsConfig(
         boolean verify,
         List<String> ciphers,
         String serverName,
-        List<String> alpn) {
+        List<String> alpn,
+        boolean info) {
+
+  public TlsConfig(boolean enabled, Path certFile, Path keyFile, Path trustFile,
+                   boolean verify, List<String> ciphers, String serverName, List<String> alpn) {
+    this(enabled, certFile, keyFile, trustFile, verify, ciphers, serverName, alpn, false);
+  }
 
   public TlsConfig {
     ciphers = cleanList(ciphers);
@@ -38,13 +44,13 @@ public record TlsConfig(
   }
 
   public static TlsConfig disabled() {
-    return new TlsConfig(false, null, null, null, true, List.of(), null, List.of());
+    return new TlsConfig(false, null, null, null, true, List.of(), null, List.of(), false);
   }
 
   /** True when a TLS option is set while TLS itself is disabled. */
   public boolean hasOptionsWithoutTls() {
     return !enabled
             && (certFile != null || keyFile != null || trustFile != null || !verify
-                || !ciphers.isEmpty() || serverName != null || !alpn.isEmpty());
+                || !ciphers.isEmpty() || serverName != null || !alpn.isEmpty() || info);
   }
 }

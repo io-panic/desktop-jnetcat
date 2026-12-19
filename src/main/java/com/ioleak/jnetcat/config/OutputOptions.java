@@ -9,7 +9,12 @@ public record OutputOptions(
         Path outputFile,
         Path hexDumpFile,
         boolean append,
-        int verbosity) {
+        int verbosity,
+        boolean timestamp) {
+
+  public OutputOptions(OutputFormat format, Path outputFile, Path hexDumpFile, boolean append, int verbosity) {
+    this(format, outputFile, hexDumpFile, append, verbosity, false);
+  }
 
   public OutputOptions {
     format = format == null ? OutputFormat.RAW : format;

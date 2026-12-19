@@ -29,6 +29,7 @@ public final class Help {
           -O, --send-buffer <n>       TCP send buffer size in bytes
           -b                          UDP: enable broadcast
           -q <time>                   after EOF on stdin, wait <time> then quit
+          -W, --recv-limit <bytes>    TCP client: stop reading after this many bytes
           -N                          accepted for compatibility (shutdown on EOF is the default)
               --no-shutdown           do not close the sending side on EOF of stdin
               --recv-only             only receive data, never send anything
@@ -53,6 +54,7 @@ public final class Help {
               --ssl-ciphers <list>    comma separated TLS cipher suite names (JDK names)
               --ssl-servername <name> SNI server name, also used for host name verification
               --ssl-alpn <list>       comma separated ALPN protocols (e.g. h2,http/1.1)
+              --jn-tls-info           with --ssl: log protocol, cipher, ALPN and peer certificate
           -z                          zero-I/O mode: report open ports only (-z --ssl tests the TLS handshake)
           -v, --verbose               increase log verbosity (may be repeated)
           -h, --help                  show this help
@@ -63,7 +65,11 @@ public final class Help {
               --jn-handler <kind>     listen handler: basic | echo | quote | shell (default: basic)
               --jn-quotes <file>      quotes file for the quote server (default: conf/quotes.txt)
               --jn-bind <address>     address to bind to in listen mode (default: all interfaces)
-          -f, --jn-profile <file>     load defaults from a JSON profile
+              --jn-send <file>        client: send a file, print its SHA-256 (TCP only)
+              --jn-receive <file>     listen mode: receive a stream into a file + SHA-256 (TCP only)
+              --jn-timestamp          hex output: prefix each chunk with time and delta
+              --jn-scan-threads <n>   scan mode (-z): concurrent connections, 1-1024 (default 16)
+          -f, --jn-profile <file>     load defaults from a .properties profile
 
         Listen mode reads stdin and sends its lines to connected clients (all of them with -k);
         EOF on stdin half-closes the clients unless --no-shutdown.

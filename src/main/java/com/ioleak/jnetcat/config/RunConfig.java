@@ -19,6 +19,7 @@ public record RunConfig(
         Timing timing,
         SocketTuning tuning,
         TlsConfig tls,
+        TransferConfig transfer,
         OutputOptions output) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
@@ -32,8 +33,8 @@ public record RunConfig(
       throw new IllegalArgumentException("protocol is required (tcp or udp)");
     }
     if (endpoint == null || handler == null || io == null || timing == null || tuning == null
-            || tls == null || output == null) {
-      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning, tls and output configurations are required");
+            || tls == null || transfer == null || output == null) {
+      throw new IllegalArgumentException("endpoint, handler, io, timing, tuning, tls, transfer and output configurations are required");
     }
     if (endpoint.ports().isEmpty()) {
       throw new IllegalArgumentException("port is required");
@@ -115,13 +116,63 @@ public record RunConfig(
     if (tls.enabled() && mode == Mode.SERVER && (tls.certFile() == null || tls.keyFile() == null)) {
       throw new IllegalArgumentException("TLS listen mode requires --ssl-cert and --ssl-key");
     }
+    if (output.timestamp() && output.format() != OutputFormat.HEX) {
+      throw new IllegalArgumentException("--jn-timestamp requires --jn-format hex");
+    }
+    if (io.scanThreads() != null) {
+      if (mode != Mode.SCAN) {
+        throw new IllegalArgumentException("--jn-scan-threads is only valid with -z (scan mode)");
+      }
+      if (io.scanThreads() < 1 || io.scanThreads() > 1024) {
+        throw new IllegalArgumentException("scan threads must be between 1 and 1024 (got " + io.scanThreads() + ")");
+      }
+    }
+    if (transfer.sendFile() != null && transfer.receiveFile() != null) {
+      throw new IllegalArgumentException("--jn-send and --jn-receive are mutually exclusive");
+    }
+    if (transfer.isSend()) {
+      if (mode != Mode.CLIENT) {
+        throw new IllegalArgumentException("--jn-send is only valid in client mode");
+      }
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("--jn-send is only supported over TCP");
+      }
+      requireBasicHandler(handler, "--jn-send");
+    }
+    if (transfer.isReceive()) {
+      if (mode != Mode.SERVER) {
+        throw new IllegalArgumentException("--jn-receive is only valid in listen mode (-l)");
+      }
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("--jn-receive is only supported over TCP");
+      }
+      requireBasicHandler(handler, "--jn-receive");
+    }
+    if (io.receiveLimit() != null) {
+      if (mode != Mode.CLIENT || protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("-W/--recv-limit is only supported for TCP clients");
+      }
+      if (io.receiveLimit() < 1) {
+        throw new IllegalArgumentException("receive limit must be >= 1 byte (got " + io.receiveLimit() + ")");
+      }
+      if (transfer.isActive()) {
+        throw new IllegalArgumentException("-W/--recv-limit cannot be used with --jn-send/--jn-receive");
+      }
+    }
 
     String host = endpoint.host() == null || endpoint.host().isBlank() ? null : endpoint.host().trim();
     endpoint = new Endpoint(host, endpoint.ports(), endpoint.family(), endpoint.resolveDns());
 
     String source = io.sourceAddress() == null || io.sourceAddress().isBlank() ? null : io.sourceAddress().trim();
     io = new IoOptions(io.keepListening(), io.maxConnections(), io.access(), source, io.sourcePort(),
-                       io.readStdin(), io.readSocket(), io.shutdownOnEof(), io.crlf(), io.quitAfterEof());
+                       io.readStdin(), io.readSocket(), io.shutdownOnEof(), io.crlf(), io.quitAfterEof(),
+                       io.scanThreads(), io.receiveLimit());
+  }
+
+  private static void requireBasicHandler(HandlerConfig handler, String option) {
+    if (handler.kind() != ServerKind.BASIC || handler.hasExec()) {
+      throw new IllegalArgumentException(option + " cannot be combined with a server handler or -e/-c");
+    }
   }
 
   private static void validateSingleConcretePort(String label, List<PortRange> ports) {
@@ -198,10 +249,16 @@ public record RunConfig(
     private List<String> sslCiphers;
     private String sslServername;
     private List<String> sslAlpn;
+    private boolean sslInfo;
+    private Path sendFile;
+    private Path receiveFile;
+    private Integer scanThreads;
+    private Integer receiveLimit;
     private OutputFormat outputFormat = OutputFormat.RAW;
     private Path outputFile;
     private Path hexDumpFile;
     private boolean appendOutput;
+    private boolean timestamp;
     private int verbosity;
 
     private Builder() {
@@ -295,9 +352,21 @@ public record RunConfig(
 
     public Builder verbosity(int v) { this.verbosity = v; return this; }
 
+    public Builder timestamp(boolean v) { this.timestamp = v; return this; }
+
+    public Builder sslInfo(boolean v) { this.sslInfo = v; return this; }
+
+    public Builder sendFile(Path v) { this.sendFile = v; return this; }
+
+    public Builder receiveFile(Path v) { this.receiveFile = v; return this; }
+
+    public Builder scanThreads(Integer v) { this.scanThreads = v; return this; }
+
+    public Builder receiveLimit(Integer v) { this.receiveLimit = v; return this; }
+
     public RunConfig build() {
       TlsConfig tlsConfig = new TlsConfig(ssl, sslCert, sslKey, sslTrustfile,
-              sslVerify == null || sslVerify, sslCiphers, sslServername, sslAlpn);
+              sslVerify == null || sslVerify, sslCiphers, sslServername, sslAlpn, sslInfo);
 
       return new RunConfig(
               mode,
@@ -305,11 +374,12 @@ public record RunConfig(
               new Endpoint(host, ports, family, resolveDns),
               new HandlerConfig(serverKind, execMode, execCommand, quotesFile),
               new IoOptions(keepListening, maxConnections, accessPolicy, sourceAddress, sourcePort,
-                            readStdin, readSocket, shutdownOnEof, crlf, quitAfterEof),
+                            readStdin, readSocket, shutdownOnEof, crlf, quitAfterEof, scanThreads, receiveLimit),
               new Timing(connectTimeout, idleTimeout, delay),
               new SocketTuning(receiveBufferSize, sendBufferSize, broadcast),
               tlsConfig,
-              new OutputOptions(outputFormat, outputFile, hexDumpFile, appendOutput, verbosity));
+              new TransferConfig(sendFile, receiveFile),
+              new OutputOptions(outputFormat, outputFile, hexDumpFile, appendOutput, verbosity, timestamp));
     }
   }
 }

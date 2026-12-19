@@ -16,7 +16,9 @@ public record IoOptions(
         boolean readSocket,
         boolean shutdownOnEof,
         boolean crlf,
-        Duration quitAfterEof) {
+        Duration quitAfterEof,
+        Integer scanThreads,
+        Integer receiveLimit) {
 
   public IoOptions {
     access = access == null ? AccessPolicy.none() : access;

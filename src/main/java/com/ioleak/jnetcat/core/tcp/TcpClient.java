@@ -11,6 +11,7 @@ import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 
@@ -21,6 +22,8 @@ import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.core.tls.TlsInfo;
+import com.ioleak.jnetcat.core.transfer.FileTransfer;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
@@ -104,6 +107,10 @@ public final class TcpClient implements NetworkTool {
     LOG.info("Connected to {}:{} (local port {})", config.endpoint().host(), config.port(), socket.getLocalPort());
 
     try {
+      if (config.transfer().isSend()) {
+        sendFile();
+        return;
+      }
       if (config.handler().hasExec()) {
         ProcessBridge.run(socket, config, sink);
         return;
@@ -121,6 +128,27 @@ public final class TcpClient implements NetworkTool {
     }
   }
 
+  private void sendFile() throws IOException {
+    Path file = config.transfer().sendFile();
+    FileTransfer.Result result = FileTransfer.send(socket.getOutputStream(), file);
+    socket.shutdownOutput();
+    LOG.info("Sent {} bytes from {} (sha256 {})", result.bytes(), file, result.sha256());
+    drainResponse();
+  }
+
+  private void drainResponse() {
+    byte[] buffer = new byte[BUFFER_SIZE];
+    try {
+      while (!closed && socket.getInputStream().read(buffer) != -1) {
+        // wait for the peer to close the connection
+      }
+    } catch (IOException ex) {
+      if (!closed) {
+        LOG.debug("Response drain stopped: {}", ex.getMessage());
+      }
+    }
+  }
+
   private void wrapTls() throws IOException {
     SSLSocket sslSocket = null;
     try {
@@ -131,6 +159,9 @@ public final class TcpClient implements NetworkTool {
       sslSocket.startHandshake();
       socket = sslSocket;
       LOG.info("TLS established with {} (protocol {})", name, sslSocket.getSession().getProtocol());
+      if (config.tls().info()) {
+        TlsInfo.log(LOG, sslSocket);
+      }
     } catch (IOException ex) {
       Io.closeQuietly(sslSocket != null ? sslSocket : socket);
       throw new IOException("TLS handshake with " + config.endpoint().host() + ":" + config.port()
@@ -159,11 +190,36 @@ public final class TcpClient implements NetworkTool {
 
   private void readLoop() {
     byte[] buffer = new byte[BUFFER_SIZE];
+    Integer limit = config.io().receiveLimit();
+    long received = 0;
 
     try {
       int read;
       while (!closed && (read = socket.getInputStream().read(buffer)) != -1) {
-        sink.onData(Direction.IN, buffer, 0, read);
+        int toDeliver = read;
+        boolean limitReached = false;
+
+        if (limit != null) {
+          long remaining = limit - received;
+          if (remaining <= 0) {
+            limitReached = true;
+            toDeliver = 0;
+          } else if (read >= remaining) {
+            toDeliver = (int) remaining;
+            limitReached = true;
+          }
+        }
+
+        if (toDeliver > 0) {
+          sink.onData(Direction.IN, buffer, 0, toDeliver);
+          received += toDeliver;
+        }
+
+        if (limitReached) {
+          LOG.info("Receive limit ({} bytes) reached, closing connection", limit);
+          break;
+        }
+
         pause(config.timing().delay());
       }
     } catch (SocketTimeoutException ex) {

@@ -174,6 +174,9 @@ public final class JNetcat {
   }
 
   private static void validateForRun(RunConfig config) {
+    if (config.transfer().isSend() && !Files.isRegularFile(config.transfer().sendFile())) {
+      throw new IllegalArgumentException("Send file not found: " + config.transfer().sendFile());
+    }
     if (config.isServer() && config.handler().kind() == ServerKind.QUOTE) {
       Path quotesFile = config.effectiveQuotesFile();
       if (!Files.isRegularFile(quotesFile)) {

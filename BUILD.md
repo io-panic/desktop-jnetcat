@@ -26,6 +26,11 @@ target/dist/
     └── jnetcat.jar            no runtime dependency outside the JDK
 ```
 
+## Continuous integration
+
+`.github/workflows/verify.yml` runs `mvn -B verify` on `windows-latest` and `ubuntu-latest` (Temurin 21,
+Maven cache) for every push and pull request.
+
 ## Bundled minimal JRE (`jlink`)
 
 `maven-antrun-plugin` (phase `package`, execution `jlink-runtime`) generates `target/dist/jre` with:

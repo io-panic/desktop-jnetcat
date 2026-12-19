@@ -50,6 +50,8 @@ public final class CliParser {
     flag("--ssl", "ssl");
     flag("--ssl-verify", "ssl-verify");
     flag("--ssl-noverify", "ssl-noverify");
+    flag("--jn-timestamp", "timestamp");
+    flag("--jn-tls-info", "ssl-info");
     flag("-N", "legacy-shutdown");
     flag("--no-shutdown", "no-shutdown");
     flag("--recv-only", "recv-only");
@@ -100,6 +102,11 @@ public final class CliParser {
     value("--ssl-ciphers", "ssl-ciphers");
     value("--ssl-servername", "ssl-servername");
     value("--ssl-alpn", "ssl-alpn");
+    value("--jn-send", "jn-send");
+    value("--jn-receive", "jn-receive");
+    value("--jn-scan-threads", "scan-threads");
+    value("-W", "recv-limit");
+    value("--recv-limit", "recv-limit");
 
     unsupported("-t", "telnet negotiation");
     unsupported("--telnet", "telnet negotiation");
@@ -170,6 +177,12 @@ public final class CliParser {
     List<String> sslCiphers;
     String sslServername;
     List<String> sslAlpn;
+    String sendFile;
+    String receiveFile;
+    Integer scanThreads;
+    Integer receiveLimit;
+    boolean timestamp;
+    boolean sslInfo;
   }
 
   public CliOptions parse(String[] args) {
@@ -270,7 +283,9 @@ public final class CliParser {
             state.profile, state.maxConnections, state.receiveBufferSize, state.sendBufferSize,
             state.broadcast, state.allow, state.allowFile, state.deny, state.denyFile,
             state.ssl, state.sslVerify, state.sslCert, state.sslKey, state.sslTrustfile,
-            state.sslCiphers, state.sslServername, state.sslAlpn, positionals);
+            state.sslCiphers, state.sslServername, state.sslAlpn,
+            state.sendFile, state.receiveFile, state.timestamp, state.sslInfo,
+            state.scanThreads, state.receiveLimit, positionals);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -303,6 +318,8 @@ public final class CliParser {
       case "ssl" -> state.ssl = true;
       case "ssl-verify" -> setSslVerify(state, true);
       case "ssl-noverify" -> setSslVerify(state, false);
+      case "timestamp" -> state.timestamp = true;
+      case "ssl-info" -> state.sslInfo = true;
       case "legacy-shutdown" -> {
         // -N: shutting down on EOF is already the default (as in Ncat)
       }
@@ -366,6 +383,10 @@ public final class CliParser {
       case "ssl-ciphers" -> state.sslCiphers = splitList(value, "--ssl-ciphers");
       case "ssl-servername" -> state.sslServername = requireText(value, "--ssl-servername");
       case "ssl-alpn" -> state.sslAlpn = splitList(value, "--ssl-alpn");
+      case "jn-send" -> state.sendFile = requireText(value, "--jn-send");
+      case "jn-receive" -> state.receiveFile = requireText(value, "--jn-receive");
+      case "scan-threads" -> state.scanThreads = parseInt(value, "--jn-scan-threads", 1, 1024);
+      case "recv-limit" -> state.receiveLimit = parseInt(value, "-W/--recv-limit", 1, Integer.MAX_VALUE);
       default -> throw new IllegalStateException("Unhandled option " + key);
     }
   }

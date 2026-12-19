@@ -177,4 +177,36 @@ class JNetcatTest {
     assertEquals(1, result.code());
     assertTrue(result.err().contains("UDP"), result.err());
   }
+
+  @Test
+  void run_sendFileMissing_returnsError() {
+    Result result = run("--jn-send", "does-not-exist.bin", "127.0.0.1", "9000");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("Send file not found"), result.err());
+  }
+
+  @Test
+  void run_timestampWithoutHex_returnsConfigError() {
+    Result result = run("--jn-timestamp", "127.0.0.1", "80");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--jn-format hex"), result.err());
+  }
+
+  @Test
+  void run_tlsInfoWithoutSsl_returnsConfigError() {
+    Result result = run("--jn-tls-info", "127.0.0.1", "443");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("require --ssl"), result.err());
+  }
+
+  @Test
+  void run_recvLimitOnServer_returnsConfigError() {
+    Result result = run("-l", "-W", "5", "9000");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("TCP clients"), result.err());
+  }
 }

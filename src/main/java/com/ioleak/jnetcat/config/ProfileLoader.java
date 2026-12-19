@@ -31,7 +31,8 @@ public final class ProfileLoader {
           "quitAfterEof", "connectTimeout", "idleTimeout", "delay", "receiveBufferSize",
           "sendBufferSize", "broadcast", "ssl", "sslCert", "sslKey", "sslTrustfile", "sslVerify",
           "sslCiphers", "sslServername", "sslAlpn", "format", "outputFile", "hexDumpFile",
-          "appendOutput", "verbosity");
+          "appendOutput", "verbosity", "sendFile", "receiveFile", "timestamp", "sslInfo",
+          "scanThreads", "receiveLimit");
 
   private ProfileLoader() {
   }
@@ -110,6 +111,12 @@ public final class ProfileLoader {
     if (has(properties, "hexDumpFile")) { builder.hexDumpFile(Path.of(text(properties, "hexDumpFile", profileFile))); }
     if (has(properties, "appendOutput")) { builder.appendOutput(bool(properties, "appendOutput", profileFile)); }
     if (has(properties, "verbosity")) { builder.verbosity(integer(properties, "verbosity", profileFile)); }
+    if (has(properties, "sendFile")) { builder.sendFile(Path.of(text(properties, "sendFile", profileFile))); }
+    if (has(properties, "receiveFile")) { builder.receiveFile(Path.of(text(properties, "receiveFile", profileFile))); }
+    if (has(properties, "timestamp")) { builder.timestamp(bool(properties, "timestamp", profileFile)); }
+    if (has(properties, "sslInfo")) { builder.sslInfo(bool(properties, "sslInfo", profileFile)); }
+    if (has(properties, "scanThreads")) { builder.scanThreads(integer(properties, "scanThreads", profileFile)); }
+    if (has(properties, "receiveLimit")) { builder.receiveLimit(integer(properties, "receiveLimit", profileFile)); }
   }
 
   private static void applyAccess(Properties properties, RunConfig.Builder builder, Path profileFile) {

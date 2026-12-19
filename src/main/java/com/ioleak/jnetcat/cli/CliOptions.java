@@ -66,6 +66,12 @@ public record CliOptions(
         List<String> sslCiphers,
         String sslServername,
         List<String> sslAlpn,
+        String sendFile,
+        String receiveFile,
+        boolean timestamp,
+        boolean sslInfo,
+        Integer scanThreads,
+        Integer receiveLimit,
         List<String> positionals) {
 
   public CliOptions {
@@ -116,6 +122,12 @@ public record CliOptions(
     if (sslCiphers != null) { builder.sslCiphers(sslCiphers); }
     if (sslServername != null) { builder.sslServername(sslServername); }
     if (sslAlpn != null) { builder.sslAlpn(sslAlpn); }
+    if (sendFile != null) { builder.sendFile(Path.of(sendFile)); }
+    if (receiveFile != null) { builder.receiveFile(Path.of(receiveFile)); }
+    if (timestamp) { builder.timestamp(true); }
+    if (sslInfo) { builder.sslInfo(true); }
+    if (scanThreads != null) { builder.scanThreads(scanThreads); }
+    if (receiveLimit != null) { builder.receiveLimit(receiveLimit); }
 
     if (bindHost != null) {
       if (builder.mode() != Mode.SERVER) {

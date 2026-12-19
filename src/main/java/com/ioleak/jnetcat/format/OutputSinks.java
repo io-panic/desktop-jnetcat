@@ -18,9 +18,13 @@ public final class OutputSinks {
   }
 
   public static OutputSink create(OutputFormat format, OutputStream out) {
+    return create(format, out, false);
+  }
+
+  public static OutputSink create(OutputFormat format, OutputStream out, boolean timestamp) {
     return switch (format) {
       case RAW -> new RawOutput(out);
-      case HEX -> new HexOutput(out);
+      case HEX -> new HexOutput(out, timestamp);
       case SILENT -> new SilentOutput();
     };
   }
@@ -31,7 +35,7 @@ public final class OutputSinks {
    */
   public static OutputSink create(OutputOptions options, OutputStream stdout) throws IOException {
     List<OutputSink> sinks = new ArrayList<>();
-    sinks.add(create(options.format(), stdout));
+    sinks.add(create(options.format(), stdout, options.timestamp()));
 
     try {
       if (options.outputFile() != null) {

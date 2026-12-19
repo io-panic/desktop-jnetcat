@@ -13,6 +13,7 @@ import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,8 @@ import com.ioleak.jnetcat.core.handler.Handlers;
 import com.ioleak.jnetcat.core.handler.SocketHandler;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
+import com.ioleak.jnetcat.core.tls.TlsInfo;
+import com.ioleak.jnetcat.core.transfer.FileTransfer;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
@@ -224,12 +227,17 @@ public final class TcpServer implements NetworkTool {
           LOG.warn("TLS handshake failed with {}: {}", client.getRemoteSocketAddress(), ex.getMessage());
           return;
         }
+        if (config.tls().info()) {
+          TlsInfo.log(LOG, sslSocket);
+        }
       }
       int idleMs = config.timing().idleTimeoutMs();
       if (idleMs > 0) {
         client.setSoTimeout(idleMs);
       }
-      if (config.handler().hasExec()) {
+      if (config.transfer().isReceive()) {
+        receiveFile(client);
+      } else if (config.handler().hasExec()) {
         ProcessBridge.run(client, config, sink);
       } else if (config.io().readSocket()) {
         serve(connection);
@@ -247,6 +255,12 @@ public final class TcpServer implements NetworkTool {
       permits.release();
       LOG.info("Connection closed ({})", client.getRemoteSocketAddress());
     }
+  }
+
+  private void receiveFile(Socket client) throws IOException {
+    Path file = config.transfer().receiveFile();
+    FileTransfer.Result result = FileTransfer.receive(client.getInputStream(), file);
+    LOG.info("Received {} bytes into {} (sha256 {})", result.bytes(), file, result.sha256());
   }
 
   private void serve(ClientConnection connection) throws IOException {
@@ -288,7 +302,8 @@ public final class TcpServer implements NetworkTool {
   }
 
   private synchronized void startStdinPumpOnce() {
-    if (stdinPumpStarted || !config.io().readStdin() || config.handler().hasExec()) {
+    if (stdinPumpStarted || !config.io().readStdin() || config.handler().hasExec()
+            || config.transfer().isActive()) {
       return;
     }
     stdinPumpStarted = true;

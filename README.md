@@ -1,5 +1,7 @@
 # JNetcat
 
+[![verify](https://github.com/io-panic/desktop-jnetcat/actions/workflows/verify.yml/badge.svg)](https://github.com/io-panic/desktop-jnetcat/actions/workflows/verify.yml)
+
 > A network debugging tool (TCP/UDP client, server and port scanner), **Ncat compatible**, with a bundled minimal JRE.
 
 ```
@@ -36,6 +38,12 @@ jnc -u -i 800ms host 53                 UDP client with an 800 ms idle timeout
 jnc -l -k --ssl --ssl-cert server.crt --ssl-key server.key --jn-handler echo 8443
 jnc --ssl --ssl-trustfile server.crt localhost 8443
 jnc --ssl --ssl-noverify --ssl-servername www.example.com --ssl-alpn h2,http/1.1 host 443
+
+jnc -l --jn-receive report.bin 9001              receive a file (prints bytes + SHA-256)
+jnc --jn-send report.bin 127.0.0.1 9001          send a file (prints bytes + SHA-256)
+jnc --jn-timestamp --jn-format hex example.com 80  hexdump with time and delta per chunk
+jnc --ssl --jn-tls-info example.com 443          log protocol, cipher, ALPN and peer certificate
+jnc -zv --jn-scan-threads 32 192.168.1.10 1-1024 parallel port scan (results ordered by port)
 ```
 
 ### Options (netcat / Ncat compatible)
@@ -56,6 +64,7 @@ jnc --ssl --ssl-noverify --ssl-servername www.example.com --ssl-alpn h2,http/1.1
 | `-O`, `--send-buffer <n>` | TCP send buffer size in bytes |
 | `-b` | UDP: enable broadcast |
 | `-q <time>` | after EOF on stdin, wait `<time>` then quit (in listen mode: stops the server) |
+| `-W`, `--recv-limit <bytes>` | TCP client: stop reading after this many bytes (the last chunk is truncated, the connection is closed) |
 | `-N` | accepted for compatibility (shutdown on EOF is the default, like Ncat) |
 | `--no-shutdown` | do not close the sending side on EOF of stdin |
 | `--recv-only` | only receive data, never send anything |
@@ -94,6 +103,11 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | `--jn-quotes <file>` | quotes file for the quote server (default `conf/quotes.txt`, UDP only) |
 | `--jn-bind <address>` | address to bind to in listen mode (default: all interfaces) |
 | `-f`, `--jn-profile <file>` | load defaults from a `.properties` profile |
+| `--jn-send <file>` | client: send a file (TCP), print `Sent <n> bytes from <file> (sha256 …)` on stderr |
+| `--jn-receive <file>` | listen mode: write the received stream into a file (TCP), print bytes + SHA-256 |
+| `--jn-timestamp` | with `--jn-format hex`: prefix each chunk with `[HH:mm:ss.SSS +D.DDDs]` (time and delta since the previous chunk) |
+| `--jn-tls-info` | with `--ssl`: log protocol, cipher, ALPN and peer certificate (subject, issuer, validity, SAN, SHA-256) |
+| `--jn-scan-threads <n>` | with `-z`: concurrent scan connections, 1-1024 (default 16); results stay ordered by port |
 
 ## Output formats (`--jn-format`)
 
@@ -102,6 +116,12 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
   ```
   OUT 00000000  68 69 0A                                         hi.
   IN  00000000  68 69 0A                                         hi.
+  ```
+  With `--jn-timestamp` each chunk starts with `[HH:mm:ss.SSS +0.123s]` (wall clock time and delta since the previous chunk);
+  continuation lines of a multi-line chunk are indented so the columns stay aligned:
+  ```
+  [12:34:56.789 +0.000s] OUT 00000000  68 69 0A                                         hi.
+  [12:34:56.791 +0.002s] IN  00000000  68 69 0A                                         hi.
   ```
 * `silent`: no data output (logs still go to stderr).
 
@@ -136,6 +156,8 @@ added to the bundled runtime):
   with an explicit message;
 * `--ssl-servername` sets the SNI extension (and the name used for host name verification);
   `--ssl-alpn` sets the ALPN protocols;
+* `--ssl --jn-tls-info` logs the negotiated protocol, cipher, ALPN and the peer certificate
+  (subject, issuer, validity, SAN, SHA-256 fingerprint) on stderr;
 * TLS is TCP only; `-z --ssl` reports whether the TLS handshake succeeds.
 
 **TLS is not HTTP.** `--ssl` gives an encrypted TLS tunnel; it does not speak HTTP/2 or HTTP/1.1. On a
@@ -149,6 +171,19 @@ example.com {
   reverse_proxy 127.0.0.1:9000
 }
 ```
+
+## File transfer
+
+TCP only; the file is streamed (buffer 8 KiB, no resume) and the **SHA-256 is computed on the fly**:
+
+```
+jnc -l --jn-receive report.bin 9001        # listen, write the stream to report.bin, print bytes + sha256
+jnc --jn-send report.bin 127.0.0.1 9001    # connect, send the file (half-close), print bytes + sha256
+```
+
+Both sides log `Sent 1234 bytes from report.bin (sha256 …)` / `Received 1234 bytes into report.bin (sha256 …)`
+on stderr (stdout stays clean). With `-k`, each new connection rewrites the received file.
+Works over TLS (`--ssl`). Not available with `-e/-c`, `--jn-handler`, UDP or `-W`.
 
 ## Profile file (optional)
 
@@ -179,7 +214,8 @@ verbosity=0
 Other accepted fields: `exec`, `shExec`, `quotesFile`, `sourceAddress`, `sourcePort`, `quitAfterEof`,
 `outputFile`, `hexDumpFile`, `appendOutput`, `maxConnections`, `allow`, `deny`, `allowFile`, `denyFile`,
 `receiveBufferSize`, `sendBufferSize`, `broadcast`, `ssl`, `sslCert`, `sslKey`, `sslTrustfile`, `sslVerify`,
-`sslCiphers`, `sslServername`, `sslAlpn`.
+`sslCiphers`, `sslServername`, `sslAlpn`, `sendFile`, `receiveFile`, `timestamp`, `sslInfo`, `scanThreads`,
+`receiveLimit`.
 Lists (`ports`, `allow`, `deny`, `sslCiphers`, `sslAlpn`) are comma separated (`ports=80, 8000-8002`).
 Enum values are case insensitive; an unknown field, a blank value or an invalid value is a configuration error.
 
@@ -201,6 +237,8 @@ jnc -f conf/options.properties -w 2 127.0.0.1 10081     # CLI overrides the prof
 | Time values (`5`, `500ms`, `2m`, `1h`) | identical |
 | Grouped flags (`-zv`) and attached values (`-w5`) | identical |
 | `-p <port>` together with `-l` | accepted as listen port (GNU/busybox-style convenience) |
+| `-W <bytes>` | ⚠️ TCP client only, counts **bytes** (OpenBSD `-W` counts network packets) |
+| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads` | ✅ JNetcat extensions (no Ncat equivalent) |
 | `-N` | accepted, no-op (already the default) |
 | `-b` | GNU netcat flag: UDP broadcast (not an Ncat option) |
 | UDP scan (`-z -u`) | ⚠️ reports success unless sending failed (same caveat as `nc -uz`) |
@@ -211,6 +249,29 @@ jnc -f conf/options.properties -w 2 127.0.0.1 10081     # CLI overrides the prof
 | `--ssl-alpn` | ✅ JNetcat extension: comma separated ALPN protocols (`h2,http/1.1`) |
 | `-t/--telnet`, `-U/--unixsock`, `--sctp` | ❌ not supported (explicit error message) |
 | `--proxy*`, `-g/-G`, `-M/-T`, `--broker`, `--chat`, `--lua-exec` | ❌ not supported |
+
+## Recipes
+
+```
+# HTTP request by hand, with timing (time + delta per chunk)
+printf "GET / HTTP/1.0\r\nHost: example.com\r\n\r\n" | jnc --jn-format hex --jn-timestamp example.com 80
+
+# One-shot server: reply with a fixed payload to the first client
+printf "HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok" | jnc -l 8080
+
+# Banner grab: read at most 512 bytes, dump them raw to a file
+jnc -W 512 -o banner.bin example.com 25
+
+# Transfer a file and compare the SHA-256 printed on both sides
+jnc -l --jn-receive report.bin 9001
+jnc --jn-send report.bin 127.0.0.1 9001
+
+# Scan a port range with 32 concurrent connections
+jnc -zv --jn-scan-threads 32 192.168.1.10 1-1024
+
+# Inspect a TLS endpoint (protocol, cipher, ALPN, peer certificate)
+jnc --ssl --jn-tls-info -i 2s example.com 443
+```
 
 ## Build and distribution
 
@@ -267,5 +328,7 @@ src/main/dist/            files copied as-is to target/dist (jnc.bat, conf/)
   concurrent listen mode, access control, no global state, bundled minimal JRE generated by `jlink`
   (`java.base` only), zero runtime dependency, test suite without sleeps, fixed ports or test ordering.
   Jackson and Log4j were removed (profile read with `java.util.Properties`, logging is the `util.Log` facade).
+  v2.1 comfort pack: `--jn-send`/`--jn-receive` with SHA-256, `--jn-timestamp`, `--jn-tls-info`,
+  `--jn-scan-threads`, `-W` receive limit, GitHub Actions CI (Windows + Ubuntu).
 * `v1.0.0-RC5` and older are kept under the `v1-legacy` tag.
 
