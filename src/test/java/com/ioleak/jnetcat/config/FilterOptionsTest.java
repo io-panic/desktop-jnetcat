@@ -49,7 +49,39 @@ class FilterOptionsTest {
     assertFalse(options.hasOptions());
     assertFalse(options.isHash());
     assertFalse(options.isCodec());
+    assertFalse(options.isHexdump());
     assertTrue(options.inputs().isEmpty());
+  }
+
+  @Test
+  void hexdumpOption_isExclusiveWithHashAndCodecAndAcceptsOneInput() {
+    FilterOptions dump = new FilterOptions(null, null, null, false, true, List.of("a.bin"));
+    assertTrue(dump.hasOptions());
+    assertTrue(dump.isHexdump());
+    assertFalse(dump.isHash());
+    assertFalse(dump.isCodec());
+
+    FilterOptions noInput = new FilterOptions(null, null, null, false, true, null);
+    assertTrue(noInput.isHexdump());
+    assertTrue(noInput.inputs().isEmpty());
+
+    IllegalArgumentException withHash =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new FilterOptions(HashAlgorithm.MD5, null, null, false, true, List.of()));
+    assertTrue(withHash.getMessage().contains("--jn-hexdump"), withHash.getMessage());
+
+    IllegalArgumentException withCodec =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new FilterOptions(null, null, CodecFormat.HEX, false, true, List.of()));
+    assertTrue(withCodec.getMessage().contains("--jn-hexdump"), withCodec.getMessage());
+
+    IllegalArgumentException tooManyInputs =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new FilterOptions(null, null, null, false, true, List.of("a.bin", "b.bin")));
+    assertTrue(tooManyInputs.getMessage().contains("single input"), tooManyInputs.getMessage());
   }
 
   @Test

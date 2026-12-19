@@ -25,6 +25,7 @@ class FilterToolTest {
   private static final String SHA256_HELLO =
       "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
   private static final String MD5_HELLO = "5d41402abc4b2a76b9719d911017c592";
+  private static final String NL = System.lineSeparator();
 
   @TempDir Path tempDir;
 
@@ -67,6 +68,14 @@ class FilterToolTest {
     return RunConfig.builder()
         .mode(Mode.FILTER)
         .decodeFormat(format)
+        .filterInputs(List.of(inputs))
+        .build();
+  }
+
+  private static RunConfig hexdumpConfig(String... inputs) {
+    return RunConfig.builder()
+        .mode(Mode.FILTER)
+        .hexdump(true)
         .filterInputs(List.of(inputs))
         .build();
   }
@@ -296,5 +305,79 @@ class FilterToolTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> new FilterTool(client, new ByteArrayInputStream(new byte[0])));
+  }
+
+  @Test
+  void hexdump_file_printsAsciiLeftHexRight() throws IOException {
+    Path file = tempDir.resolve("a.bin");
+    Files.write(file, new byte[] {0x41, 0x42, 0x43});
+
+    Outcome outcome = run(hexdumpConfig(file.toString()), new byte[0]);
+
+    assertEquals(0, outcome.code());
+    assertEquals("00000000  |ABC             |  41 42 43" + NL, outcome.text());
+    assertEquals("", outcome.err());
+  }
+
+  @Test
+  void hexdump_stdin_continuesOffsetsAcrossLines() throws IOException {
+    byte[] data = new byte[20];
+    for (int index = 0; index < data.length; index++) {
+      data[index] = (byte) ('a' + index);
+    }
+
+    Outcome outcome = run(hexdumpConfig(), data);
+
+    assertEquals(0, outcome.code());
+    String[] lines = outcome.text().split("\\R");
+    assertEquals(2, lines.length);
+    assertEquals(
+        "00000000  |abcdefghijklmnop|  61 62 63 64 65 66 67 68 69 6A 6B 6C 6D 6E 6F 70", lines[0]);
+    assertEquals("00000010  |qrst            |  71 72 73 74", lines[1]);
+  }
+
+  @Test
+  void hexdump_emptyInput_printsNothing() throws IOException {
+    Outcome outcome = run(hexdumpConfig(), new byte[0]);
+
+    assertEquals(0, outcome.code());
+    assertEquals("", outcome.text());
+    assertEquals("", outcome.err());
+  }
+
+  @Test
+  void hexdump_outputFileWithAppend_writesOneDumpPerRun() throws IOException {
+    Path input = tempDir.resolve("in.bin");
+    Files.write(input, "hi".getBytes(StandardCharsets.US_ASCII));
+    Path outFile = tempDir.resolve("nested/dump.txt");
+    RunConfig first =
+        RunConfig.builder()
+            .mode(Mode.FILTER)
+            .hexdump(true)
+            .filterInputs(List.of(input.toString()))
+            .outputFile(outFile)
+            .build();
+    RunConfig append =
+        RunConfig.builder()
+            .mode(Mode.FILTER)
+            .hexdump(true)
+            .filterInputs(List.of(input.toString()))
+            .outputFile(outFile)
+            .appendOutput(true)
+            .build();
+
+    Outcome firstOutcome = run(first, new byte[0]);
+    Outcome appendOutcome = run(append, new byte[0]);
+
+    assertEquals(0, firstOutcome.code());
+    assertEquals(0, appendOutcome.code());
+    assertEquals("", firstOutcome.text());
+    String expected = "00000000  |hi              |  68 69" + NL;
+    assertEquals(expected + expected, Files.readString(outFile, StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void hexdump_missingFile_throws() {
+    assertThrows(IOException.class, () -> run(hexdumpConfig("nope.bin"), new byte[0]));
   }
 }

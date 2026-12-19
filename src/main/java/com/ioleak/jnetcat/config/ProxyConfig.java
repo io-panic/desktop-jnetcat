@@ -35,6 +35,20 @@ public record ProxyConfig(
     return new ProxyConfig(ProxyType.HTTP, null, null, null, null);
   }
 
+  /**
+   * Splits {@code --proxy-auth} / profile {@code proxyAuth} credentials ({@code user:password}) at
+   * the first colon; both parts must be non-empty.
+   *
+   * @throws IllegalArgumentException when the value is not of the form {@code user:password}
+   */
+  public static String[] parseAuth(String value) {
+    int colon = value == null ? -1 : value.indexOf(':');
+    if (colon <= 0 || colon == value.length() - 1) {
+      throw new IllegalArgumentException("expected user:password");
+    }
+    return new String[] {value.substring(0, colon), value.substring(colon + 1)};
+  }
+
   /** True when an outbound proxy is configured. */
   public boolean enabled() {
     return host != null && port != null;

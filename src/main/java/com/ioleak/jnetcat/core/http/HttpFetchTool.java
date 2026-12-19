@@ -25,9 +25,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.OpenOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -286,22 +284,8 @@ public final class HttpFetchTool {
         return;
       }
 
-      Path parent = outputFile.toAbsolutePath().getParent();
-      if (parent != null) {
-        Files.createDirectories(parent);
-      }
-      OpenOption[] openOptions =
-          config.output().append()
-              ? new OpenOption[] {
-                StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.WRITE
-              }
-              : new OpenOption[] {
-                StandardOpenOption.CREATE,
-                StandardOpenOption.TRUNCATE_EXISTING,
-                StandardOpenOption.WRITE
-              };
       long bytes;
-      try (OutputStream file = Files.newOutputStream(outputFile, openOptions)) {
+      try (OutputStream file = Io.openOutput(outputFile, config.output().append())) {
         if (head != null) {
           file.write(head.getBytes(StandardCharsets.ISO_8859_1));
         }

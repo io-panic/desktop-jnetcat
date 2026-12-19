@@ -1286,4 +1286,25 @@ class RunConfigTest {
     assertTrue(decode.filter().isCodec());
     assertTrue(decode.filter().decode());
   }
+
+  @Test
+  void build_filterMode_acceptsHexdumpWithoutPort() {
+    RunConfig hexdump =
+        RunConfig.builder().mode(Mode.FILTER).hexdump(true).filterInputs(List.of("a.bin")).build();
+
+    assertTrue(hexdump.isFilter());
+    assertTrue(hexdump.filter().isHexdump());
+    assertEquals(List.of("a.bin"), hexdump.filter().inputs());
+
+    IllegalArgumentException conflict =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.FILTER)
+                    .hexdump(true)
+                    .hashAlgorithm(HashAlgorithm.MD5)
+                    .build());
+    assertTrue(conflict.getMessage().contains("--jn-hexdump"), conflict.getMessage());
+  }
 }

@@ -158,25 +158,13 @@ public record RunConfig(
       if (scan.reverseDns() && !scan.nmap()) {
         throw new IllegalArgumentException("--jn-reverse-dns requires --jn-nmap");
       }
-      if (scan.reverseDns() && !endpoint.resolveDns()) {
-        throw new IllegalArgumentException("--jn-reverse-dns cannot be combined with -n/--nodns");
-      }
       if (scan.service() && protocol != Protocol.TCP) {
         throw new IllegalArgumentException("--jn-service is only supported over TCP");
-      }
-      if (scan.reportFormat() != null && scan.reportFile() == null) {
-        throw new IllegalArgumentException("--jn-report-format requires --jn-report <file>");
       }
     }
     if (mode == Mode.PING) {
       if (scan.nmap() || scan.service()) {
         throw new IllegalArgumentException("--jn-nmap/--jn-service cannot be used with --jn-ping");
-      }
-      if (scan.reverseDns() && !endpoint.resolveDns()) {
-        throw new IllegalArgumentException("--jn-reverse-dns cannot be combined with -n/--nodns");
-      }
-      if (scan.reportFormat() != null && scan.reportFile() == null) {
-        throw new IllegalArgumentException("--jn-report-format requires --jn-report <file>");
       }
       if (ping.hostTemplate() != null && !scan.targets().isEmpty()) {
         throw new IllegalArgumentException(
@@ -205,28 +193,33 @@ public record RunConfig(
         }
       }
     }
+    if (scan.reverseDns() && !endpoint.resolveDns()) {
+      throw new IllegalArgumentException("--jn-reverse-dns cannot be combined with -n/--nodns");
+    }
 
     if (mode == Mode.FILTER) {
-      if (filter.algorithm() == null && filter.codec() == null) {
+      if (filter.algorithm() == null && filter.codec() == null && !filter.hexdump()) {
         throw new IllegalArgumentException(
-            "filter mode requires --jn-hash <algorithm>, --jn-encode <format> or --jn-decode <format>");
+            "filter mode requires --jn-hash <algorithm>, --jn-encode <format>, --jn-decode"
+                + " <format> or --jn-hexdump");
       }
       if (protocol != Protocol.TCP) {
-        throw new IllegalArgumentException("--jn-hash/--jn-encode/--jn-decode do not use -u/--udp");
+        throw new IllegalArgumentException(
+            "--jn-hash/--jn-encode/--jn-decode/--jn-hexdump do not use -u/--udp");
       }
       if (tls.enabled()) {
         throw new IllegalArgumentException(
-            "--ssl is not supported with --jn-hash/--jn-encode/--jn-decode");
+            "--ssl is not supported with --jn-hash/--jn-encode/--jn-decode/--jn-hexdump");
       }
       if (proxy.enabled()) {
         throw new IllegalArgumentException(
-            "--proxy is not supported with --jn-hash/--jn-encode/--jn-decode");
+            "--proxy is not supported with --jn-hash/--jn-encode/--jn-decode/--jn-hexdump");
       }
     }
     if (mode != Mode.FILTER && filter.hasOptions()) {
       throw new IllegalArgumentException(
-          "hash and codec options (--jn-hash, --jn-hash-check, --jn-encode, --jn-decode) require "
-              + "--jn-hash, --jn-encode or --jn-decode");
+          "filter options (--jn-hash, --jn-hash-check, --jn-encode, --jn-decode, --jn-hexdump)"
+              + " require --jn-hash, --jn-encode, --jn-decode or --jn-hexdump");
     }
 
     if (!forward.specs().isEmpty() && mode != Mode.FORWARD) {
@@ -593,6 +586,7 @@ public record RunConfig(
     private String filterHashCheck;
     private CodecFormat filterEncode;
     private CodecFormat filterDecode;
+    private boolean filterHexdump;
     private List<String> filterInputs;
     private List<ForwardSpec> forwards;
     private ProxyType proxyType;
@@ -973,6 +967,11 @@ public record RunConfig(
       return this;
     }
 
+    public Builder hexdump(boolean v) {
+      this.filterHexdump = v;
+      return this;
+    }
+
     public Builder filterInputs(List<String> v) {
       this.filterInputs = v == null ? null : List.copyOf(v);
       return this;
@@ -1086,7 +1085,8 @@ public record RunConfig(
       }
       CodecFormat codec = filterEncode != null ? filterEncode : filterDecode;
       boolean decode = filterDecode != null;
-      return new FilterOptions(filterHash, filterHashCheck, codec, decode, filterInputs);
+      return new FilterOptions(
+          filterHash, filterHashCheck, codec, decode, filterHexdump, filterInputs);
     }
   }
 }

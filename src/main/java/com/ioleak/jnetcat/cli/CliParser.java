@@ -8,6 +8,7 @@ import com.ioleak.jnetcat.config.HashAlgorithm;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.PingOptions;
 import com.ioleak.jnetcat.config.Protocol;
+import com.ioleak.jnetcat.config.ProxyConfig;
 import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
@@ -79,6 +80,7 @@ public final class CliParser {
     flag("--jn-nmap", "jn-nmap");
     flag("--jn-service", "jn-service");
     flag("--jn-ping", "jn-ping");
+    flag("--jn-hexdump", "hexdump");
     flag("--jn-ping-icmp", "ping-icmp");
     flag("--jn-ping-loop", "ping-loop");
     flag("--jn-ping-stop-on-up", "ping-stop-on-up");
@@ -270,6 +272,7 @@ public final class CliParser {
     String hashCheck;
     CodecFormat encodeFormat;
     CodecFormat decodeFormat;
+    boolean hexdump;
     List<ForwardSpec> forwards = new ArrayList<>();
     Integer proxyServerPort;
     String proxyHost;
@@ -478,7 +481,8 @@ public final class CliParser {
         state.hashAlgorithm,
         state.hashCheck,
         state.encodeFormat,
-        state.decodeFormat);
+        state.decodeFormat,
+        state.hexdump);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -528,6 +532,10 @@ public final class CliParser {
         state.service = true;
       }
       case "jn-ping" -> setMode(state, Mode.PING, "--jn-ping");
+      case "hexdump" -> {
+        setMode(state, Mode.FILTER, "--jn-hexdump");
+        state.hexdump = true;
+      }
       case "ping-icmp" -> state.pingIcmp = true;
       case "ping-loop" -> state.pingLoop = true;
       case "ping-stop-on-up" -> state.pingStopOnUp = true;
@@ -630,7 +638,10 @@ public final class CliParser {
         setMode(state, Mode.FILTER, "--jn-hash");
         state.hashAlgorithm = parseHashAlgorithm(value);
       }
-      case "hash-check" -> state.hashCheck = requireText(value, "--jn-hash-check");
+      case "hash-check" -> {
+        setMode(state, Mode.FILTER, "--jn-hash-check");
+        state.hashCheck = requireText(value, "--jn-hash-check");
+      }
       case "encode-format" -> {
         setMode(state, Mode.FILTER, "--jn-encode");
         state.encodeFormat = parseCodecFormat(value);
@@ -761,16 +772,11 @@ public final class CliParser {
   }
 
   private static ReportFormat parseReportFormat(String value) {
-    return switch (value.trim().toLowerCase(Locale.ROOT)) {
-      case "text", "txt" -> ReportFormat.TEXT;
-      case "json" -> ReportFormat.JSON;
-      case "csv" -> ReportFormat.CSV;
-      default ->
-          throw new CliException(
-              "Invalid format for --jn-report-format: '"
-                  + value
-                  + "' (expected text, json or csv)");
-    };
+    try {
+      return ReportFormat.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException("Invalid format for --jn-report-format: " + ex.getMessage());
+    }
   }
 
   private static HashAlgorithm parseHashAlgorithm(String value) {
@@ -790,48 +796,35 @@ public final class CliParser {
   }
 
   private static ProxyType parseProxyType(String value) {
-    return switch (value.trim().toLowerCase(Locale.ROOT)) {
-      case "http" -> ProxyType.HTTP;
-      case "socks5" -> ProxyType.SOCKS5;
-      case "socks4" ->
-          throw new CliException(
-              "SOCKS4 proxies are not supported by JNetcat (use http or socks5)");
-      default ->
-          throw new CliException(
-              "Invalid value for --proxy-type: '" + value + "' (expected http or socks5)");
-    };
+    try {
+      return ProxyType.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException("Invalid value for --proxy-type: " + ex.getMessage());
+    }
   }
 
   private static String[] parseProxyAuth(String value) {
-    int colon = value.indexOf(':');
-    if (colon <= 0 || colon == value.length() - 1) {
-      throw new CliException("Invalid value for --proxy-auth: expected user:password");
+    try {
+      return ProxyConfig.parseAuth(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException("Invalid value for --proxy-auth: " + ex.getMessage());
     }
-    return new String[] {value.substring(0, colon), value.substring(colon + 1)};
   }
 
   private static OutputFormat parseFormat(String value) {
     try {
-      return OutputFormat.valueOf(value.trim().toUpperCase(Locale.ROOT));
+      return OutputFormat.parse(value);
     } catch (IllegalArgumentException ex) {
-      throw new CliException(
-          "Invalid format for --jn-format: '" + value + "' (expected raw, hex or silent)");
+      throw new CliException("Invalid format for --jn-format: " + ex.getMessage());
     }
   }
 
   private static ServerKind parseHandler(String value) {
-    return switch (value.trim().toLowerCase(Locale.ROOT)) {
-      case "basic" -> ServerKind.BASIC;
-      case "echo" -> ServerKind.ECHO;
-      case "quote" -> ServerKind.QUOTE;
-      case "shell", "exec" -> ServerKind.SHELL;
-      case "http", "web" -> ServerKind.HTTP;
-      default ->
-          throw new CliException(
-              "Invalid handler for --jn-handler: '"
-                  + value
-                  + "' (expected basic, echo, quote, shell or http)");
-    };
+    try {
+      return ServerKind.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException("Invalid handler for --jn-handler: " + ex.getMessage());
+    }
   }
 
   private static CliException unsupportedOrUnknown(String name) {

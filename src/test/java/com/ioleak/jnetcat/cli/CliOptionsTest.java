@@ -534,9 +534,11 @@ class CliOptionsTest {
 
   @Test
   void apply_reportFormatWithoutReport_throws() {
-    CliOptions options = parser.parse(new String[] {"-z", "--jn-report-format", "csv", "h", "80"});
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("-z", "--jn-report-format", "csv", "h", "80"));
 
-    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
     assertTrue(ex.getMessage().contains("--jn-report"), ex.getMessage());
   }
 
@@ -583,15 +585,17 @@ class CliOptionsTest {
 
   @Test
   void apply_reverseDnsValidation_throws() {
-    CliOptions withoutNmap = parser.parse(new String[] {"-z", "--jn-reverse-dns", "h", "80"});
-    CliException noNmap =
-        assertThrows(CliException.class, () -> withoutNmap.applyTo(RunConfig.builder()));
+    IllegalArgumentException noNmap =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("-z", "--jn-reverse-dns", "h", "80"));
     assertTrue(noNmap.getMessage().contains("--jn-nmap"), noNmap.getMessage());
 
-    CliOptions nodns = parser.parse(new String[] {"-n", "--jn-nmap", "--jn-reverse-dns", "h"});
-    CliException nodnsEx =
-        assertThrows(CliException.class, () -> nodns.applyTo(RunConfig.builder()));
-    assertTrue(nodnsEx.getMessage().contains("-n/--nodns"), nodnsEx.getMessage());
+    IllegalArgumentException nodns =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("-n", "--jn-nmap", "--jn-reverse-dns", "h"));
+    assertTrue(nodns.getMessage().contains("-n/--nodns"), nodns.getMessage());
   }
 
   @Test
@@ -869,11 +873,10 @@ class CliOptionsTest {
 
   @Test
   void apply_pingIcmpWithPorts_throws() {
-    CliOptions options =
-        parser.parse(
-            new String[] {"--jn-ping", "--jn-ping-icmp", "--jn-ports", "443", "h.example"});
-
-    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-ping", "--jn-ping-icmp", "--jn-ports", "443", "h.example"));
 
     assertTrue(ex.getMessage().contains("--jn-ports"), ex.getMessage());
     assertTrue(ex.getMessage().contains("--jn-ping-icmp"), ex.getMessage());
@@ -986,11 +989,53 @@ class CliOptionsTest {
 
   @Test
   void apply_hashCheckAlone_throws() {
-    CliOptions options = parser.parse(new String[] {"--jn-hash-check", "abcd", "a.bin"});
-
-    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-hash-check", "abcd", "a.bin"));
 
     assertTrue(ex.getMessage().contains("--jn-hash-check requires --jn-hash"), ex.getMessage());
+  }
+
+  @Test
+  void apply_hexdump_mapsModeAndInputs() {
+    RunConfig config = parseToConfig("--jn-hexdump", "dump.bin");
+
+    assertEquals(Mode.FILTER, config.mode());
+    assertTrue(config.filter().isHexdump());
+    assertFalse(config.filter().isHash());
+    assertFalse(config.filter().isCodec());
+    assertEquals(List.of("dump.bin"), config.filter().inputs());
+  }
+
+  @Test
+  void apply_hexdumpConflicts_throwAtBuild() {
+    IllegalArgumentException withHash =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-hexdump", "--jn-hash", "md5", "a.bin"));
+    assertTrue(withHash.getMessage().contains("--jn-hexdump"), withHash.getMessage());
+
+    IllegalArgumentException withEncode =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-hexdump", "--jn-encode", "hex", "a.bin"));
+    assertTrue(withEncode.getMessage().contains("--jn-hexdump"), withEncode.getMessage());
+
+    IllegalArgumentException singleInput =
+        assertThrows(
+            IllegalArgumentException.class, () -> parseToConfig("--jn-hexdump", "a.bin", "b.bin"));
+    assertTrue(singleInput.getMessage().contains("single input"), singleInput.getMessage());
+  }
+
+  @Test
+  void apply_hexdumpWithNetworkOption_throws() {
+    CliOptions udp = parser.parse(new String[] {"--jn-hexdump", "-u", "a.bin"});
+
+    CliException ex = assertThrows(CliException.class, () -> udp.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("-u/--udp"), ex.getMessage());
+    assertTrue(ex.getMessage().contains("--jn-hexdump"), ex.getMessage());
   }
 
   @Test

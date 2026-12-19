@@ -4,10 +4,6 @@ import com.ioleak.jnetcat.config.OutputOptions;
 import com.ioleak.jnetcat.util.Io;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.OpenOption;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -37,11 +33,11 @@ public final class OutputSinks {
 
     try {
       if (options.outputFile() != null) {
-        OutputStream stream = open(options.outputFile(), options.append());
+        OutputStream stream = Io.openOutput(options.outputFile(), options.append());
         sinks.add(new ClosingOutput(new RawOutput(stream, true), stream));
       }
       if (options.hexDumpFile() != null) {
-        OutputStream stream = open(options.hexDumpFile(), options.append());
+        OutputStream stream = Io.openOutput(options.hexDumpFile(), options.append());
         sinks.add(new ClosingOutput(new HexOutput(stream), stream));
       }
     } catch (IOException ex) {
@@ -52,25 +48,5 @@ public final class OutputSinks {
     }
 
     return sinks.size() == 1 ? sinks.get(0) : new CompositeSink(sinks);
-  }
-
-  private static OutputStream open(Path path, boolean append) throws IOException {
-    Path parent = path.toAbsolutePath().getParent();
-    if (parent != null) {
-      Files.createDirectories(parent);
-    }
-
-    OpenOption[] options =
-        append
-            ? new OpenOption[] {
-              StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.WRITE
-            }
-            : new OpenOption[] {
-              StandardOpenOption.CREATE,
-              StandardOpenOption.TRUNCATE_EXISTING,
-              StandardOpenOption.WRITE
-            };
-
-    return Files.newOutputStream(path, options);
   }
 }

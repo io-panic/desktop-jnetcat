@@ -1,11 +1,11 @@
 package com.ioleak.jnetcat.core.transfer;
 
+import com.ioleak.jnetcat.util.Io;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
@@ -49,20 +49,10 @@ public final class FileTransfer {
       throw new IOException("Receive file is not set");
     }
 
-    Path parent = file.toAbsolutePath().getParent();
-    if (parent != null) {
-      Files.createDirectories(parent);
-    }
-
     MessageDigest digest = sha256();
     long total = 0;
 
-    try (OutputStream out =
-        Files.newOutputStream(
-            file,
-            StandardOpenOption.CREATE,
-            StandardOpenOption.TRUNCATE_EXISTING,
-            StandardOpenOption.WRITE)) {
+    try (OutputStream out = Io.openOutput(file, false)) {
       byte[] buffer = new byte[BUFFER_SIZE];
       int read;
       while ((read = in.read(buffer)) != -1) {

@@ -777,4 +777,28 @@ class CliParserTest {
     assertThrows(
         CliException.class, () -> parser.parse(new String[] {"--jn-encode", "hex", "-z", "h"}));
   }
+
+  @Test
+  void parse_hexdump_setsFilterModeAndKeepsPositionals() {
+    CliOptions options = parser.parse(new String[] {"--jn-hexdump", "a.bin"});
+
+    assertEquals(Mode.FILTER, options.mode());
+    assertTrue(options.hexdump());
+    assertNull(options.hashAlgorithm());
+    assertNull(options.encodeFormat());
+    assertEquals(List.of("a.bin"), options.positionals());
+
+    CliOptions stdin = parser.parse(new String[] {"--jn-hexdump"});
+    assertEquals(Mode.FILTER, stdin.mode());
+    assertTrue(stdin.hexdump());
+    assertTrue(stdin.positionals().isEmpty());
+  }
+
+  @Test
+  void parse_hashCheckAlone_selectsFilterMode() {
+    CliOptions options = parser.parse(new String[] {"--jn-hash-check", "abcd", "a.bin"});
+
+    assertEquals(Mode.FILTER, options.mode());
+    assertEquals("abcd", options.hashCheck());
+  }
 }

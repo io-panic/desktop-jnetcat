@@ -686,4 +686,41 @@ class JNetcatTest {
     assertTrue(result.err().contains("not supported"), result.err());
     assertTrue(result.err().contains("-s/--source"), result.err());
   }
+
+  @Test
+  void run_hexdumpFile_printsAsciiLeftHexRight(@TempDir Path dir) throws Exception {
+    Path file = dir.resolve("data.bin");
+    Files.write(file, new byte[] {0x41, 0x42, 0x43});
+
+    Result result = run("--jn-hexdump", file.toString());
+
+    assertEquals(0, result.code(), result.err());
+    assertEquals("00000000  |ABC             |  41 42 43" + System.lineSeparator(), result.out());
+    assertEquals("", result.err());
+  }
+
+  @Test
+  void run_hexdumpStdin_printsHexdump() {
+    Result result = runWithStdin("hi", "--jn-hexdump");
+
+    assertEquals(0, result.code(), result.err());
+    assertEquals("00000000  |hi              |  68 69" + System.lineSeparator(), result.out());
+  }
+
+  @Test
+  void run_hexdumpMissingFile_returnsConfigError() {
+    Result result = run("--jn-hexdump", "does-not-exist.bin");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("File not found"), result.err());
+  }
+
+  @Test
+  void run_hexdumpWithFormatOption_returnsUsageError() {
+    Result result = run("--jn-hexdump", "--jn-format", "hex", "a.bin");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("not supported"), result.err());
+    assertTrue(result.err().contains("--jn-format"), result.err());
+  }
 }

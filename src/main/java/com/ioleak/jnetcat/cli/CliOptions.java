@@ -123,7 +123,8 @@ public record CliOptions(
     HashAlgorithm hashAlgorithm,
     String hashCheck,
     CodecFormat encodeFormat,
-    CodecFormat decodeFormat) {
+    CodecFormat decodeFormat,
+    boolean hexdump) {
 
   private static final int DEFAULT_NMAP_TOP_PORTS = 100;
 
@@ -346,6 +347,9 @@ public record CliOptions(
     if (decodeFormat != null) {
       builder.decodeFormat(decodeFormat);
     }
+    if (hexdump) {
+      builder.hexdump(true);
+    }
     if (!forwards.isEmpty()) {
       builder.forwards(forwards);
     }
@@ -376,17 +380,8 @@ public record CliOptions(
 
     Mode effectiveMode = builder.mode();
     boolean pingMode = effectiveMode == Mode.PING;
-    if (reverseDns) {
-      if (!builder.isScanNmap() && !pingMode) {
-        throw new CliException("--jn-reverse-dns requires --jn-nmap or --jn-ping");
-      }
-      if (Boolean.TRUE.equals(nodns)) {
-        throw new CliException("--jn-reverse-dns cannot be combined with -n/--nodns");
-      }
-    }
     validateScanOptions(effectiveMode);
-    validatePingOptions(builder, effectiveMode);
-    validateFilterOptions(effectiveMode);
+    validatePingOptions(effectiveMode);
     validateProxyOptions(builder, effectiveMode);
     if (effectiveMode == Mode.HTTP_CLIENT) {
       applyHttpClientOptions(builder);
@@ -400,9 +395,6 @@ public record CliOptions(
     if ((exclude != null || targetFile != null) && !(nmapMode || pingMode)) {
       throw new CliException(
           "Options --jn-exclude and --jn-target-file require --jn-nmap or --jn-ping");
-    }
-    if (reportFormat != null && reportFile == null) {
-      throw new CliException("--jn-report-format requires --jn-report <file>");
     }
     if (portsSpec != null && topPorts != null) {
       throw new CliException("Options --jn-ports and --jn-top-ports are mutually exclusive");
@@ -462,7 +454,7 @@ public record CliOptions(
     }
   }
 
-  private void validatePingOptions(RunConfig.Builder builder, Mode effectiveMode) {
+  private void validatePingOptions(Mode effectiveMode) {
     if (effectiveMode != Mode.PING) {
       List<String> pingOnly = new ArrayList<>();
       if (pingCount != null) {
@@ -501,49 +493,23 @@ public record CliOptions(
       }
       return;
     }
-    if (nmap || service) {
-      throw new CliException("--jn-nmap/--jn-service cannot be used with --jn-ping");
-    }
     if (topPorts != null) {
       throw new CliException(
           "--jn-top-ports cannot be used with --jn-ping (use --jn-ports <port>)");
     }
-    if (builder.pingIcmp() && portsSpec != null) {
-      throw new CliException("--jn-ports is not used with --jn-ping-icmp (ICMP has no port)");
-    }
-  }
-
-  private void validateFilterOptions(Mode effectiveMode) {
-    if (effectiveMode == Mode.FILTER) {
-      return;
-    }
-    if (hashCheck != null) {
-      throw new CliException("--jn-hash-check requires --jn-hash <algorithm>");
-    }
-    List<String> filterOnly = new ArrayList<>();
-    if (hashAlgorithm != null) {
-      filterOnly.add("--jn-hash");
-    }
-    if (encodeFormat != null) {
-      filterOnly.add("--jn-encode");
-    }
-    if (decodeFormat != null) {
-      filterOnly.add("--jn-decode");
-    }
-    if (!filterOnly.isEmpty()) {
-      throw new CliException(
-          "Options "
-              + String.join(", ", filterOnly)
-              + " require --jn-hash, --jn-encode or --jn-decode");
-    }
   }
 
   private void applyFilterOptions(RunConfig.Builder builder) {
-    rejectUnsupportedFilterOptions();
+    rejectUnsupportedOptions(false);
     builder.filterInputs(positionals);
   }
 
-  private void rejectUnsupportedFilterOptions() {
+  /**
+   * Rejects the options that do not apply to the local modes ({@code --jn-hexdump}, the filter
+   * modes) and to {@code --jn-curl}. Network options shared by both are listed once; the options
+   * that are valid for {@code --jn-curl} are only rejected in filter mode.
+   */
+  private void rejectUnsupportedOptions(boolean httpMode) {
     List<String> unsupported = new ArrayList<>();
     if (protocol == Protocol.UDP) {
       unsupported.add("-u/--udp");
@@ -576,7 +542,7 @@ public record CliOptions(
       unsupported.add("-p/--source-port");
     }
     if (idleTimeout != null) {
-      unsupported.add("-i/--idle-timeout");
+      unsupported.add(httpMode ? "-i/--idle-timeout (use --timeout)" : "-i/--idle-timeout");
     }
     if (delay != null) {
       unsupported.add("-d/--delay");
@@ -621,7 +587,7 @@ public record CliOptions(
       unsupported.add("--deny/--denyfile");
     }
     if (ssl) {
-      unsupported.add("--ssl");
+      unsupported.add(httpMode ? "--ssl (TLS is selected by an https:// URL)" : "--ssl");
     }
     if (sslServername != null) {
       unsupported.add("--ssl-servername");
@@ -644,32 +610,39 @@ public record CliOptions(
     if (receiveLimit != null) {
       unsupported.add("-W/--recv-limit");
     }
-    if (proxyHost != null) {
-      unsupported.add("--proxy");
-    }
-    if (proxyType != null) {
-      unsupported.add("--proxy-type");
-    }
-    if (proxyUsername != null) {
-      unsupported.add("--proxy-auth");
-    }
-    if (proxyServerPort != null) {
-      unsupported.add("--jn-proxy-server");
-    }
-    if (!forwards.isEmpty()) {
-      unsupported.add("--jn-forward");
-    }
-    if (httpMethod != null || httpData != null || httpHeaders != null) {
-      unsupported.add("-X/--data/-H");
-    }
-    if (httpTimeout != null) {
-      unsupported.add("--timeout");
+    if (!httpMode) {
+      if (proxyHost != null) {
+        unsupported.add("--proxy");
+      }
+      if (proxyType != null) {
+        unsupported.add("--proxy-type");
+      }
+      if (proxyUsername != null) {
+        unsupported.add("--proxy-auth");
+      }
+      if (proxyServerPort != null) {
+        unsupported.add("--jn-proxy-server");
+      }
+      if (!forwards.isEmpty()) {
+        unsupported.add("--jn-forward");
+      }
+      if (httpMethod != null || httpData != null || httpHeaders != null) {
+        unsupported.add("-X/--data/-H");
+      }
+      if (httpTimeout != null) {
+        unsupported.add("--timeout");
+      }
     }
     if (!unsupported.isEmpty()) {
+      String context = httpMode ? "--jn-curl" : "--jn-hash/--jn-encode/--jn-decode/--jn-hexdump";
       throw new CliException(
-          "Options "
-              + String.join(", ", unsupported)
-              + " are not supported with --jn-hash/--jn-encode/--jn-decode");
+          "Options " + String.join(", ", unsupported) + " are not supported with " + context);
+    }
+    if (httpMode && proxyType != null && proxyType != ProxyType.HTTP) {
+      throw new CliException(
+          "--proxy-type "
+              + proxyType.name().toLowerCase(Locale.ROOT)
+              + " is not supported with --jn-curl (HTTP proxy only)");
     }
   }
 
@@ -693,7 +666,7 @@ public record CliOptions(
   }
 
   private void applyHttpClientOptions(RunConfig.Builder builder) {
-    rejectUnsupportedHttpOptions();
+    rejectUnsupportedOptions(true);
     if (positionals.isEmpty()) {
       throw new CliException(
           "HTTP request mode requires a URL (e.g. jnc --jn-curl http://host/path)");
@@ -735,119 +708,6 @@ public record CliOptions(
               httpTimeout));
     } catch (IllegalArgumentException ex) {
       throw new CliException(ex.getMessage());
-    }
-  }
-
-  private void rejectUnsupportedHttpOptions() {
-    List<String> unsupported = new ArrayList<>();
-    if (protocol == Protocol.UDP) {
-      unsupported.add("-u/--udp");
-    }
-    if (family != null) {
-      unsupported.add("-4/-6");
-    }
-    if (Boolean.TRUE.equals(nodns)) {
-      unsupported.add("-n/--nodns");
-    }
-    if (Boolean.TRUE.equals(keepOpen)) {
-      unsupported.add("-k/--keep-open");
-    }
-    if (Boolean.TRUE.equals(noShutdown)) {
-      unsupported.add("--no-shutdown");
-    }
-    if (Boolean.TRUE.equals(recvOnly)) {
-      unsupported.add("--recv-only");
-    }
-    if (Boolean.TRUE.equals(sendOnly)) {
-      unsupported.add("--send-only");
-    }
-    if (Boolean.TRUE.equals(crlf)) {
-      unsupported.add("-C/--crlf");
-    }
-    if (source != null) {
-      unsupported.add("-s/--source");
-    }
-    if (sourcePort != null) {
-      unsupported.add("-p/--source-port");
-    }
-    if (idleTimeout != null) {
-      unsupported.add("-i/--idle-timeout (use --timeout)");
-    }
-    if (delay != null) {
-      unsupported.add("-d/--delay");
-    }
-    if (quitAfterEof != null) {
-      unsupported.add("-q");
-    }
-    if (execMode != null) {
-      unsupported.add("-e/-c");
-    }
-    if (hexDumpFile != null) {
-      unsupported.add("-x/--hex-dump");
-    }
-    if (outputFormat != null) {
-      unsupported.add("--jn-format");
-    }
-    if (handlerKind != null) {
-      unsupported.add("--jn-handler");
-    }
-    if (quotesFile != null) {
-      unsupported.add("--jn-quotes");
-    }
-    if (httpRoot != null) {
-      unsupported.add("--jn-root");
-    }
-    if (maxConnections != null) {
-      unsupported.add("-m/--max-conns");
-    }
-    if (receiveBufferSize != null) {
-      unsupported.add("-I/--receive-buffer");
-    }
-    if (sendBufferSize != null) {
-      unsupported.add("-O/--send-buffer");
-    }
-    if (broadcast) {
-      unsupported.add("-b");
-    }
-    if (allow != null || allowFile != null) {
-      unsupported.add("--allow/--allowfile");
-    }
-    if (deny != null || denyFile != null) {
-      unsupported.add("--deny/--denyfile");
-    }
-    if (ssl) {
-      unsupported.add("--ssl (TLS is selected by an https:// URL)");
-    }
-    if (sslServername != null) {
-      unsupported.add("--ssl-servername");
-    }
-    if (sslAlpn != null) {
-      unsupported.add("--ssl-alpn");
-    }
-    if (sendFile != null) {
-      unsupported.add("--jn-send");
-    }
-    if (receiveFile != null) {
-      unsupported.add("--jn-receive");
-    }
-    if (timestamp) {
-      unsupported.add("--jn-timestamp");
-    }
-    if (sslInfo) {
-      unsupported.add("--jn-tls-info");
-    }
-    if (receiveLimit != null) {
-      unsupported.add("-W/--recv-limit");
-    }
-    if (!unsupported.isEmpty()) {
-      throw new CliException(
-          "Options " + String.join(", ", unsupported) + " are not supported with --jn-curl");
-    }
-    if (proxyType != null && proxyType != ProxyType.HTTP) {
-      throw new CliException(
-          "--proxy-type "
-              + proxyType.name().toLowerCase(Locale.ROOT)
-              + " is not supported with --jn-curl (HTTP proxy only)");
     }
   }
 
@@ -957,18 +817,13 @@ public record CliOptions(
 
   private boolean applyMultiTargets(
       RunConfig.Builder builder, List<String> positionals, boolean pingMode) {
-    if (pingMode) {
-      if (builder.isScanNmap()) {
-        throw new CliException("--jn-nmap/--jn-service cannot be used with --jn-ping");
+    if (pingMode && builder.pingTemplate() != null) {
+      if (!positionals.isEmpty() || targetFile != null) {
+        throw new CliException(
+            "Options --jn-ping-template/--jn-ping-range cannot be combined with positional "
+                + "targets or --jn-target-file");
       }
-      if (builder.pingTemplate() != null) {
-        if (!positionals.isEmpty() || targetFile != null) {
-          throw new CliException(
-              "Options --jn-ping-template/--jn-ping-range cannot be combined with positional "
-                  + "targets or --jn-target-file");
-        }
-        return false;
-      }
+      return false;
     }
     for (String positional : positionals) {
       if (positional.matches("[0-9,\\-]+")) {
@@ -1018,10 +873,6 @@ public record CliOptions(
         throw new CliException(ex.getMessage());
       }
     } else if (topPorts != null) {
-      if (pingMode) {
-        throw new CliException(
-            "--jn-top-ports cannot be used with --jn-ping (use --jn-ports <port>)");
-      }
       builder.ports(topPortList(topPorts));
     } else if (nmapMode && !builder.hasPorts()) {
       builder.ports(topPortList(DEFAULT_NMAP_TOP_PORTS));

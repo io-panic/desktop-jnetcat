@@ -4,6 +4,8 @@ import com.ioleak.jnetcat.config.CodecFormat;
 import com.ioleak.jnetcat.config.FilterOptions;
 import com.ioleak.jnetcat.config.HashAlgorithm;
 import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.format.HexDump;
+import com.ioleak.jnetcat.util.Io;
 import com.ioleak.jnetcat.util.Log;
 import java.io.FilterInputStream;
 import java.io.FilterOutputStream;
@@ -14,7 +16,6 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
@@ -22,7 +23,8 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * Local stream filters for {@code --jn-hash} and {@code --jn-encode}/{@code --jn-decode}.
+ * Local stream filters for {@code --jn-hash}, {@code --jn-encode}/{@code --jn-decode} and {@code
+ * --jn-hexdump}.
  *
  * <p>Hash: every input (positional files, {@code -} or none = stdin) is streamed through a {@code
  * MessageDigest} and printed as {@code <hex> <name>} (sha256sum format, lower case, no colons).
@@ -34,10 +36,15 @@ import java.util.List;
  * --append-output} appends). Base64 and Base64URL are streamed through the JDK encoders; decoding
  * ignores white space (wrapped base64 is accepted), hex decoding ignores white space and {@code :}
  * separators. Invalid input is reported as an error (exit code 1).
+ *
+ * <p>Hexdump: one input (file or stdin) is streamed by 16-byte lines formatted by {@link HexDump}
+ * (offset, ASCII column on the left, hex bytes on the right) to stdout or {@code -o <file>} (ASCII
+ * only, so the output is binary safe and line endings follow the platform).
  */
 public final class FilterTool {
 
   private static final int BUFFER_SIZE = 8192;
+  private static final int FLUSH_THRESHOLD = 64 * 1024;
   private static final Log LOG = Log.of(FilterTool.class);
 
   private final RunConfig config;
@@ -46,7 +53,8 @@ public final class FilterTool {
   public FilterTool(RunConfig config, InputStream stdin) {
     if (!config.isFilter()) {
       throw new IllegalArgumentException(
-          "FilterTool requires a filter configuration (--jn-hash, --jn-encode or --jn-decode)");
+          "FilterTool requires a filter configuration (--jn-hash, --jn-encode, --jn-decode or"
+              + " --jn-hexdump)");
     }
     this.config = config;
     this.stdin = stdin == null ? InputStream.nullInputStream() : stdin;
@@ -61,6 +69,9 @@ public final class FilterTool {
       int code;
       if (filter.isHash()) {
         code = hash(filter, target, err);
+      } else if (filter.isHexdump()) {
+        hexdump(filter, target);
+        code = 0;
       } else {
         codec(filter, target);
         code = 0;
@@ -75,22 +86,7 @@ public final class FilterTool {
   }
 
   private OutputStream openOutput(PrintStream out, Path file) throws IOException {
-    if (file == null) {
-      return out;
-    }
-    Path parent = file.toAbsolutePath().getParent();
-    if (parent != null) {
-      Files.createDirectories(parent);
-    }
-    if (config.output().append()) {
-      return Files.newOutputStream(
-          file, StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.WRITE);
-    }
-    return Files.newOutputStream(
-        file,
-        StandardOpenOption.CREATE,
-        StandardOpenOption.TRUNCATE_EXISTING,
-        StandardOpenOption.WRITE);
+    return file == null ? out : Io.openOutput(file, config.output().append());
   }
 
   private int hash(FilterOptions filter, OutputStream out, PrintStream err) throws IOException {
@@ -175,6 +171,46 @@ public final class FilterTool {
         encode(format, in, out);
       }
     }
+  }
+
+  private void hexdump(FilterOptions filter, OutputStream out) throws IOException {
+    String input = filter.inputs().isEmpty() ? null : filter.inputs().get(0);
+    try (InputStream in = openInput(input)) {
+      byte[] buffer = new byte[BUFFER_SIZE];
+      byte[] line = new byte[HexDump.BYTES_PER_LINE];
+      StringBuilder text = new StringBuilder();
+      int filled = 0;
+      long offset = 0;
+      int read;
+      while ((read = in.read(buffer)) != -1) {
+        int position = 0;
+        while (position < read) {
+          int copy = Math.min(HexDump.BYTES_PER_LINE - filled, read - position);
+          System.arraycopy(buffer, position, line, filled, copy);
+          filled += copy;
+          position += copy;
+          if (filled == HexDump.BYTES_PER_LINE) {
+            HexDump.appendLine(text, offset, line, 0, filled);
+            offset += filled;
+            filled = 0;
+            if (text.length() >= FLUSH_THRESHOLD) {
+              writeText(out, text);
+            }
+          }
+        }
+      }
+      if (filled > 0) {
+        HexDump.appendLine(text, offset, line, 0, filled);
+      }
+      if (text.length() > 0) {
+        writeText(out, text);
+      }
+    }
+  }
+
+  private static void writeText(OutputStream out, StringBuilder text) throws IOException {
+    out.write(text.toString().getBytes(StandardCharsets.US_ASCII));
+    text.setLength(0);
   }
 
   private static void encode(CodecFormat format, InputStream in, OutputStream out)

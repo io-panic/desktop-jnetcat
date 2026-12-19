@@ -102,6 +102,7 @@ public final class ProfileLoader {
           "hashCheck",
           "encode",
           "decode",
+          "hexdump",
           "forward",
           "proxy",
           "proxyType",
@@ -317,6 +318,13 @@ public final class ProfileLoader {
         builder.mode(Mode.FILTER);
       }
     }
+    if (has(properties, "hexdump")) {
+      boolean enabled = bool(properties, "hexdump", profileFile);
+      builder.hexdump(enabled);
+      if (enabled && !has(properties, "mode")) {
+        builder.mode(Mode.FILTER);
+      }
+    }
   }
 
   private static void applyPing(
@@ -402,31 +410,21 @@ public final class ProfileLoader {
   }
 
   private static ProxyType proxyType(String value, Path profileFile) {
-    return switch (value.toLowerCase(Locale.ROOT)) {
-      case "http" -> ProxyType.HTTP;
-      case "socks5" -> ProxyType.SOCKS5;
-      case "socks4" ->
-          throw new ProfileException(
-              "Invalid 'proxyType' in profile "
-                  + profileFile
-                  + ": SOCKS4 proxies are not supported by JNetcat (use http or socks5)");
-      default ->
-          throw new ProfileException(
-              "Invalid 'proxyType' in profile "
-                  + profileFile
-                  + ": '"
-                  + value
-                  + "' (expected http or socks5)");
-    };
+    try {
+      return ProxyType.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new ProfileException(
+          "Invalid 'proxyType' in profile " + profileFile + ": " + ex.getMessage());
+    }
   }
 
   static String[] proxyAuth(String value, Path profileFile) {
-    int colon = value.indexOf(':');
-    if (colon <= 0 || colon == value.length() - 1) {
+    try {
+      return ProxyConfig.parseAuth(value);
+    } catch (IllegalArgumentException ex) {
       throw new ProfileException(
-          "Invalid 'proxyAuth' in profile " + profileFile + ": expected user:password");
+          "Invalid 'proxyAuth' in profile " + profileFile + ": " + ex.getMessage());
     }
-    return new String[] {value.substring(0, colon), value.substring(colon + 1)};
   }
 
   private static void applyScan(
@@ -485,14 +483,10 @@ public final class ProfileLoader {
     if (has(properties, "reportFormat")) {
       String value = text(properties, "reportFormat", profileFile);
       try {
-        builder.scanReportFormat(ReportFormat.valueOf(value.toUpperCase(Locale.ROOT)));
+        builder.scanReportFormat(ReportFormat.parse(value));
       } catch (IllegalArgumentException ex) {
         throw new ProfileException(
-            "Invalid 'reportFormat' in profile "
-                + profileFile
-                + ": '"
-                + value
-                + "' (expected text, json or csv)");
+            "Invalid 'reportFormat' in profile " + profileFile + ": " + ex.getMessage());
       }
     }
   }
@@ -625,32 +619,20 @@ public final class ProfileLoader {
   }
 
   private static ServerKind handler(String value, Path profileFile) {
-    return switch (value.toLowerCase(Locale.ROOT)) {
-      case "basic" -> ServerKind.BASIC;
-      case "echo" -> ServerKind.ECHO;
-      case "quote" -> ServerKind.QUOTE;
-      case "shell", "exec" -> ServerKind.SHELL;
-      case "http", "web" -> ServerKind.HTTP;
-      default ->
-          throw new ProfileException(
-              "Invalid 'handler' in profile "
-                  + profileFile
-                  + ": '"
-                  + value
-                  + "' (expected basic, echo, quote, shell or http)");
-    };
+    try {
+      return ServerKind.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new ProfileException(
+          "Invalid 'handler' in profile " + profileFile + ": " + ex.getMessage());
+    }
   }
 
   private static OutputFormat format(String value, Path profileFile) {
     try {
-      return OutputFormat.valueOf(value.toUpperCase(Locale.ROOT));
+      return OutputFormat.parse(value);
     } catch (IllegalArgumentException ex) {
       throw new ProfileException(
-          "Invalid 'format' in profile "
-              + profileFile
-              + ": '"
-              + value
-              + "' (expected raw, hex or silent)");
+          "Invalid 'format' in profile " + profileFile + ": " + ex.getMessage());
     }
   }
 }

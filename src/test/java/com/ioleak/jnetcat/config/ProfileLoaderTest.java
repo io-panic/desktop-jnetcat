@@ -754,4 +754,38 @@ class ProfileLoaderTest {
         ProfileLoader.ProfileException.class,
         () -> ProfileLoader.apply(badEncode, RunConfig.builder()));
   }
+
+  @Test
+  void apply_hexdumpProfileKey_impliesFilterMode() throws IOException {
+    Path file = writeProfile("hexdump.properties", "hexdump=true\n");
+
+    RunConfig.Builder builder = RunConfig.builder();
+    ProfileLoader.apply(file, builder);
+    RunConfig config = builder.build();
+
+    assertEquals(Mode.FILTER, config.mode());
+    assertTrue(config.filter().isHexdump());
+    assertTrue(config.filter().inputs().isEmpty());
+
+    Path disabled = writeProfile("hexdump-off.properties", "host=h\nports=80\nhexdump=false\n");
+    RunConfig.Builder disabledBuilder = RunConfig.builder();
+    ProfileLoader.apply(disabled, disabledBuilder);
+    RunConfig disabledConfig = disabledBuilder.build();
+    assertEquals(Mode.CLIENT, disabledConfig.mode());
+    assertFalse(disabledConfig.filter().isHexdump());
+  }
+
+  @Test
+  void apply_reportFormatTxtAlias_isAccepted() throws IOException {
+    Path file =
+        writeProfile(
+            "txt-report.properties",
+            "mode=scan\nhost=h\nports=80\nreportFile=r.txt\nreportFormat=txt\n");
+
+    RunConfig.Builder builder = RunConfig.builder();
+    ProfileLoader.apply(file, builder);
+
+    assertEquals(
+        com.ioleak.jnetcat.format.ReportFormat.TEXT, builder.build().scan().reportFormat());
+  }
 }

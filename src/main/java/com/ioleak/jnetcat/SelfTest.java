@@ -184,6 +184,21 @@ public final class SelfTest {
       if (encodeCode != 0 || !"aGk=".equals(encoded.toString(StandardCharsets.UTF_8))) {
         throw new IllegalStateException("self-test base64 filter failed");
       }
+      RunConfig hexdumpConfig = RunConfig.builder().mode(Mode.FILTER).hexdump(true).build();
+      ByteArrayOutputStream dumped = new ByteArrayOutputStream();
+      ByteArrayOutputStream dumpErr = new ByteArrayOutputStream();
+      int dumpCode =
+          new FilterTool(
+                  hexdumpConfig, new ByteArrayInputStream("hi".getBytes(StandardCharsets.UTF_8)))
+              .execute(
+                  new PrintStream(dumped, true, StandardCharsets.UTF_8),
+                  new PrintStream(dumpErr, true, StandardCharsets.UTF_8));
+      if (dumpCode != 0
+          || !dumped
+              .toString(StandardCharsets.US_ASCII)
+              .startsWith("00000000  |hi              |  68 69")) {
+        throw new IllegalStateException("self-test hexdump filter failed");
+      }
 
       System.out.println(
           "self-test: OK ("

@@ -34,6 +34,9 @@ public record ScanOptions(
   public ScanOptions {
     targets = List.copyOf(cleanList(targets));
     exclude = List.copyOf(cleanList(exclude));
+    if (reportFormat != null && reportFile == null) {
+      throw new IllegalArgumentException("--jn-report-format requires --jn-report <file>");
+    }
   }
 
   public static ScanOptions defaults() {
