@@ -107,23 +107,23 @@ host interoperate directly: client/server, `-k`, `--ssl`, `--jn-handler`, `--jn-
 ```
 # Windows listens, Linux connects (echo server)
 jnetcat.exe -l -k --jn-handler echo --jn-bind 0.0.0.0 9000
-./jnetcat-2.3.2-linux-x64 -q 1 192.168.1.20 9000
+./jnetcat-2.3.3-linux-x64 -q 1 192.168.1.20 9000
 
 # Linux listener in the background (systemd, nohup, container): stdin is at EOF at once, and the
 # Ncat default would half-close the client output on the first connection -> use --no-shutdown
-./jnetcat-2.3.2-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
+./jnetcat-2.3.3-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
 
 # Binary-safe file transfer between the two hosts (SHA-256 printed on both sides)
 jnetcat.exe -l --jn-receive report.bin 9001
-./jnetcat-2.3.2-linux-x64 --jn-send report.bin 192.168.1.20 9001
+./jnetcat-2.3.3-linux-x64 --jn-send report.bin 192.168.1.20 9001
 
 # Per-connection command: the command is OS-specific (cmd.exe /c on Windows, sh -c on Unix)
 jnetcat.exe -l -k -c "dir" 9002
-./jnetcat-2.3.2-linux-x64 -l -k -e /bin/sh 9003
+./jnetcat-2.3.3-linux-x64 -l -k -e /bin/sh 9003
 
 # Text sent to a Windows-side program: CRLF with -C; Unix peers expect LF (default)
 jnetcat.exe -l 9004
-./jnetcat-2.3.2-linux-x64 -C 192.168.1.20 9004
+./jnetcat-2.3.3-linux-x64 -C 192.168.1.20 9004
 ```
 
 * `-e`, `-c` and `--jn-handler shell` run commands through `cmd.exe /c` on Windows and `sh -c` on Unix:
@@ -996,34 +996,37 @@ src/main/dist/            files copied as-is to target/dist (jnc.bat, jnc, conf/
 
 ## History
 
-* Unreleased — hash and encoding filters: `--jn-hash md5|sha1|sha256|sha384|sha512` prints
-  `<hex>  <name>` (sha256sum format, files or stdin) and `--jn-hash-check <hex>` validates it
-  (`OK`/`MISMATCH` on stderr, exit 1 on mismatch, `:` separators and `<algo>:` prefix accepted);
-  `--jn-encode`/`--jn-decode` convert one file or stdin to stdout or `-o` in `base64`,
-  `base64url` or `hex` (white space and hex `:` ignored on decode, invalid input is an error);
-  profile keys `hash`, `hashCheck`, `encode`, `decode` (implied `mode=filter`), network options
-  rejected, still zero dependency outside `java.base` (`MessageDigest`, `HexFormat`, `Base64`).
-* Unreleased — TCP ping benchmark (`--jn-ping`): repeated TCP connect timing per target
-  (`--jn-ping-count`, `--jn-ping-interval`), ranking by average latency with min/avg/median/max and
-  loss (`--jn-ping-top` truncates stdout), explicit numbered host templates
-  (`--jn-ping-template` with one `%d`/`%04d` placeholder + `--jn-ping-range start-end[:step]`, cap
-  65536), watchdog loop on a single target (`--jn-ping-loop`, `--jn-ping-stop-on-up`,
-  `--jn-ping-fail-stop`), text/JSON/CSV reports (`--jn-report`) and concurrent ordered DNS
-  resolution of host name targets in `TargetSpecs`; ICMP echo mode (`--jn-ping-icmp`,
-  `--jn-ping-icmp-bin`) delegating each attempt to the OS `ping` binary with a locale-independent
-  reply parser (RTT + TTL, `protocol: "icmp"`, `ttl` column in reports); profile keys `pingCount`,
-  `pingInterval`, `pingTop`, `pingLoop`, `pingStopOnUp`, `pingFailStop`, `pingTemplate`,
-  `pingRange`, `pingIcmp`, `pingIcmpBin`; `--jn-reverse-dns` accepted in ping mode; still zero
-  dependency outside `java.base`.
-* Unreleased — HTTP request mode (`--jn-curl <url>`): curl/wget-like one-shot requests on the JDK
-  `java.net.http.HttpClient` (`java.base` + `java.net.http` in the `jlink` runtime), methods `-X`/`--request`
-  (GET, HEAD, POST, PUT, DELETE, PATCH, any token), body from text, `@file` (streamed, `Content-Length`) or
-  `@-` (stdin, chunked) with `--data`/`--data-binary`, repeatable `-H`/`--header`, streamed body to stdout
-  or `-o` (`--append-output`), `--include` (status line + headers), `--head`, `--silent`, `-L`/`--location`
-  with `--max-redirs` (301/302 POST→GET, 303 →GET, 307/308 keep body, `Authorization` dropped cross-origin),
-  `--timeout`, connect timeout via `-w`, `--insecure`/`--cacert`/`--ssl-cert`/`--ssl-key` for https, HTTP
-  `--proxy`/`--proxy-auth`; status line printed on stderr (so the HTTP error code is always visible) and
-  exit code `1` on 4xx/5xx; `SelfTest` exercises `java.net.http` in the bundled runtime.
+* `v2.3.3` — one-shot HTTP requests, TCP/ICMP ping benchmark and hash/encoding filters, still zero
+  dependency outside `java.base`:
+  * Hash and encoding filters: `--jn-hash md5|sha1|sha256|sha384|sha512` prints `<hex>  <name>`
+    (sha256sum format, files or stdin) and `--jn-hash-check <hex>` validates it (`OK`/`MISMATCH`
+    on stderr, exit 1 on mismatch, `:` separators and `<algo>:` prefix accepted);
+    `--jn-encode`/`--jn-decode` convert one file or stdin to stdout or `-o` in `base64`,
+    `base64url` or `hex` (white space and hex `:` ignored on decode, invalid input is an error);
+    profile keys `hash`, `hashCheck`, `encode`, `decode` (implied `mode=filter`), network options
+    rejected (`MessageDigest`, `HexFormat`, `Base64` from `java.base`).
+  * TCP ping benchmark (`--jn-ping`): repeated TCP connect timing per target (`--jn-ping-count`,
+    `--jn-ping-interval`), ranking by average latency with min/avg/median/max and loss
+    (`--jn-ping-top` truncates stdout), explicit numbered host templates (`--jn-ping-template` with
+    one `%d`/`%04d` placeholder + `--jn-ping-range start-end[:step]`, cap 65536), watchdog loop on a
+    single target (`--jn-ping-loop`, `--jn-ping-stop-on-up`, `--jn-ping-fail-stop`), text/JSON/CSV
+    reports (`--jn-report`) and concurrent ordered DNS resolution of host name targets in
+    `TargetSpecs`; ICMP echo mode (`--jn-ping-icmp`, `--jn-ping-icmp-bin`) delegating each attempt
+    to the OS `ping` binary with a locale-independent reply parser (RTT + TTL, `protocol: "icmp"`,
+    `ttl` column in reports); profile keys `pingCount`, `pingInterval`, `pingTop`, `pingLoop`,
+    `pingStopOnUp`, `pingFailStop`, `pingTemplate`, `pingRange`, `pingIcmp`, `pingIcmpBin`;
+    `--jn-reverse-dns` accepted in ping mode.
+  * HTTP request mode (`--jn-curl <url>`): curl/wget-like one-shot requests on the JDK
+    `java.net.http.HttpClient` (`java.base` + `java.net.http` in the `jlink` runtime), methods
+    `-X`/`--request` (GET, HEAD, POST, PUT, DELETE, PATCH, any token), body from text, `@file`
+    (streamed, `Content-Length`) or `@-` (stdin, chunked) with `--data`/`--data-binary`, repeatable
+    `-H`/`--header`, streamed body to stdout or `-o` (`--append-output`), `--include` (status line +
+    headers), `--head`, `--silent`, `-L`/`--location` with `--max-redirs` (301/302 POST→GET, 303
+    →GET, 307/308 keep body, `Authorization` dropped cross-origin), `--timeout`, connect timeout
+    via `-w`, `--insecure`/`--cacert`/`--ssl-cert`/`--ssl-key` for https, HTTP
+    `--proxy`/`--proxy-auth`; status line printed on stderr (so the HTTP error code is always
+    visible) and exit code `1` on 4xx/5xx; `SelfTest` exercises `java.net.http` in the bundled
+    runtime.
 * `v2.3.2` — Windows ↔ Linux support and shell/proxy fixes: Linux x64 artifacts (`jnetcat-<version>-linux-x64`
   fully static musl executable built by the `native-static` profile, `jnetcat-<version>-linux-x64.zip` with
   the POSIX `jnc` launcher and Linux `jlink` runtime, portable `jnetcat-<version>.jar`); `.gitattributes`
