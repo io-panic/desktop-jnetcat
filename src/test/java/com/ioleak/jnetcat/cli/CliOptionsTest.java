@@ -18,6 +18,7 @@ import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -713,5 +714,213 @@ class CliOptionsTest {
             () -> parseToConfig("-l", "--proxy", "corp:8080", "9000"));
 
     assertTrue(ex.getMessage().contains("--proxy is only valid"), ex.getMessage());
+  }
+
+  @Test
+  void apply_ping_defaultsToPort443AndTargetsFromPositionals() {
+    RunConfig config =
+        parseToConfig("--jn-ping", "--jn-ping-count", "5", "--jn-ping-top", "3", "h1", "h2");
+
+    assertEquals(Mode.PING, config.mode());
+    assertEquals(443, config.port());
+    assertEquals(List.of("h1", "h2"), config.scan().targets());
+    assertEquals("h1", config.endpoint().host());
+    assertEquals(5, config.ping().count());
+    assertEquals(3, config.ping().top());
+  }
+
+  @Test
+  void apply_pingWithPortsReportAndScanOptions_mapsToConfig() {
+    RunConfig config =
+        parseToConfig(
+            "--jn-ping",
+            "--jn-ports",
+            "8443",
+            "--jn-ping-count",
+            "2",
+            "--jn-ping-interval",
+            "50ms",
+            "--jn-report",
+            "ping.json",
+            "--jn-scan-threads",
+            "8",
+            "--jn-scan-profile",
+            "T4",
+            "h1");
+
+    assertEquals(8443, config.port());
+    assertEquals(2, config.ping().count());
+    assertEquals(Duration.ofMillis(50), config.ping().interval());
+    assertEquals(Path.of("ping.json"), config.scan().reportFile());
+    assertEquals(ReportFormat.JSON, config.scan().effectiveReportFormat());
+    assertEquals(8, config.io().scanThreads());
+    assertEquals(ScanProfile.T4, config.scan().effectiveProfile());
+  }
+
+  @Test
+  void apply_pingWithTemplate_generatesTargetsWithoutPositionals() {
+    RunConfig config =
+        parseToConfig(
+            "--jn-ping",
+            "--jn-ping-template",
+            "nordvpn%d.nordvpn.com",
+            "--jn-ping-range",
+            "2000-2004",
+            "--jn-ping-interval",
+            "100ms");
+
+    assertEquals(Mode.PING, config.mode());
+    assertEquals(5, config.ping().hostTemplate().count());
+    assertEquals("nordvpn2000.nordvpn.com", config.ping().hostTemplate().host(2000));
+    assertEquals(443, config.port());
+    assertEquals(Duration.ofMillis(100), config.ping().interval());
+  }
+
+  @Test
+  void apply_pingTemplateAndRangeAlone_throw() {
+    CliOptions templateOnly =
+        parser.parse(new String[] {"--jn-ping", "--jn-ping-template", "h%d.example.com"});
+    CliException templateEx =
+        assertThrows(CliException.class, () -> templateOnly.applyTo(RunConfig.builder()));
+    assertTrue(templateEx.getMessage().contains("together"), templateEx.getMessage());
+
+    CliOptions rangeOnly = parser.parse(new String[] {"--jn-ping", "--jn-ping-range", "1-5"});
+    CliException rangeEx =
+        assertThrows(CliException.class, () -> rangeOnly.applyTo(RunConfig.builder()));
+    assertTrue(rangeEx.getMessage().contains("together"), rangeEx.getMessage());
+  }
+
+  @Test
+  void apply_pingTemplateWithPositionals_throws() {
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--jn-ping",
+              "--jn-ping-template",
+              "h%d.example.com",
+              "--jn-ping-range",
+              "1-2",
+              "other.example"
+            });
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("--jn-ping-template"), ex.getMessage());
+  }
+
+  @Test
+  void apply_pingOptionOutsidePingMode_throws() {
+    CliOptions options = parser.parse(new String[] {"--jn-ping-count", "3", "h", "80"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("--jn-ping-count"), ex.getMessage());
+    assertTrue(ex.getMessage().contains("--jn-ping"), ex.getMessage());
+  }
+
+  @Test
+  void apply_pingWithMultiplePorts_throwsAtBuild() {
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-ping", "--jn-ports", "80,443", "h"));
+
+    assertTrue(ex.getMessage().contains("single port"), ex.getMessage());
+  }
+
+  @Test
+  void apply_pingWithTopPorts_throws() {
+    CliOptions options = parser.parse(new String[] {"--jn-ping", "--jn-top-ports", "5", "h"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("--jn-top-ports"), ex.getMessage());
+  }
+
+  @Test
+  void apply_pingWithoutTargets_throws() {
+    CliOptions options = parser.parse(new String[] {"--jn-ping"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("--jn-ping"), ex.getMessage());
+  }
+
+  @Test
+  void apply_pingIcmp_hasNoPortAndKeepsOptions() {
+    RunConfig config =
+        parseToConfig(
+            "--jn-ping",
+            "--jn-ping-icmp",
+            "--jn-ping-icmp-bin",
+            "/usr/bin/ping",
+            "--jn-ping-count",
+            "2",
+            "h.example");
+
+    assertEquals(Mode.PING, config.mode());
+    assertTrue(config.ping().icmp());
+    assertEquals("/usr/bin/ping", config.ping().icmpBinary());
+    assertTrue(config.endpoint().ports().isEmpty());
+    assertEquals(2, config.ping().count());
+  }
+
+  @Test
+  void apply_pingIcmpWithPorts_throws() {
+    CliOptions options =
+        parser.parse(
+            new String[] {"--jn-ping", "--jn-ping-icmp", "--jn-ports", "443", "h.example"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("--jn-ports"), ex.getMessage());
+    assertTrue(ex.getMessage().contains("--jn-ping-icmp"), ex.getMessage());
+  }
+
+  @Test
+  void apply_pingIcmpWithProxySourceOrBuffers_throwsAtBuild() {
+    IllegalArgumentException proxy =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                parseToConfig("--jn-ping", "--jn-ping-icmp", "--proxy", "corp:8080", "h.example"));
+    assertTrue(proxy.getMessage().contains("--proxy"), proxy.getMessage());
+
+    IllegalArgumentException source =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-ping", "--jn-ping-icmp", "-s", "127.0.0.1", "h.example"));
+    assertTrue(source.getMessage().contains("-s/--source"), source.getMessage());
+
+    IllegalArgumentException buffers =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parseToConfig("--jn-ping", "--jn-ping-icmp", "-I", "4096", "h.example"));
+    assertTrue(buffers.getMessage().contains("-I/-O"), buffers.getMessage());
+  }
+
+  @Test
+  void apply_pingIcmpWithTemplate_needsNoPortOrPositionals() {
+    RunConfig config =
+        parseToConfig(
+            "--jn-ping",
+            "--jn-ping-icmp",
+            "--jn-ping-template",
+            "10.0.0.%d",
+            "--jn-ping-range",
+            "1-3");
+
+    assertTrue(config.ping().icmp());
+    assertEquals(3, config.ping().hostTemplate().count());
+    assertTrue(config.endpoint().ports().isEmpty());
+  }
+
+  @Test
+  void apply_pingIcmpOptionOutsidePingMode_throws() {
+    CliOptions options = parser.parse(new String[] {"--jn-ping-icmp-bin", "ping", "h", "80"});
+
+    CliException ex = assertThrows(CliException.class, () -> options.applyTo(RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("--jn-ping-icmp-bin"), ex.getMessage());
   }
 }

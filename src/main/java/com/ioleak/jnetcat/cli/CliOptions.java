@@ -14,6 +14,7 @@ import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
+import com.ioleak.jnetcat.util.HostTemplate;
 import com.ioleak.jnetcat.util.ListFiles;
 import com.ioleak.jnetcat.util.PortRanges;
 import com.ioleak.jnetcat.util.PortServices;
@@ -106,7 +107,17 @@ public record CliOptions(
     Boolean httpSilent,
     Boolean httpFollow,
     Integer httpMaxRedirs,
-    Duration httpTimeout) {
+    Duration httpTimeout,
+    Integer pingCount,
+    Duration pingInterval,
+    Integer pingTop,
+    boolean pingLoop,
+    boolean pingStopOnUp,
+    Integer pingFailStop,
+    String pingTemplate,
+    String pingRange,
+    boolean pingIcmp,
+    String pingIcmpBin) {
 
   private static final int DEFAULT_NMAP_TOP_PORTS = 100;
 
@@ -282,6 +293,41 @@ public record CliOptions(
     if (reverseDns) {
       builder.scanReverseDns(true);
     }
+    if (pingCount != null) {
+      builder.pingCount(pingCount);
+    }
+    if (pingInterval != null) {
+      builder.pingInterval(pingInterval);
+    }
+    if (pingTop != null) {
+      builder.pingTop(pingTop);
+    }
+    if (pingLoop) {
+      builder.pingLoop(true);
+    }
+    if (pingStopOnUp) {
+      builder.pingStopOnUp(true);
+    }
+    if (pingFailStop != null) {
+      builder.pingFailStop(pingFailStop);
+    }
+    if (pingTemplate != null || pingRange != null) {
+      if (pingTemplate == null || pingRange == null) {
+        throw new CliException(
+            "Options --jn-ping-template and --jn-ping-range must be used together");
+      }
+      try {
+        builder.pingTemplate(HostTemplate.parse(pingTemplate, pingRange));
+      } catch (IllegalArgumentException ex) {
+        throw new CliException(ex.getMessage());
+      }
+    }
+    if (pingIcmp) {
+      builder.pingIcmp(true);
+    }
+    if (pingIcmpBin != null) {
+      builder.pingIcmpBinary(pingIcmpBin);
+    }
     if (!forwards.isEmpty()) {
       builder.forwards(forwards);
     }
@@ -311,23 +357,26 @@ public record CliOptions(
     }
 
     Mode effectiveMode = builder.mode();
+    boolean pingMode = effectiveMode == Mode.PING;
     if (reverseDns) {
-      if (!builder.isScanNmap()) {
-        throw new CliException("--jn-reverse-dns requires --jn-nmap");
+      if (!builder.isScanNmap() && !pingMode) {
+        throw new CliException("--jn-reverse-dns requires --jn-nmap or --jn-ping");
       }
       if (Boolean.TRUE.equals(nodns)) {
         throw new CliException("--jn-reverse-dns cannot be combined with -n/--nodns");
       }
     }
     validateScanOptions(effectiveMode);
+    validatePingOptions(builder, effectiveMode);
     validateProxyOptions(builder, effectiveMode);
     if (effectiveMode == Mode.HTTP_CLIENT) {
       applyHttpClientOptions(builder);
       return;
     }
     boolean nmapMode = builder.isScanNmap();
-    if ((exclude != null || targetFile != null) && !nmapMode) {
-      throw new CliException("Options --jn-exclude and --jn-target-file require --jn-nmap");
+    if ((exclude != null || targetFile != null) && !(nmapMode || pingMode)) {
+      throw new CliException(
+          "Options --jn-exclude and --jn-target-file require --jn-nmap or --jn-ping");
     }
     if (reportFormat != null && reportFile == null) {
       throw new CliException("--jn-report-format requires --jn-report <file>");
@@ -337,8 +386,8 @@ public record CliOptions(
     }
 
     boolean portsFromPositionals =
-        nmapMode
-            ? applyNmapTargets(builder, positionals)
+        (nmapMode || pingMode)
+            ? applyMultiTargets(builder, positionals, pingMode)
             : applyPositionals(builder, effectiveMode);
 
     if (sourcePort != null) {
@@ -352,7 +401,7 @@ public record CliOptions(
       }
     }
 
-    applyScanPorts(builder, portsFromPositionals, nmapMode);
+    applyScanPorts(builder, portsFromPositionals, nmapMode, pingMode);
 
     if (jnHttp && !builder.hasPorts()) {
       builder.port(RunConfig.DEFAULT_HTTP_PORT);
@@ -360,7 +409,7 @@ public record CliOptions(
   }
 
   private void validateScanOptions(Mode effectiveMode) {
-    if (effectiveMode == Mode.SCAN) {
+    if (effectiveMode == Mode.SCAN || effectiveMode == Mode.PING) {
       return;
     }
     List<String> scanOnly = new ArrayList<>();
@@ -387,6 +436,57 @@ public record CliOptions(
     }
     if (!scanOnly.isEmpty()) {
       throw new CliException("Options " + String.join(", ", scanOnly) + " require -z (scan mode)");
+    }
+  }
+
+  private void validatePingOptions(RunConfig.Builder builder, Mode effectiveMode) {
+    if (effectiveMode != Mode.PING) {
+      List<String> pingOnly = new ArrayList<>();
+      if (pingCount != null) {
+        pingOnly.add("--jn-ping-count");
+      }
+      if (pingInterval != null) {
+        pingOnly.add("--jn-ping-interval");
+      }
+      if (pingTop != null) {
+        pingOnly.add("--jn-ping-top");
+      }
+      if (pingLoop) {
+        pingOnly.add("--jn-ping-loop");
+      }
+      if (pingStopOnUp) {
+        pingOnly.add("--jn-ping-stop-on-up");
+      }
+      if (pingFailStop != null) {
+        pingOnly.add("--jn-ping-fail-stop");
+      }
+      if (pingTemplate != null) {
+        pingOnly.add("--jn-ping-template");
+      }
+      if (pingRange != null) {
+        pingOnly.add("--jn-ping-range");
+      }
+      if (pingIcmp) {
+        pingOnly.add("--jn-ping-icmp");
+      }
+      if (pingIcmpBin != null) {
+        pingOnly.add("--jn-ping-icmp-bin");
+      }
+      if (!pingOnly.isEmpty()) {
+        throw new CliException(
+            "Options " + String.join(", ", pingOnly) + " require --jn-ping (TCP ping mode)");
+      }
+      return;
+    }
+    if (nmap || service) {
+      throw new CliException("--jn-nmap/--jn-service cannot be used with --jn-ping");
+    }
+    if (topPorts != null) {
+      throw new CliException(
+          "--jn-top-ports cannot be used with --jn-ping (use --jn-ports <port>)");
+    }
+    if (builder.pingIcmp() && portsSpec != null) {
+      throw new CliException("--jn-ports is not used with --jn-ping-icmp (ICMP has no port)");
     }
   }
 
@@ -672,14 +772,29 @@ public record CliOptions(
     return headers;
   }
 
-  private boolean applyNmapTargets(RunConfig.Builder builder, List<String> positionals) {
+  private boolean applyMultiTargets(
+      RunConfig.Builder builder, List<String> positionals, boolean pingMode) {
+    if (pingMode) {
+      if (builder.isScanNmap()) {
+        throw new CliException("--jn-nmap/--jn-service cannot be used with --jn-ping");
+      }
+      if (builder.pingTemplate() != null) {
+        if (!positionals.isEmpty() || targetFile != null) {
+          throw new CliException(
+              "Options --jn-ping-template/--jn-ping-range cannot be combined with positional "
+                  + "targets or --jn-target-file");
+        }
+        return false;
+      }
+    }
     for (String positional : positionals) {
       if (positional.matches("[0-9,\\-]+")) {
         throw new CliException(
             "Target '"
                 + positional
-                + "' looks like a port list; in nmap mode use "
-                + "--jn-ports (-p is the source port)");
+                + "' looks like a port list; in "
+                + (pingMode ? "ping" : "nmap")
+                + " mode use --jn-ports (-p is the source port)");
       }
     }
     List<String> targets = new ArrayList<>(positionals);
@@ -694,8 +809,11 @@ public record CliOptions(
     if (targets.isEmpty()) {
       if (builder.host() == null) {
         throw new CliException(
-            "Nmap-style scan mode requires at least one target "
-                + "(e.g. jnc --jn-nmap 192.168.1.0/24 --jn-top-ports 100)");
+            pingMode
+                ? "TCP ping requires at least one target (positional host, --jn-target-file "
+                    + "or --jn-ping-template/--jn-ping-range)"
+                : "Nmap-style scan mode requires at least one target "
+                    + "(e.g. jnc --jn-nmap 192.168.1.0/24 --jn-top-ports 100)");
       }
       return false;
     }
@@ -705,7 +823,7 @@ public record CliOptions(
   }
 
   private void applyScanPorts(
-      RunConfig.Builder builder, boolean portsFromPositionals, boolean nmapMode) {
+      RunConfig.Builder builder, boolean portsFromPositionals, boolean nmapMode, boolean pingMode) {
     if (portsFromPositionals && (portsSpec != null || topPorts != null)) {
       String option = portsSpec != null ? "--jn-ports" : "--jn-top-ports";
       throw new CliException("Ports specified twice (" + option + " and positional argument)");
@@ -717,9 +835,15 @@ public record CliOptions(
         throw new CliException(ex.getMessage());
       }
     } else if (topPorts != null) {
+      if (pingMode) {
+        throw new CliException(
+            "--jn-top-ports cannot be used with --jn-ping (use --jn-ports <port>)");
+      }
       builder.ports(topPortList(topPorts));
     } else if (nmapMode && !builder.hasPorts()) {
       builder.ports(topPortList(DEFAULT_NMAP_TOP_PORTS));
+    } else if (pingMode && !builder.pingIcmp() && !builder.hasPorts()) {
+      builder.port(RunConfig.DEFAULT_PING_PORT);
     }
   }
 
@@ -811,6 +935,7 @@ public record CliOptions(
       case HTTP_CLIENT ->
           throw new CliException(
               "HTTP request mode accepts a single URL argument (use --jn-curl <url>)");
+      case PING -> throw new CliException("Ping mode arguments are handled as multi-targets");
     };
   }
 

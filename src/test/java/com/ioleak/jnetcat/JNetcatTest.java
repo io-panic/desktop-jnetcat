@@ -432,4 +432,157 @@ class JNetcatTest {
     assertEquals(1, result.code());
     assertTrue(result.err().contains("--ssl"), result.err());
   }
+
+  @Test
+  void run_pingOpenPort_printsRankingAndReturnsZero() throws Exception {
+    try (ServerSocket openServer = new ServerSocket(0)) {
+      int openPort = openServer.getLocalPort();
+
+      Result result =
+          run(
+              "--jn-ping",
+              "--jn-ports",
+              String.valueOf(openPort),
+              "--jn-ping-count",
+              "2",
+              "127.0.0.1");
+
+      assertEquals(0, result.code(), result.err());
+      assertTrue(result.out().contains("RANK"), result.out());
+      assertTrue(result.out().contains("127.0.0.1"), result.out());
+      assertTrue(result.out().contains("2/2"), result.out());
+      assertEquals("", result.err());
+    }
+  }
+
+  @Test
+  void run_pingClosedPort_writesCsvReportAndReturnsOne(@TempDir Path dir) throws Exception {
+    int closedPort = freePort();
+    Path report = dir.resolve("ping.csv");
+
+    Result result =
+        run(
+            "--jn-ping",
+            "--jn-ports",
+            String.valueOf(closedPort),
+            "--jn-ping-count",
+            "1",
+            "--jn-report",
+            report.toString(),
+            "127.0.0.1");
+
+    assertEquals(1, result.code());
+    assertTrue(result.out().contains("Unreachable targets:"), result.out());
+    String csv = Files.readString(report);
+    assertTrue(csv.startsWith("rank,host,address,port,attempts,succeeded"), csv);
+    assertTrue(csv.contains(",127.0.0.1,127.0.0.1," + closedPort + ",1,0,100"), csv);
+  }
+
+  @Test
+  void run_pingOpenPort_writesJsonReport(@TempDir Path dir) throws Exception {
+    try (ServerSocket openServer = new ServerSocket(0)) {
+      int openPort = openServer.getLocalPort();
+      Path report = dir.resolve("ping.json");
+
+      Result result =
+          run(
+              "--jn-ping",
+              "--jn-ports",
+              String.valueOf(openPort),
+              "--jn-ping-count",
+              "1",
+              "--jn-report",
+              report.toString(),
+              "127.0.0.1");
+
+      assertEquals(0, result.code(), result.err());
+      String json = Files.readString(report);
+      assertTrue(json.contains("\"reachable\": 1"), json);
+      assertTrue(json.contains("\"rank\": 1"), json);
+    }
+  }
+
+  @Test
+  void run_pingWithTemplateAndNoPositionals_usesTemplateTargets() throws Exception {
+    try (ServerSocket openServer = new ServerSocket(0)) {
+      int openPort = openServer.getLocalPort();
+
+      Result result =
+          run(
+              "--jn-ping",
+              "--jn-ports",
+              String.valueOf(openPort),
+              "--jn-ping-count",
+              "1",
+              "--jn-ping-template",
+              "127.0.0.%d",
+              "--jn-ping-range",
+              "1-1");
+
+      assertEquals(0, result.code(), result.err());
+      assertTrue(result.out().contains("127.0.0.1"), result.out());
+    }
+  }
+
+  @Test
+  void run_pingWithUdp_returnsConfigError() {
+    Result result = run("--jn-ping", "-u", "127.0.0.1");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("TCP"), result.err());
+  }
+
+  @Test
+  void run_pingWithTemplateButNoRange_returnsUsageError() {
+    Result result = run("--jn-ping", "--jn-ping-template", "h%d.example.com");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--jn-ping-range"), result.err());
+  }
+
+  @Test
+  void run_pingIcmpWithPorts_returnsUsageError() {
+    Result result = run("--jn-ping", "--jn-ping-icmp", "--jn-ports", "443", "127.0.0.1");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--jn-ports"), result.err());
+    assertTrue(result.err().contains("--jn-ping-icmp"), result.err());
+  }
+
+  @Test
+  void run_pingIcmpWithProxy_returnsConfigError() {
+    Result result = run("--jn-ping", "--jn-ping-icmp", "--proxy", "corp:8080", "127.0.0.1");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--proxy"), result.err());
+  }
+
+  @Test
+  void run_pingIcmpWithMissingBinary_returnsNetworkError(@TempDir Path dir) {
+    Path report = dir.resolve("ping-icmp.json");
+
+    Result result =
+        run(
+            "--jn-ping",
+            "--jn-ping-icmp",
+            "--jn-ping-icmp-bin",
+            "jnetcat-no-such-ping-binary",
+            "--jn-ping-count",
+            "1",
+            "--jn-report",
+            report.toString(),
+            "127.0.0.1");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("Cannot run ping command"), result.err());
+    assertTrue(result.err().contains("--jn-ping-icmp-bin"), result.err());
+  }
+
+  @Test
+  void run_pingIcmpBinaryWithoutIcmpFlag_returnsConfigError() {
+    Result result = run("--jn-ping", "--jn-ping-icmp-bin", "ping", "127.0.0.1");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--jn-ping-icmp-bin requires --jn-ping-icmp"), result.err());
+  }
 }

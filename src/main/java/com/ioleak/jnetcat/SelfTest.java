@@ -6,6 +6,12 @@ import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.ProxyConfig;
 import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.RunConfig;
+import com.ioleak.jnetcat.core.ping.PingOutputParser;
+import com.ioleak.jnetcat.core.ping.PingResult;
+import com.ioleak.jnetcat.core.ping.SystemPing;
+import com.ioleak.jnetcat.core.ping.report.PingCsvReport;
+import com.ioleak.jnetcat.core.ping.report.PingJsonReport;
+import com.ioleak.jnetcat.core.ping.report.PingTextReport;
 import com.ioleak.jnetcat.core.proxy.ProxyIo;
 import com.ioleak.jnetcat.core.scan.ScanResult;
 import com.ioleak.jnetcat.core.scan.ServiceInfo;
@@ -15,6 +21,7 @@ import com.ioleak.jnetcat.core.scan.report.ScanTextReport;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.HexOutput;
 import com.ioleak.jnetcat.util.HostPort;
+import com.ioleak.jnetcat.util.HostTemplate;
 import com.ioleak.jnetcat.util.Log;
 import com.ioleak.jnetcat.util.PortServices;
 import com.ioleak.jnetcat.util.ReverseDns;
@@ -101,6 +108,42 @@ public final class SelfTest {
           || !"[::1]".equals(ProxyIo.hostForUrl("::1"))
           || !ReverseDns.resolveAll(List.of(), 100).isEmpty()) {
         throw new IllegalStateException("self-test proxy helpers failed");
+      }
+
+      HostTemplate template = HostTemplate.parse("nordvpn%d.nordvpn.com", "2000-2002");
+      if (template.count() != 3
+          || !"nordvpn2000.nordvpn.com".equals(template.host(2000))
+          || template.expand().size() != 3) {
+        throw new IllegalStateException("self-test host template failed");
+      }
+      List<PingResult> pings =
+          List.of(
+              PingResult.of(
+                  "127.0.0.1", "127.0.0.1", null, 443, 2, new long[] {1_000_000, 3_000_000}),
+              PingResult.of("10.0.0.9", "10.0.0.9", null, 443, 2, new long[0]));
+      String pingText = PingTextReport.render(pings, null);
+      String pingJson = PingJsonReport.render(pings, 443, 2, "tcp", "self-test");
+      String pingCsv = PingCsvReport.render(pings);
+      if (!pingText.contains("127.0.0.1")
+          || !pingJson.contains("\"reachable\": 1")
+          || !pingCsv.contains("127.0.0.1,127.0.0.1,443,2,2,0")
+          || PingResult.ranked(pings).get(0).avgMs() != 2.0) {
+        throw new IllegalStateException("self-test ping reports failed");
+      }
+      PingResult icmp =
+          PingResult.of(
+              "127.0.0.1", "127.0.0.1", null, 0, 1, new long[] {2_000_000}, Integer.valueOf(128));
+      if (!PingOutputParser.parse("Reply from 127.0.0.1: bytes=32 time=2ms TTL=128")
+              .map(reply -> reply.rttMs() == 2.0 && reply.ttl() != null && reply.ttl() == 128)
+              .orElse(false)
+          || !SystemPing.command("ping", SystemPing.Os.WINDOWS, 2000, "127.0.0.1")
+              .containsAll(List.of("-n", "1", "-w", "2000", "127.0.0.1"))
+          || !SystemPing.command("ping", SystemPing.Os.UNIX, 2000, "127.0.0.1")
+              .containsAll(List.of("-c", "1", "-W", "2", "127.0.0.1"))
+          || !PingJsonReport.render(List.of(icmp), 0, 1, "icmp", "self-test")
+              .contains("\"protocol\": \"icmp\"")
+          || !PingTextReport.render(List.of(icmp), null).contains("TTL")) {
+        throw new IllegalStateException("self-test ICMP ping helpers failed");
       }
 
       System.out.println(

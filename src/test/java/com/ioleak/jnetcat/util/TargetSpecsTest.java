@@ -159,4 +159,29 @@ class TargetSpecsTest {
             TargetSpecs.expand(
                 List.of("10.0.0.0/16", "11.0.0.0/16"), List.of(), AddressFamily.ANY, false));
   }
+
+  @Test
+  void expand_multipleHostNames_resolvesInOrderWithDedupe() throws Exception {
+    TargetSpecs.Expansion expansion =
+        TargetSpecs.expand(
+            List.of("localhost", "10.0.0.2", "localhost"), List.of(), AddressFamily.ANY, true);
+
+    assertEquals(2, expansion.targets().size());
+    assertEquals("localhost", expansion.targets().get(0).label());
+    assertEquals("10.0.0.2", expansion.targets().get(1).label());
+    assertEquals(InetAddress.getByName("localhost"), expansion.targets().get(0).address());
+    assertTrue(expansion.errors().isEmpty());
+  }
+
+  @Test
+  void expand_multipleHostNamesWithoutDns_reportsEveryErrorInOrder() {
+    TargetSpecs.Expansion expansion =
+        TargetSpecs.expand(
+            List.of("a.invalid", "10.0.0.1", "b.invalid"), List.of(), AddressFamily.ANY, false);
+
+    assertEquals(List.of("10.0.0.1"), labels(expansion));
+    assertEquals(2, expansion.errors().size());
+    assertTrue(expansion.errors().get(0).contains("a.invalid"), expansion.errors().get(0));
+    assertTrue(expansion.errors().get(1).contains("b.invalid"), expansion.errors().get(1));
+  }
 }

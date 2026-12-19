@@ -13,7 +13,9 @@ public enum Mode {
   /** SOCKS5 / HTTP CONNECT proxy server ({@code --jn-proxy-server}). */
   PROXY,
   /** One-shot HTTP request ({@code --jn-curl <url>}), curl-like subset. */
-  HTTP_CLIENT;
+  HTTP_CLIENT,
+  /** Repeated TCP connect benchmark / watchdog ({@code --jn-ping}). */
+  PING;
 
   /** True for the modes that bind a listening socket (server, forward, proxy). */
   public boolean isListener() {

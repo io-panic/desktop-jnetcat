@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
+import com.ioleak.jnetcat.util.HostTemplate;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -1033,5 +1034,182 @@ class RunConfigTest {
             .scanReverseDns(true)
             .build();
     assertTrue(ok.scan().reverseDns());
+  }
+
+  @Test
+  void build_pingMode_acceptsSinglePortAndDefaults() {
+    RunConfig config = RunConfig.builder().mode(Mode.PING).host("example.com").port(443).build();
+
+    assertTrue(config.isPing());
+    assertEquals(443, config.port());
+    assertEquals(5, config.ping().count());
+  }
+
+  @Test
+  void build_pingMode_validatesHostPortProtocolAndTls() {
+    IllegalArgumentException hostMissing =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.PING).port(443).build());
+    assertTrue(
+        hostMissing.getMessage().contains("host is required in ping mode"),
+        hostMissing.getMessage());
+
+    IllegalArgumentException range =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.PING)
+                    .host("h")
+                    .ports(List.of(new PortRange(1, 5)))
+                    .build());
+    assertTrue(range.getMessage().contains("single port"), range.getMessage());
+
+    IllegalArgumentException udp =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.PING)
+                    .protocol(Protocol.UDP)
+                    .host("h")
+                    .port(443)
+                    .build());
+    assertTrue(udp.getMessage().contains("TCP"), udp.getMessage());
+
+    IllegalArgumentException ssl =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.PING).host("h").port(443).ssl(true).build());
+    assertTrue(ssl.getMessage().contains("--ssl"), ssl.getMessage());
+  }
+
+  @Test
+  void build_pingTemplateWithoutHost_isAccepted() {
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.PING)
+            .port(443)
+            .pingTemplate(HostTemplate.parse("h%d.example.com", "1-2"))
+            .build();
+
+    assertNull(config.endpoint().host());
+    assertEquals(2, config.ping().hostTemplate().count());
+  }
+
+  @Test
+  void build_pingLoopRules_areValidated() {
+    IllegalArgumentException failStop =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.PING).host("h").port(443).pingFailStop(2).build());
+    assertTrue(failStop.getMessage().contains("--jn-ping-loop"), failStop.getMessage());
+
+    IllegalArgumentException stopOnUp =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder().mode(Mode.PING).host("h").port(443).pingStopOnUp(true).build());
+    assertTrue(stopOnUp.getMessage().contains("--jn-ping-loop"), stopOnUp.getMessage());
+
+    IllegalArgumentException multiple =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.PING)
+                    .host("h")
+                    .port(443)
+                    .scanTargets(List.of("a", "b"))
+                    .pingLoop(true)
+                    .build());
+    assertTrue(multiple.getMessage().contains("single target"), multiple.getMessage());
+  }
+
+  @Test
+  void build_pingOptionsOutsidePingMode_throw() {
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> RunConfig.builder().host("h").port(80).pingTop(3).build());
+
+    assertTrue(ex.getMessage().contains("--jn-ping"), ex.getMessage());
+  }
+
+  @Test
+  void build_pingIcmpMode_needsNoPort() {
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.PING)
+            .host("example.com")
+            .pingIcmp(true)
+            .pingIcmpBinary("/bin/ping")
+            .build();
+
+    assertTrue(config.ping().icmp());
+    assertEquals("/bin/ping", config.ping().icmpBinary());
+    assertTrue(config.endpoint().ports().isEmpty());
+    assertTrue(config.isPing());
+  }
+
+  @Test
+  void build_pingIcmpMode_rejectsPortAndUnsupportedOptions() {
+    IllegalArgumentException ports =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> RunConfig.builder().mode(Mode.PING).host("h").port(443).pingIcmp(true).build());
+    assertTrue(ports.getMessage().contains("does not use a port"), ports.getMessage());
+
+    IllegalArgumentException proxy =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.PING)
+                    .host("h")
+                    .pingIcmp(true)
+                    .proxyHost("corp")
+                    .proxyPort(8080)
+                    .build());
+    assertTrue(proxy.getMessage().contains("--proxy"), proxy.getMessage());
+
+    IllegalArgumentException source =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.PING)
+                    .host("h")
+                    .pingIcmp(true)
+                    .sourceAddress("127.0.0.1")
+                    .build());
+    assertTrue(source.getMessage().contains("-s/--source"), source.getMessage());
+
+    IllegalArgumentException buffers =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.PING)
+                    .host("h")
+                    .pingIcmp(true)
+                    .receiveBufferSize(1024)
+                    .build());
+    assertTrue(buffers.getMessage().contains("-I/-O"), buffers.getMessage());
+
+    IllegalArgumentException binaryWithoutIcmp =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunConfig.builder()
+                    .mode(Mode.PING)
+                    .host("h")
+                    .port(443)
+                    .pingIcmpBinary("ping")
+                    .build());
+    assertTrue(
+        binaryWithoutIcmp.getMessage().contains("--jn-ping-icmp-bin"),
+        binaryWithoutIcmp.getMessage());
   }
 }

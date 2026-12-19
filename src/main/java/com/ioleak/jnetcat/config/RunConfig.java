@@ -2,6 +2,7 @@ package com.ioleak.jnetcat.config;
 
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
+import com.ioleak.jnetcat.util.HostTemplate;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -22,6 +23,7 @@ public record RunConfig(
     TransferConfig transfer,
     OutputOptions output,
     ScanOptions scan,
+    PingOptions ping,
     ForwardConfig forward,
     ProxyConfig proxy,
     HttpClientOptions http) {
@@ -30,6 +32,7 @@ public record RunConfig(
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
   public static final Path DEFAULT_HTTP_ROOT = Path.of(".");
   public static final int DEFAULT_HTTP_PORT = 8000;
+  public static final int DEFAULT_PING_PORT = 443;
 
   public RunConfig {
     if (mode == null) {
@@ -48,13 +51,17 @@ public record RunConfig(
         || transfer == null
         || output == null
         || scan == null
+        || ping == null
         || forward == null
         || proxy == null
         || http == null) {
       throw new IllegalArgumentException(
-          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, forward, proxy and http configurations are required");
+          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, ping, forward, proxy and http configurations are required");
     }
-    if (endpoint.ports().isEmpty() && mode != Mode.FORWARD && mode != Mode.HTTP_CLIENT) {
+    if (endpoint.ports().isEmpty()
+        && mode != Mode.FORWARD
+        && mode != Mode.HTTP_CLIENT
+        && !(mode == Mode.PING && ping.icmp())) {
       throw new IllegalArgumentException("port is required");
     }
 
@@ -99,12 +106,41 @@ public record RunConfig(
               "HTTP request mode requires a URL (e.g. jnc --jn-curl http://host/path)");
         }
       }
+      case PING -> {
+        if (ping.hostTemplate() == null && (endpoint.host() == null || endpoint.host().isBlank())) {
+          throw new IllegalArgumentException(
+              "host is required in ping mode (a target host, --jn-target-file or "
+                  + "--jn-ping-template/--jn-ping-range)");
+        }
+        if (protocol != Protocol.TCP) {
+          throw new IllegalArgumentException("--jn-ping is only supported over TCP");
+        }
+        if (ping.icmp()) {
+          if (!endpoint.ports().isEmpty()) {
+            throw new IllegalArgumentException(
+                "--jn-ping-icmp does not use a port (remove --jn-ports)");
+          }
+        } else {
+          if (endpoint.ports().size() != 1 || endpoint.ports().get(0).isRange()) {
+            throw new IllegalArgumentException("--jn-ping requires a single port (use --jn-ports)");
+          }
+          if (endpoint.ports().get(0).low() < 1) {
+            throw new IllegalArgumentException("port is required in ping mode (1-65535)");
+          }
+        }
+      }
     }
 
-    if (mode != Mode.SCAN && scan.hasOptions()) {
+    if (mode != Mode.SCAN && mode != Mode.PING && scan.hasOptions()) {
       throw new IllegalArgumentException(
           "scan options (--jn-nmap, --jn-service, --jn-reverse-dns, "
-              + "--jn-scan-profile, --jn-target-file, --jn-exclude, --jn-report) require -z (scan mode)");
+              + "--jn-scan-profile, --jn-target-file, --jn-exclude, --jn-report) require -z (scan mode) or --jn-ping");
+    }
+    if (mode != Mode.PING && ping.hasOptions()) {
+      throw new IllegalArgumentException(
+          "ping options (--jn-ping-count, --jn-ping-interval, --jn-ping-top, --jn-ping-loop, "
+              + "--jn-ping-stop-on-up, --jn-ping-fail-stop, --jn-ping-template, --jn-ping-range) "
+              + "require --jn-ping (TCP ping mode)");
     }
     if (mode == Mode.SCAN) {
       if (scan.service() && !scan.nmap()) {
@@ -129,6 +165,43 @@ public record RunConfig(
         throw new IllegalArgumentException("--jn-report-format requires --jn-report <file>");
       }
     }
+    if (mode == Mode.PING) {
+      if (scan.nmap() || scan.service()) {
+        throw new IllegalArgumentException("--jn-nmap/--jn-service cannot be used with --jn-ping");
+      }
+      if (scan.reverseDns() && !endpoint.resolveDns()) {
+        throw new IllegalArgumentException("--jn-reverse-dns cannot be combined with -n/--nodns");
+      }
+      if (scan.reportFormat() != null && scan.reportFile() == null) {
+        throw new IllegalArgumentException("--jn-report-format requires --jn-report <file>");
+      }
+      if (ping.hostTemplate() != null && !scan.targets().isEmpty()) {
+        throw new IllegalArgumentException(
+            "--jn-ping-template/--jn-ping-range cannot be combined with --jn-target-file or positional targets");
+      }
+      if (ping.loop()) {
+        long count =
+            ping.hostTemplate() != null ? ping.hostTemplate().count() : scan.targets().size();
+        if (count > 1) {
+          throw new IllegalArgumentException("--jn-ping-loop requires a single target");
+        }
+      }
+      if (tls.enabled()) {
+        throw new IllegalArgumentException("--ssl is not supported with --jn-ping");
+      }
+      if (ping.icmp()) {
+        if (proxy.enabled()) {
+          throw new IllegalArgumentException("--proxy is not supported with --jn-ping-icmp");
+        }
+        if (io.sourceAddress() != null && !io.sourceAddress().isBlank()) {
+          throw new IllegalArgumentException("-s/--source is not supported with --jn-ping-icmp");
+        }
+        if (tuning.receiveBufferSize() != null || tuning.sendBufferSize() != null) {
+          throw new IllegalArgumentException(
+              "-I/-O socket buffers are not supported with --jn-ping-icmp");
+        }
+      }
+    }
 
     if (!forward.specs().isEmpty() && mode != Mode.FORWARD) {
       throw new IllegalArgumentException("--jn-forward is only valid in forward mode");
@@ -151,8 +224,12 @@ public record RunConfig(
       }
     }
     if (proxy.enabled()
-        && !(mode == Mode.CLIENT || mode == Mode.SCAN || mode == Mode.HTTP_CLIENT)) {
-      throw new IllegalArgumentException("--proxy is only valid in client or scan mode");
+        && !(mode == Mode.CLIENT
+            || mode == Mode.SCAN
+            || mode == Mode.PING
+            || mode == Mode.HTTP_CLIENT)) {
+      throw new IllegalArgumentException(
+          "--proxy is only valid in client, scan, ping or HTTP request mode");
     }
     if (proxy.enabled() && protocol != Protocol.TCP) {
       throw new IllegalArgumentException("--proxy is only supported over TCP");
@@ -249,8 +326,9 @@ public record RunConfig(
       throw new IllegalArgumentException("--jn-timestamp requires --jn-format hex");
     }
     if (io.scanThreads() != null) {
-      if (mode != Mode.SCAN) {
-        throw new IllegalArgumentException("--jn-scan-threads is only valid with -z (scan mode)");
+      if (mode != Mode.SCAN && mode != Mode.PING) {
+        throw new IllegalArgumentException(
+            "--jn-scan-threads is only valid with -z (scan mode) or --jn-ping");
       }
       if (io.scanThreads() < 1 || io.scanThreads() > 1024) {
         throw new IllegalArgumentException(
@@ -382,6 +460,10 @@ public record RunConfig(
     return mode == Mode.HTTP_CLIENT;
   }
 
+  public boolean isPing() {
+    return mode == Mode.PING;
+  }
+
   /** Single destination or listen port (client and server modes). */
   public int port() {
     return endpoint.ports().get(0).low();
@@ -468,6 +550,15 @@ public record RunConfig(
     private Path scanReportFile;
     private ReportFormat scanReportFormat;
     private boolean scanReverseDns;
+    private int pingCount = PingOptions.DEFAULT_COUNT;
+    private Duration pingInterval = Duration.ZERO;
+    private Integer pingTop;
+    private boolean pingLoop;
+    private boolean pingStopOnUp;
+    private Integer pingFailStop;
+    private HostTemplate pingTemplate;
+    private boolean pingIcmp;
+    private String pingIcmpBinary;
     private List<ForwardSpec> forwards;
     private ProxyType proxyType;
     private String proxyHost;
@@ -774,6 +865,59 @@ public record RunConfig(
       return this;
     }
 
+    public Builder pingCount(int v) {
+      this.pingCount = v;
+      return this;
+    }
+
+    public Builder pingInterval(Duration v) {
+      this.pingInterval = v == null ? Duration.ZERO : v;
+      return this;
+    }
+
+    public Builder pingTop(Integer v) {
+      this.pingTop = v;
+      return this;
+    }
+
+    public Builder pingLoop(boolean v) {
+      this.pingLoop = v;
+      return this;
+    }
+
+    public Builder pingStopOnUp(boolean v) {
+      this.pingStopOnUp = v;
+      return this;
+    }
+
+    public Builder pingFailStop(Integer v) {
+      this.pingFailStop = v;
+      return this;
+    }
+
+    public Builder pingTemplate(HostTemplate v) {
+      this.pingTemplate = v;
+      return this;
+    }
+
+    public HostTemplate pingTemplate() {
+      return pingTemplate;
+    }
+
+    public Builder pingIcmp(boolean v) {
+      this.pingIcmp = v;
+      return this;
+    }
+
+    public boolean pingIcmp() {
+      return pingIcmp;
+    }
+
+    public Builder pingIcmpBinary(String v) {
+      this.pingIcmpBinary = v;
+      return this;
+    }
+
     public Builder forwards(List<ForwardSpec> v) {
       this.forwards = v == null ? null : List.copyOf(v);
       return this;
@@ -859,6 +1003,16 @@ public record RunConfig(
               scanReportFile,
               scanReportFormat,
               scanReverseDns),
+          new PingOptions(
+              pingCount,
+              pingInterval,
+              pingTop,
+              pingLoop,
+              pingStopOnUp,
+              pingFailStop,
+              pingTemplate,
+              pingIcmp,
+              pingIcmpBinary),
           new ForwardConfig(forwards),
           new ProxyConfig(proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword),
           httpClient);

@@ -669,4 +669,75 @@ class CliParserTest {
     assertTrue(options.nmap());
     assertEquals(Mode.SCAN, options.mode());
   }
+
+  @Test
+  void parse_pingOptions_areMapped() {
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--jn-ping",
+              "--jn-ping-count",
+              "3",
+              "--jn-ping-interval",
+              "250ms",
+              "--jn-ping-top",
+              "10",
+              "--jn-ping-template",
+              "nordvpn%d.nordvpn.com",
+              "--jn-ping-range",
+              "2000-4000",
+              "--jn-ping-loop",
+              "--jn-ping-stop-on-up",
+              "--jn-ping-fail-stop",
+              "2",
+              "host.example"
+            });
+
+    assertEquals(Mode.PING, options.mode());
+    assertEquals(3, options.pingCount());
+    assertEquals(Duration.ofMillis(250), options.pingInterval());
+    assertEquals(10, options.pingTop());
+    assertEquals("nordvpn%d.nordvpn.com", options.pingTemplate());
+    assertEquals("2000-4000", options.pingRange());
+    assertTrue(options.pingLoop());
+    assertTrue(options.pingStopOnUp());
+    assertEquals(2, options.pingFailStop());
+    assertEquals(List.of("host.example"), options.positionals());
+  }
+
+  @Test
+  void parse_pingCountOutOfRange_throws() {
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-ping", "--jn-ping-count", "0", "host.example"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-ping", "--jn-ping-count", "101", "host.example"}));
+  }
+
+  @Test
+  void parse_pingAndOtherModes_areMutuallyExclusive() {
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-ping", "-l", "9000"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-ping", "-z", "host.example"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-ping", "--jn-nmap", "host.example"}));
+    assertThrows(
+        CliException.class,
+        () -> parser.parse(new String[] {"--jn-ping", "--jn-curl", "http://host/"}));
+  }
+
+  @Test
+  void parse_pingIcmpOptions_areMapped() {
+    CliOptions options =
+        parser.parse(
+            new String[] {
+              "--jn-ping", "--jn-ping-icmp", "--jn-ping-icmp-bin", "/usr/bin/ping", "h.example"
+            });
+
+    assertEquals(Mode.PING, options.mode());
+    assertTrue(options.pingIcmp());
+    assertEquals("/usr/bin/ping", options.pingIcmpBin());
+  }
 }

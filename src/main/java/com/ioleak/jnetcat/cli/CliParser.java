@@ -4,6 +4,7 @@ import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.ForwardSpec;
 import com.ioleak.jnetcat.config.Mode;
+import com.ioleak.jnetcat.config.PingOptions;
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.ProxyType;
 import com.ioleak.jnetcat.config.ScanProfile;
@@ -75,6 +76,10 @@ public final class CliParser {
     flag("--jn-http", "jn-http");
     flag("--jn-nmap", "jn-nmap");
     flag("--jn-service", "jn-service");
+    flag("--jn-ping", "jn-ping");
+    flag("--jn-ping-icmp", "ping-icmp");
+    flag("--jn-ping-loop", "ping-loop");
+    flag("--jn-ping-stop-on-up", "ping-stop-on-up");
     flag("--jn-reverse-dns", "reverse-dns");
     flag("-N", "legacy-shutdown");
     flag("--no-shutdown", "no-shutdown");
@@ -134,6 +139,13 @@ public final class CliParser {
     value("--jn-top-ports", "top-ports");
     value("--jn-scan-profile", "scan-profile");
     value("--jn-target-file", "target-file");
+    value("--jn-ping-count", "ping-count");
+    value("--jn-ping-interval", "ping-interval");
+    value("--jn-ping-top", "ping-top");
+    value("--jn-ping-fail-stop", "ping-fail-stop");
+    value("--jn-ping-template", "ping-template");
+    value("--jn-ping-range", "ping-range");
+    value("--jn-ping-icmp-bin", "ping-icmp-bin");
     value("--jn-exclude", "exclude");
     value("--jn-report", "report");
     value("--jn-report-format", "report-format");
@@ -238,6 +250,16 @@ public final class CliParser {
     String reportFile;
     ReportFormat reportFormat;
     boolean reverseDns;
+    Integer pingCount;
+    Duration pingInterval;
+    Integer pingTop;
+    boolean pingLoop;
+    boolean pingStopOnUp;
+    Integer pingFailStop;
+    String pingTemplate;
+    String pingRange;
+    boolean pingIcmp;
+    String pingIcmpBin;
     List<ForwardSpec> forwards = new ArrayList<>();
     Integer proxyServerPort;
     String proxyHost;
@@ -432,7 +454,17 @@ public final class CliParser {
         state.httpSilent,
         state.httpFollow,
         state.httpMaxRedirs,
-        state.httpTimeout);
+        state.httpTimeout,
+        state.pingCount,
+        state.pingInterval,
+        state.pingTop,
+        state.pingLoop,
+        state.pingStopOnUp,
+        state.pingFailStop,
+        state.pingTemplate,
+        state.pingRange,
+        state.pingIcmp,
+        state.pingIcmpBin);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -481,6 +513,10 @@ public final class CliParser {
         state.nmap = true;
         state.service = true;
       }
+      case "jn-ping" -> setMode(state, Mode.PING, "--jn-ping");
+      case "ping-icmp" -> state.pingIcmp = true;
+      case "ping-loop" -> state.pingLoop = true;
+      case "ping-stop-on-up" -> state.pingStopOnUp = true;
       case "reverse-dns" -> state.reverseDns = true;
       case "legacy-shutdown" -> {
         // -N: shutting down on EOF is already the default (as in Ncat)
@@ -567,6 +603,15 @@ public final class CliParser {
           state.topPorts = parseInt(value, "--jn-top-ports", 1, PortServices.size());
       case "scan-profile" -> state.scanProfile = parseScanProfile(value);
       case "target-file" -> state.targetFile = requireText(value, "--jn-target-file");
+      case "ping-count" ->
+          state.pingCount = parseInt(value, "--jn-ping-count", 1, PingOptions.MAX_COUNT);
+      case "ping-interval" -> state.pingInterval = duration(value, "--jn-ping-interval");
+      case "ping-top" -> state.pingTop = parseInt(value, "--jn-ping-top", 1, Integer.MAX_VALUE);
+      case "ping-fail-stop" ->
+          state.pingFailStop = parseInt(value, "--jn-ping-fail-stop", 1, Integer.MAX_VALUE);
+      case "ping-template" -> state.pingTemplate = requireText(value, "--jn-ping-template");
+      case "ping-range" -> state.pingRange = requireText(value, "--jn-ping-range");
+      case "ping-icmp-bin" -> state.pingIcmpBin = requireText(value, "--jn-ping-icmp-bin");
       case "exclude" -> state.exclude = splitList(value, "--jn-exclude");
       case "report" -> state.reportFile = requireText(value, "--jn-report");
       case "report-format" -> state.reportFormat = parseReportFormat(value);

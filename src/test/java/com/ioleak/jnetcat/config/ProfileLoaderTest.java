@@ -614,4 +614,90 @@ class ProfileLoaderTest {
     assertEquals(Path.of("public"), config.effectiveHttpRoot());
     assertTrue(config.io().keepListening());
   }
+
+  @Test
+  void apply_pingProfile_mapsEveryFieldAndTemplate() throws IOException {
+    Path file =
+        writeProfile(
+            "ping.properties",
+            """
+        mode=ping
+        ports=8443
+        pingCount=3
+        pingInterval=250ms
+        pingTop=5
+        pingTemplate=nordvpn%d.nordvpn.com
+        pingRange=2000-2004
+        """);
+
+    RunConfig.Builder builder = RunConfig.builder();
+    ProfileLoader.apply(file, builder);
+    RunConfig config = builder.build();
+
+    assertEquals(Mode.PING, config.mode());
+    assertEquals(8443, config.port());
+    assertEquals(3, config.ping().count());
+    assertEquals(Duration.ofMillis(250), config.ping().interval());
+    assertEquals(5, config.ping().top());
+    assertEquals("nordvpn%d.nordvpn.com 2000-2004", config.ping().hostTemplate().describe());
+    assertEquals(5, config.ping().hostTemplate().count());
+  }
+
+  @Test
+  void apply_pingTemplateWithoutRange_throws() throws IOException {
+    Path file = writeProfile("ping-bad.properties", "mode=ping\npingTemplate=h%d.example.com\n");
+
+    ProfileLoader.ProfileException ex =
+        assertThrows(
+            ProfileLoader.ProfileException.class,
+            () -> ProfileLoader.apply(file, RunConfig.builder()));
+
+    assertTrue(ex.getMessage().contains("pingRange"), ex.getMessage());
+  }
+
+  @Test
+  void apply_pingLoopFields_areMapped() throws IOException {
+    Path file =
+        writeProfile(
+            "ping-loop.properties",
+            """
+        mode=ping
+        host=vpn.example.com
+        ports=443
+        pingLoop=true
+        pingInterval=2s
+        pingFailStop=3
+        """);
+
+    RunConfig.Builder builder = RunConfig.builder();
+    ProfileLoader.apply(file, builder);
+    RunConfig config = builder.build();
+
+    assertTrue(config.ping().loop());
+    assertEquals(3, config.ping().failStop());
+    assertEquals(Duration.ofSeconds(2), config.ping().interval());
+  }
+
+  @Test
+  void apply_pingIcmpProfile_mapsIcmpFields() throws IOException {
+    Path file =
+        writeProfile(
+            "ping-icmp.properties",
+            """
+        mode=ping
+        host=vpn.example.com
+        pingIcmp=true
+        pingIcmpBin=/opt/ping
+        pingCount=2
+        """);
+
+    RunConfig.Builder builder = RunConfig.builder();
+    ProfileLoader.apply(file, builder);
+    RunConfig config = builder.build();
+
+    assertTrue(config.ping().icmp());
+    assertEquals("/opt/ping", config.ping().icmpBinary());
+    assertEquals(2, config.ping().count());
+    assertTrue(config.endpoint().ports().isEmpty());
+  }
 }

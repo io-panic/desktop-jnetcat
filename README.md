@@ -10,6 +10,7 @@ jnc [options] [host] [port]      connect as a client (-z: port scan, ranges and 
 jnc -l [options] <port>          listen as a server
 jnc --jn-http [options] [port]   serve the current directory over HTTP (static files)
 jnc --jn-nmap [options] <target> nmap-style scan: CIDR/ranges, top ports, service detection, reports
+jnc --jn-ping [options] <target...>      TCP ping benchmark: repeated connect timing, ranking, watchdog
 jnc --jn-forward <local>=<host>:<port>   TCP port forwarding / pivot relay
 jnc --jn-proxy-server [options] <port>   SOCKS5 + HTTP CONNECT proxy server
 ```
@@ -64,6 +65,12 @@ jnc --jn-nmap 192.168.1.0/24 --jn-top-ports 100    nmap-style scan of a whole su
 jnc --jn-service 127.0.0.1 --jn-ports 22,80,8000-8010   banner/version detection on chosen ports
 jnc --jn-nmap 10.0.0.1-20 --jn-ports 1-1024 --jn-report scan.json   scan + JSON report
 jnc --jn-nmap --jn-reverse-dns 10.0.0.0/24      add PTR names (address / ptr) to the report
+
+jnc --jn-ping --jn-ports 443 --jn-ping-count 5 example.com 10.0.0.5   TCP ping: avg latency per host
+jnc --jn-ping --jn-ports 443 --jn-ping-top 10 \   rank many numbered hosts (explicit template + range)
+    --jn-ping-template 'nordvpn%d.nordvpn.com' --jn-ping-range 2000-4000
+jnc --jn-ping --jn-ports 443 --jn-ping-loop --jn-ping-interval 5s vpn.example.com   watchdog UP/DOWN
+jnc --jn-ping --jn-ping-icmp --jn-ping-count 5 example.com    ICMP echo (OS ping), RTT + TTL
 
 jnc --jn-forward 127.0.0.1:8080=10.0.0.5:80     pivot: relay local port 8080 to 10.0.0.5:80
 jnc --jn-proxy-server 1080 --jn-bind 127.0.0.1  SOCKS5 + HTTP CONNECT proxy (proxychains, curl, browser)
@@ -186,17 +193,28 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | `--jn-receive <file>` | listen mode: write the received stream into a file (TCP), print bytes + SHA-256 |
 | `--jn-timestamp` | with `--jn-format hex`: prefix each chunk with `[HH:mm:ss.SSS +D.DDDs]` (time and delta since the previous chunk) |
 | `--jn-tls-info` | with `--ssl`: log protocol, cipher, ALPN and peer certificate (subject, issuer, validity, SAN, SHA-256) |
-| `--jn-scan-threads <n>` | with `-z`: concurrent scan connections, 1-1024 (default 16, or the `--jn-scan-profile` value); results stay ordered by target then port |
+| `--jn-scan-threads <n>` | with `-z` or `--jn-ping`: concurrent probes, 1-1024 (default 16, or the `--jn-scan-profile` value); scan results stay ordered by target then port |
 | `--jn-nmap` | nmap-style scan: every positional is a target (host, `a,b`, `10.0.0.1-20`, `10.0.0.0/24`), default ports: top 100 |
 | `--jn-service` | service/version detection (implies `--jn-nmap`, TCP only) |
-| `--jn-ports <list>` | ports as `22,80,443,1-1024` or service names (`ssh`, `http`), with `-z` or `--jn-nmap` |
+| `--jn-ports <list>` | ports as `22,80,443,1-1024` or service names (`ssh`, `http`), with `-z`, `--jn-nmap` or `--jn-ping` (single port in ping mode, default 443; not used with `--jn-ping-icmp`) |
 | `--jn-top-ports <n>` | scan the n most common ports of the built-in table (1-121) |
-| `--jn-scan-profile <p>` | timing: `T0`..`T5` or `paranoid`, `sneaky`, `polite`, `normal`, `aggressive`, `insane` (default `T3`) |
-| `--jn-target-file <file>` | nmap mode: read targets from a file (one per line, `#` comments) |
-| `--jn-exclude <list>` | nmap mode: excluded targets (host, range, CIDR, comma list) |
-| `--jn-report <file>` | scan: write a report (`text`, JSON or CSV, default from the extension) |
+| `--jn-scan-profile <p>` | timing: `T0`..`T5` or `paranoid`, `sneaky`, `polite`, `normal`, `aggressive`, `insane` (default `T3`); concurrency also applies to `--jn-ping` |
+| `--jn-target-file <file>` | nmap or ping mode: read targets from a file (one per line, `#` comments) |
+| `--jn-exclude <list>` | nmap or ping mode: excluded targets (host, range, CIDR, comma list) |
+| `--jn-report <file>` | scan or ping: write a report (`text`, JSON or CSV, default from the extension) |
 | `--jn-report-format <f>` | report format: `text`, `json` or `csv` |
-| `--jn-reverse-dns` | with `--jn-nmap`: resolve PTR names for scanned addresses (text/JSON/CSV reports) |
+| `--jn-reverse-dns` | with `--jn-nmap` or `--jn-ping`: resolve PTR names for the addresses (text/JSON/CSV reports) |
+| `--jn-ping` | TCP ping benchmark: every positional is a target, `--jn-ping-count` TCP connects per target on one port, ranked by average latency |
+| `--jn-ping-count <n>` | ping: attempts per target, 1-100 (default 5) |
+| `--jn-ping-interval <time>` | ping: pause between attempts; watchdog period with `--jn-ping-loop` (default 5s in loop mode) |
+| `--jn-ping-top <n>` | ping: print only the n fastest targets (the report file keeps every target) |
+| `--jn-ping-icmp` | ping: ICMP echo through the OS `ping` binary instead of a TCP connect (no port; RTT and TTL parsed from the reply, one process per attempt) |
+| `--jn-ping-icmp-bin <path>` | ping: ping executable to run (default `ping` on the PATH, Windows falls back to `%SystemRoot%\System32\ping.exe`) |
+| `--jn-ping-template <template>` | ping: numbered host template with one `%d` placeholder (`%04d` zero-pads), e.g. `nordvpn%d.nordvpn.com` |
+| `--jn-ping-range <range>` | ping: values for `--jn-ping-template`: `start-end` or `start-end:step` (e.g. `2000-4000`, `2000-4000:10`) |
+| `--jn-ping-loop` | ping watchdog: probe the single target forever, one timestamped UP/DOWN line per cycle on stderr |
+| `--jn-ping-stop-on-up` | with `--jn-ping-loop`: stop at the first successful cycle |
+| `--jn-ping-fail-stop <n>` | with `--jn-ping-loop`: stop after n consecutive failed cycles |
 | `--jn-forward <local>=<host>:<port>` | TCP port relay (repeatable): `[addr:]port=host:port`, multi-client |
 | `--jn-proxy-server <port>` | serve SOCKS5 (CONNECT) and HTTP CONNECT on one port (multi-client, `--ssl` listener) |
 
@@ -433,6 +451,101 @@ sent, no ICMP-based state). `--ssl` forces a TLS handshake on every scanned port
 `--jn-service` the service is reported as `ssl`. Without `--jn-reverse-dns`, hosts are reported as
 given or as expanded addresses.
 
+## TCP ping benchmark (`--jn-ping`)
+
+`jnc --jn-ping [options] <target...>` times repeated TCP connections (`connect()` then close) to
+one port of every target and ranks them by average latency — a small `tcping` / TCP ping with a
+ranking table:
+
+```
+jnc --jn-ping --jn-ports 443 --jn-ping-count 5 example.com 10.0.0.5
+jnc --jn-ping --jn-ports 443 --jn-ping-count 5 --jn-ping-top 10 \
+    --jn-ping-template 'nordvpn%d.nordvpn.com' --jn-ping-range 2000-4000
+jnc --jn-ping --jn-ports 443 --jn-ping-loop --jn-ping-interval 5s vpn.example.com
+```
+
+Output (stdout) example:
+
+```
+RANK  HOST              ADDRESS    PORT  OK/N  LOSS  MIN     AVG     MEDIAN  MAX
+1     nordvpn2003.example  203.0.113.7  443   5/5   0%    21.3ms  24.1ms  23.9ms  29.0ms
+2     nordvpn2001.example  203.0.113.5  443   4/5   20%   38.5ms  40.2ms  39.9ms  44.7ms
+
+Unreachable targets:
+  nordvpn2002.example (203.0.113.6)  0/5 (100% loss)
+```
+
+* **Targets**: positionals (host, `a,b`, `10.0.0.1-20`, `10.0.0.0/24`), `--jn-target-file`, or the
+  template pair `--jn-ping-template` / `--jn-ping-range`. The template is explicit — nothing is
+  guessed from the host name format: one printf integer placeholder (`%d`, `%04d`, …) is replaced
+  by every value of the inclusive range (`start-end` or `start-end:step`), e.g.
+  `--jn-ping-template 'nordvpn%d.nordvpn.com' --jn-ping-range 2000-4000` expands to
+  `nordvpn2000.nordvpn.com` … `nordvpn4000.nordvpn.com` (change the template or range freely if the
+  numbering scheme is different: `fr%03d.example.com` + `098-104:2`, …). Expansion is capped at
+  65536 hosts, `%%` is a literal percent, and positional/`--jn-target-file` targets cannot be
+  combined with a template. Host names are resolved concurrently (64 at a time) and applied in
+  input order.
+* **Port**: `--jn-ports` (default **443**), exactly one concrete port. `--jn-top-ports` and
+  `--jn-nmap` do not apply in ping mode; `-u` and `--ssl` are rejected (plain TCP only). `--proxy`
+  (HTTP CONNECT or SOCKS5) tunnels the probes as in scan mode.
+* **Attempts**: `--jn-ping-count` TCP connects per target (1-100, default 5), back to back or
+  spaced by `--jn-ping-interval`; each connect is timed in nanoseconds (reported in ms with
+  microsecond precision). Targets are probed concurrently, bounded by `--jn-scan-threads` or the
+  `--jn-scan-profile` concurrency; `-w` sets the connect timeout, `-s`/`-I`/`-O` and `-4/-6/-n`
+  apply as in scan mode.
+* **Output**: reachable targets ranked by average latency (rank 1 fastest, ties by median then
+  host name), unreachable targets listed after; per target `OK/N` (successful attempts), loss %,
+  min, avg, median and max. `--jn-ping-top <n>` prints only the n fastest rows and summarizes the
+  rest (down targets are counted instead of listed); the exit code is `0` when at least one target
+  answered, `1` otherwise.
+* **Reports**: `--jn-report <file>` (`--jn-report-format text|json|csv` or the file extension)
+  always contains every target, even with `--jn-ping-top`. JSON root:
+  `tool`, `version`, `generatedAt`, `port`, `count`, `hosts` (in ranked order: `rank` only for
+  reachable targets, `minMs`/`avgMs`/`medianMs`/`maxMs` only when an attempt succeeded, optional
+  `address`/`ptr`) and `summary {hosts, reachable}`. CSV header:
+  `rank,host,address,port,attempts,succeeded,lossPct,minMs,avgMs,medianMs,maxMs,ptr`.
+  `--jn-reverse-dns` adds PTR names, as in nmap reports.
+* **Watchdog** (`--jn-ping-loop`): a single target probed forever; every cycle logs one timestamped
+  line on stderr (`vpn.example.com:443 UP avg 23.4ms (min 21.0ms, max 29.0ms, 5/5)` or
+  `vpn.example.com:443 DOWN (0/5 connect succeeded)`). The period is `--jn-ping-interval`
+  (default 5s). It stops on Ctrl+C, after `--jn-ping-fail-stop <n>` consecutive down cycles, or at
+  the first successful cycle with `--jn-ping-stop-on-up`. stdout stays empty in loop mode and the
+  last cycle is what `--jn-report` writes.
+* `--jn-ping` is TCP only and never sends application data: it measures the TCP handshake, not an
+  ICMP echo or a TLS handshake. For ICMP echo see `--jn-ping-icmp` below.
+
+### ICMP echo (`--jn-ping-icmp`)
+
+`--jn-ping-icmp` replaces the TCP connect with an **ICMP echo**: each attempt runs the OS `ping`
+binary once on the resolved numeric address (Windows `ping -n 1 -w <ms>`, Linux/iputils/BusyBox
+`ping -c 1 -W <sec>`, macOS `ping -c 1 -W <ms>`). No privileges are needed and nothing is added to
+the bundled runtime; the JVM never opens a raw socket.
+
+```
+jnc --jn-ping --jn-ping-icmp --jn-ping-count 5 example.com 10.0.0.5
+jnc --jn-ping --jn-ping-icmp -w 2s --jn-ping-count 3 --jn-ping-template '10.0.0.%d' --jn-ping-range 1-20
+jnc --jn-ping --jn-ping-icmp --jn-ping-loop --jn-ping-interval 5s vpn.example.com
+jnc --jn-ping --jn-ping-icmp --jn-ping-icmp-bin /usr/bin/ping example.com
+```
+
+* Same targets, template/range, concurrency, ranking, `--jn-ping-top`, reports, `--jn-report`,
+  `--jn-reverse-dns` and watchdog options as the TCP ping; the results table shows `-` in the
+  `PORT` column and gains a `TTL` column when a reply reported one (`ttl` in JSON/CSV, `protocol:
+  "icmp"`, no `port` field in JSON).
+* RTT and TTL are parsed from the reply line in any locale: reply lines carry a `TTL` token
+  (Windows IPv4, Linux, BusyBox) or a `= N ms` / `<1ms` time pattern (Windows IPv6); statistics
+  summary lines (`Minimum = …`, `rtt min/avg/max/mdev = …`, `round-trip …`) are ignored. `<1ms`
+  is reported as its 1.0 ms upper bound; a run with no reply line (timeout, unreachable, 100%
+  loss) counts as a failed attempt.
+* `-w` bounds one echo (default 10s; `0` uses 10s) and the process is killed after `-w` + 2s. A
+  ping binary that cannot be started fails the run with an explicit error (`use
+  --jn-ping-icmp-bin <path>`) instead of reporting every target as down.
+* Not applicable in ICMP mode: `--jn-ports`, `--proxy`, `-s`, `-I/-O` (rejected); `-4/-6` and `-n`
+  still drive `TargetSpecs` name resolution (the numeric address is passed to `ping`).
+* Cost: one OS process per attempt — fine for tens or hundreds of hosts; for a large sweep of
+  thousands of hosts prefer the TCP ping (or `--jn-ping-count 1`). Some minimal containers ship no
+  `ping` binary at all: pass `--jn-ping-icmp-bin` or fall back to TCP ping.
+
 ## Pivoting: port forwarding and proxy
 
 ### TCP port forwarding (`--jn-forward`)
@@ -584,11 +697,15 @@ Other accepted fields: `exec`, `shExec`, `quotesFile`, `httpRoot`, `sourceAddres
 `receiveBufferSize`, `sendBufferSize`, `broadcast`, `ssl`, `sslCert`, `sslKey`, `sslTrustfile`, `sslVerify`,
 `sslCiphers`, `sslServername`, `sslAlpn`, `sendFile`, `receiveFile`, `timestamp`, `sslInfo`, `scanThreads`,
 `receiveLimit`, `nmap`, `service`, `topPorts`, `scanProfile`, `targets`, `targetFile`, `exclude`, `reportFile`,
-`reportFormat`, `reverseDns`, `forward`, `proxy`, `proxyType`, `proxyAuth`.
+`reportFormat`, `reverseDns`, `pingCount`, `pingInterval`, `pingTop`, `pingLoop`, `pingStopOnUp`, `pingFailStop`,
+`pingTemplate`, `pingRange`, `pingIcmp`, `pingIcmpBin`, `forward`, `proxy`, `proxyType`, `proxyAuth`.
 Lists (`ports`, `allow`, `deny`, `sslCiphers`, `sslAlpn`, `targets`, `exclude`, `forward`) are comma separated
 (`ports=80, 8000-8002, ssh`); `ports` accepts service names like `--jn-ports`, `forward` takes
 `--jn-forward` specs (`forward=127.0.0.1:8080=10.0.0.5:80,8443=10.0.0.6:443`, implies `mode=forward` when
-no mode is set), `proxy=host:port`, `proxyType=http|socks5`, `proxyAuth=user:pass`.
+no mode is set), `proxy=host:port`, `proxyType=http|socks5`, `proxyAuth=user:pass`. For ping profiles,
+`pingTemplate` and `pingRange` must be defined together (same rules as `--jn-ping-template` /
+`--jn-ping-range`; `mode=ping` plus a template needs no `host`); `pingIcmp=true` selects ICMP echo
+(no `ports` key) and `pingIcmpBin` overrides the ping executable.
 Enum values are case insensitive; an unknown field, a blank value or an invalid value is a configuration error.
 
 ```
@@ -610,7 +727,7 @@ jnc -f conf/options.properties -w 2 127.0.0.1 10081     # CLI overrides the prof
 | Grouped flags (`-zv`) and attached values (`-w5`) | identical |
 | `-p <port>` together with `-l` | accepted as listen port (GNU/busybox-style convenience) |
 | `-W <bytes>` | ⚠️ TCP client only, counts **bytes** (OpenBSD `-W` counts network packets) |
-| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root`, `--jn-nmap`, `--jn-service`, `--jn-ports`, `--jn-top-ports`, `--jn-scan-profile`, `--jn-target-file`, `--jn-exclude`, `--jn-report`, `--jn-report-format`, `--jn-reverse-dns`, `--jn-forward`, `--jn-proxy-server` | ✅ JNetcat extensions (no Ncat equivalent) |
+| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root`, `--jn-nmap`, `--jn-service`, `--jn-ports`, `--jn-top-ports`, `--jn-scan-profile`, `--jn-target-file`, `--jn-exclude`, `--jn-report`, `--jn-report-format`, `--jn-reverse-dns`, `--jn-ping`, `--jn-ping-count`, `--jn-ping-interval`, `--jn-ping-top`, `--jn-ping-icmp`, `--jn-ping-icmp-bin`, `--jn-ping-template`, `--jn-ping-range`, `--jn-ping-loop`, `--jn-ping-stop-on-up`, `--jn-ping-fail-stop`, `--jn-forward`, `--jn-proxy-server` | ✅ JNetcat extensions (no Ncat equivalent) |
 | `--proxy <host:port>`, `--proxy-type http\|socks5`, `--proxy-auth <user:pass>` | ✅ HTTP CONNECT and SOCKS5 outbound (client and scan); ⚠️ `--proxy-type socks4` is rejected |
 | `-N` | accepted, no-op (already the default) |
 | `-b` | GNU netcat flag: UDP broadcast (not an Ncat option) |
@@ -651,6 +768,27 @@ jnc -zv --jn-scan-threads 32 192.168.1.10 1-1024
 
 # nmap-style scan: subnet, top ports, service versions, JSON report
 jnc --jn-nmap --jn-top-ports 50 --jn-service --jn-report scan.json 192.168.1.0/24
+
+# TCP ping: rank hosts by average connect latency (5 attempts each on port 443)
+jnc --jn-ping --jn-ports 443 --jn-ping-count 5 10.0.0.1-10
+
+# Rank a numbered range of hosts (explicit template + range), keep the 10 fastest
+jnc --jn-ping --jn-ports 443 --jn-ping-count 5 --jn-ping-top 10 \
+    --jn-report ping.json \
+    --jn-ping-template 'nordvpn%d.nordvpn.com' --jn-ping-range 2000-4000
+
+# Same range with zero padding and a step (every tenth host)
+jnc --jn-ping --jn-ports 443 --jn-ping-template 'fr%03d.example.com' --jn-ping-range 001-100:10
+
+# Watchdog: log UP/DOWN with timestamps every 5s until 3 consecutive failures
+jnc --jn-ping --jn-ports 443 --jn-ping-loop --jn-ping-interval 5s --jn-ping-fail-stop 3 vpn.example.com
+
+# ICMP echo through the OS ping binary: 5 echoes per host, RTT + TTL, JSON report
+jnc --jn-ping --jn-ping-icmp --jn-ping-count 5 -w 2s --jn-report ping-icmp.json 10.0.0.1-10
+
+# ICMP watchdog, stop at the first reply, or use a specific ping executable
+jnc --jn-ping --jn-ping-icmp --jn-ping-loop --jn-ping-stop-on-up -w 1s vpn.example.com
+jnc --jn-ping --jn-ping-icmp --jn-ping-icmp-bin /usr/bin/ping example.com
 
 # Same but skipping a few hosts and using the aggressive timing profile
 jnc --jn-nmap --jn-ports ssh,http,https,8080-8090 --jn-scan-profile T4 --jn-exclude 192.168.1.1,192.168.1.254 10.0.0.1-20
@@ -754,6 +892,17 @@ musl libc, no shared library) on Linux (see [BUILD.md](BUILD.md)).
   no OS detection, no NSE), target expansion capped at 65536 addresses, hosts scanned sequentially with
   their ports in parallel, `-z -u` still reports success unless sending failed, service probes are
   read-only (passive banner, one HTTP GET, one TLS handshake) and bounded by the profile read timeout.
+* TCP ping (`--jn-ping`): plain TCP connect timing only (no UDP, no TLS handshake timing; `-u` and
+  `--ssl` are rejected). One port per run, one active attempt per target at a time, targets
+  concurrent up to the scan threads; host name targets (and template ranges) are resolved
+  concurrently, 64 lookups at a time. `--jn-ping-loop` requires a single target; `-w` defaults to
+  10s, which is long for large sweeps — pass `-w 2s` when probing many public hosts.
+* ICMP ping (`--jn-ping-icmp`): delegates every echo to the OS `ping` binary (one process per
+  attempt, no raw sockets, no Java privileges); the output parser recognises reply lines by their
+  `TTL` token or `= N ms` / `<1ms` time pattern, `<1ms` counts as 1.0 ms and a run with no reply
+  line is a failed attempt. `--jn-ports`, `--proxy`, `-s`, `-I/-O` are rejected; `-w 0` uses 10s
+  and the process is killed after `-w` + 2s; a missing ping binary is an explicit error (override
+  with `--jn-ping-icmp-bin`). One process per attempt makes large sweeps slower than the TCP ping.
 * No configuration hot reload.
 
 ## Project layout
@@ -767,6 +916,7 @@ src/main/java/com/ioleak/jnetcat/
 ├── core/                 NetworkTool, SocketPump; tcp/, udp/, http/ (static web server, HTTP request
 │                         mode),
 │                         scan/ (port scan, nmap subset, service probes, report/ writers),
+│                         ping/ (TCP connect benchmark, watchdog, report/ writers),
 │                         forward/ (TCP relay), proxy/ (SOCKS5 + HTTP CONNECT server, outbound
 │                         ProxyConnector), process/ (-e/-c), handler/
 ├── format/               OutputSink: raw, hex, silent, file dumps; ReportFormat
@@ -777,6 +927,18 @@ src/main/dist/            files copied as-is to target/dist (jnc.bat, jnc, conf/
 
 ## History
 
+* Unreleased — TCP ping benchmark (`--jn-ping`): repeated TCP connect timing per target
+  (`--jn-ping-count`, `--jn-ping-interval`), ranking by average latency with min/avg/median/max and
+  loss (`--jn-ping-top` truncates stdout), explicit numbered host templates
+  (`--jn-ping-template` with one `%d`/`%04d` placeholder + `--jn-ping-range start-end[:step]`, cap
+  65536), watchdog loop on a single target (`--jn-ping-loop`, `--jn-ping-stop-on-up`,
+  `--jn-ping-fail-stop`), text/JSON/CSV reports (`--jn-report`) and concurrent ordered DNS
+  resolution of host name targets in `TargetSpecs`; ICMP echo mode (`--jn-ping-icmp`,
+  `--jn-ping-icmp-bin`) delegating each attempt to the OS `ping` binary with a locale-independent
+  reply parser (RTT + TTL, `protocol: "icmp"`, `ttl` column in reports); profile keys `pingCount`,
+  `pingInterval`, `pingTop`, `pingLoop`, `pingStopOnUp`, `pingFailStop`, `pingTemplate`,
+  `pingRange`, `pingIcmp`, `pingIcmpBin`; `--jn-reverse-dns` accepted in ping mode; still zero
+  dependency outside `java.base`.
 * Unreleased — HTTP request mode (`--jn-curl <url>`): curl/wget-like one-shot requests on the JDK
   `java.net.http.HttpClient` (`java.base` + `java.net.http` in the `jlink` runtime), methods `-X`/`--request`
   (GET, HEAD, POST, PUT, DELETE, PATCH, any token), body from text, `@file` (streamed, `Content-Length`) or

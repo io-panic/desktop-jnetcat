@@ -5,6 +5,7 @@ import com.ioleak.jnetcat.cli.CliOptions;
 import com.ioleak.jnetcat.cli.CliParser;
 import com.ioleak.jnetcat.cli.Help;
 import com.ioleak.jnetcat.config.HttpClientOptions;
+import com.ioleak.jnetcat.config.PingOptions;
 import com.ioleak.jnetcat.config.ProfileLoader;
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.RunConfig;
@@ -14,6 +15,13 @@ import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.forward.TcpForwarder;
 import com.ioleak.jnetcat.core.http.HttpFetchTool;
 import com.ioleak.jnetcat.core.http.HttpFileServer;
+import com.ioleak.jnetcat.core.ping.IcmpPinger;
+import com.ioleak.jnetcat.core.ping.PingResult;
+import com.ioleak.jnetcat.core.ping.Pinger;
+import com.ioleak.jnetcat.core.ping.TcpPinger;
+import com.ioleak.jnetcat.core.ping.report.PingCsvReport;
+import com.ioleak.jnetcat.core.ping.report.PingJsonReport;
+import com.ioleak.jnetcat.core.ping.report.PingTextReport;
 import com.ioleak.jnetcat.core.proxy.ProxyServer;
 import com.ioleak.jnetcat.core.scan.PortScanner;
 import com.ioleak.jnetcat.core.scan.ScanResult;
@@ -95,6 +103,10 @@ public final class JNetcat {
       return runScan(config, out, err);
     }
 
+    if (config.isPing()) {
+      return runPing(config, out, err);
+    }
+
     if (config.isHttpClient()) {
       return runHttp(config, out, err, stdin);
     }
@@ -130,6 +142,8 @@ public final class JNetcat {
             case HTTP_CLIENT ->
                 throw new IllegalStateException(
                     "HTTP request mode is handled before creating a tool");
+            case PING ->
+                throw new IllegalStateException("Ping mode is handled before creating a tool");
           };
     } catch (IOException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
@@ -224,6 +238,57 @@ public final class JNetcat {
 
   private static void applyVerbosity(int verbosity) {
     Log.setVerbosity(verbosity);
+  }
+
+  private static int runPing(RunConfig config, PrintStream out, PrintStream err) {
+    Pinger pinger = config.ping().icmp() ? new IcmpPinger(config) : new TcpPinger(config);
+    try {
+      pinger.start();
+    } catch (IOException | IllegalArgumentException ex) {
+      err.println("error: " + ex.getMessage());
+      return 1;
+    } finally {
+      pinger.close();
+    }
+
+    for (String error : pinger.errors()) {
+      err.println("error: " + error);
+    }
+
+    PingOptions ping = config.ping();
+    List<PingResult> results = pinger.results();
+    if (!ping.loop()) {
+      out.print(PingTextReport.render(results, ping.top()));
+    }
+
+    if (config.scan().reportFile() != null) {
+      ReportFormat format = config.scan().effectiveReportFormat();
+      String content =
+          switch (format) {
+            case TEXT -> PingTextReport.render(results, null);
+            case JSON ->
+                PingJsonReport.render(
+                    results,
+                    ping.icmp() ? 0 : config.port(),
+                    ping.count(),
+                    ping.icmp() ? "icmp" : "tcp",
+                    version());
+            case CSV -> PingCsvReport.render(results);
+          };
+      try {
+        Files.writeString(config.scan().reportFile(), content, StandardCharsets.UTF_8);
+      } catch (IOException ex) {
+        err.println(
+            "error: cannot write report to "
+                + config.scan().reportFile()
+                + " ("
+                + ex.getMessage()
+                + ")");
+        return 1;
+      }
+    }
+
+    return pinger.anySucceeded() ? 0 : 1;
   }
 
   private static int runHttp(

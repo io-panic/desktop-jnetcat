@@ -4,6 +4,7 @@ import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.DurationParser;
 import com.ioleak.jnetcat.util.HostPort;
+import com.ioleak.jnetcat.util.HostTemplate;
 import com.ioleak.jnetcat.util.ListFiles;
 import com.ioleak.jnetcat.util.PortRanges;
 import com.ioleak.jnetcat.util.PortServices;
@@ -87,6 +88,16 @@ public final class ProfileLoader {
           "reportFile",
           "reportFormat",
           "reverseDns",
+          "pingCount",
+          "pingInterval",
+          "pingTop",
+          "pingLoop",
+          "pingStopOnUp",
+          "pingFailStop",
+          "pingTemplate",
+          "pingRange",
+          "pingIcmp",
+          "pingIcmpBin",
           "forward",
           "proxy",
           "proxyType",
@@ -259,7 +270,53 @@ public final class ProfileLoader {
       builder.receiveLimit(integer(properties, "receiveLimit", profileFile));
     }
     applyScan(properties, builder, profileFile);
+    applyPing(properties, builder, profileFile);
     applyPivot(properties, builder, profileFile);
+  }
+
+  private static void applyPing(
+      Properties properties, RunConfig.Builder builder, Path profileFile) {
+    if (has(properties, "pingCount")) {
+      builder.pingCount(integer(properties, "pingCount", profileFile));
+    }
+    if (has(properties, "pingInterval")) {
+      builder.pingInterval(duration(properties, "pingInterval", profileFile));
+    }
+    if (has(properties, "pingTop")) {
+      builder.pingTop(integer(properties, "pingTop", profileFile));
+    }
+    if (has(properties, "pingLoop")) {
+      builder.pingLoop(bool(properties, "pingLoop", profileFile));
+    }
+    if (has(properties, "pingStopOnUp")) {
+      builder.pingStopOnUp(bool(properties, "pingStopOnUp", profileFile));
+    }
+    if (has(properties, "pingFailStop")) {
+      builder.pingFailStop(integer(properties, "pingFailStop", profileFile));
+    }
+    if (has(properties, "pingIcmp")) {
+      builder.pingIcmp(bool(properties, "pingIcmp", profileFile));
+    }
+    if (has(properties, "pingIcmpBin")) {
+      builder.pingIcmpBinary(text(properties, "pingIcmpBin", profileFile));
+    }
+    boolean hasTemplate = has(properties, "pingTemplate");
+    boolean hasRange = has(properties, "pingRange");
+    if (hasTemplate != hasRange) {
+      throw new ProfileException(
+          "Profile " + profileFile + " must define both 'pingTemplate' and 'pingRange'");
+    }
+    if (hasTemplate) {
+      try {
+        builder.pingTemplate(
+            HostTemplate.parse(
+                text(properties, "pingTemplate", profileFile),
+                text(properties, "pingRange", profileFile)));
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException(
+            "Invalid ping template in profile " + profileFile + ": " + ex.getMessage());
+      }
+    }
   }
 
   private static void applyPivot(

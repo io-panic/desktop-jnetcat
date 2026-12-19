@@ -15,6 +15,7 @@ public final class Help {
           jnc -l [options] <port>         listen as a server
           jnc --jn-http [options] [port]  serve the current directory over HTTP (static files)
           jnc --jn-curl [options] <url>   issue one HTTP request (curl-like subset)
+          jnc --jn-ping [options] <target...>  TCP connect benchmark / watchdog (latency ranking)
 
         Options (netcat / Ncat compatible):
           -4, --ipv4                  IPv4 addresses only
@@ -90,7 +91,25 @@ public final class Help {
               --jn-exclude <list>     nmap mode: excluded targets (host, range, CIDR, comma list)
               --jn-report <file>      scan: write a report (text, JSON or CSV)
               --jn-report-format <f>  report format: text | json | csv (default: from the extension)
-              --jn-reverse-dns        with --jn-nmap: resolve PTR names for scanned addresses
+              --jn-reverse-dns        with --jn-nmap / --jn-ping: resolve PTR names
+              --jn-ping               TCP connect benchmark: repeat a TCP connect per target
+                                      (--jn-ping-count times on one port) and rank by avg latency
+              --jn-ping-count <n>     attempts per target, 1-100 (default 5)
+              --jn-ping-interval <t>  pause between attempts; watchdog period with --jn-ping-loop
+                                      (default 5s in loop mode)
+              --jn-ping-top <n>       print only the n fastest targets (the report keeps all)
+              --jn-ping-icmp          ICMP echo through the OS ping binary instead of TCP connect
+                                      (no port; RTT and TTL come from ping, one process per attempt)
+              --jn-ping-icmp-bin <b>  ping executable to run (default: ping on PATH, Windows
+                                      falls back to the System32 ping.exe)
+              --jn-ping-template <t>  host template with one %%d placeholder, e.g.
+                                      nordvpn%%d.nordvpn.com (%%04d zero-pads)
+              --jn-ping-range <r>     values for the template: start-end or start-end:step
+                                      (e.g. 2000-4000, 2000-4000:10)
+              --jn-ping-loop          watchdog: probe the single target forever, one timestamped
+                                      UP/DOWN line per cycle on stderr (stdout stays clean)
+              --jn-ping-stop-on-up    with --jn-ping-loop: stop at the first successful cycle
+              --jn-ping-fail-stop <n> with --jn-ping-loop: stop after n consecutive failed cycles
               --jn-forward <local>=<host>:<port>  TCP relay (repeatable): listen on <local> (port or
                                       addr:port) and forward every client to <host>:<port>; -m, -w, -i,
                                       --allow/--deny and --jn-bind apply (plain TCP)
@@ -135,6 +154,15 @@ public final class Help {
         virtual threads; port states are open, closed or filtered. --jn-service adds passive banner
         reads, an HTTP/1.0 GET on web ports and a TLS handshake on TLS ports (read-only probes).
         Exportable with --jn-report (text table, JSON or CSV).
+
+        TCP ping benchmark: jnc --jn-ping [options] <target...> connects --jn-ping-count times to
+        one port (--jn-ports, default 443) per target and ranks targets by average latency (min,
+        avg, median, max, loss). Targets, --jn-target-file, --jn-exclude, --jn-scan-threads,
+        --jn-scan-profile, --jn-reverse-dns, --jn-report, -w, -4/-6/-n, -s, -I/-O and --proxy
+        apply as in scan mode. --jn-ping-template/--jn-ping-range generate numbered host names.
+        --jn-ping-icmp swaps the TCP handshake for an OS ICMP echo (one ping process per attempt,
+        no port, no --proxy/-s/-I/-O); TTL is reported when the reply carries one. Plain TCP ping
+        only (no -u, --ssl).
 
         Pivoting: jnc --jn-forward 8080=10.0.0.5:80 relays TCP clients to a fixed target;
         jnc --jn-proxy-server 1080 --jn-bind 127.0.0.1 serves SOCKS5 and HTTP CONNECT on one
