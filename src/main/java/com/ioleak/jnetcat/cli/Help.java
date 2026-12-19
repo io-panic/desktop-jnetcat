@@ -14,6 +14,7 @@ public final class Help {
           jnc [options] [host] [port]     connect as a client (-z: port scan, ranges and lists allowed)
           jnc -l [options] <port>         listen as a server
           jnc --jn-http [options] [port]  serve the current directory over HTTP (static files)
+          jnc --jn-curl [options] <url>   issue one HTTP request (curl-like subset)
 
         Options (netcat / Ncat compatible):
           -4, --ipv4                  IPv4 addresses only
@@ -71,6 +72,7 @@ public final class Help {
               --jn-handler <kind>     listen handler: basic | echo | quote | shell | http (default: basic)
               --jn-http               serve the current directory over HTTP (-l -k --jn-handler http, default port 8000)
               --jn-root <dir>         with --jn-http / --jn-handler http: directory to serve (default: .)
+              --jn-curl               HTTP request mode (curl-like subset): jnc --jn-curl [options] <url>
               --jn-quotes <file>      quotes file for the quote server (default: conf/quotes.txt)
               --jn-bind <address>     address to bind to in listen mode (default: all interfaces)
               --jn-send <file>        client: send a file, print its SHA-256 (TCP only)
@@ -103,6 +105,32 @@ public final class Help {
         Static web server: jnc --jn-http [port] serves the current directory (GET/HEAD only, index.html
         or a directory listing). Use --jn-root <dir> to serve another directory, --ssl for HTTPS.
 
+        HTTP request (--jn-curl): one request through the JDK HTTP client (HTTP/2 with HTTP/1.1
+        fallback), URL as the positional argument (http:// assumed when the scheme is omitted).
+          -X, --request <method>  GET (default), HEAD, POST, PUT, DELETE, PATCH or any method token
+          --data <text|@file|@->  request body; @file streams a file, @- streams stdin (chunked);
+                                  repeatable text values are joined with '&'; a body defaults the
+                                  method to POST and the Content-Type to application/x-www-form-urlencoded
+          --data-binary <...>     same as --data (binary-safe alias)
+          -H, --header 'N: v'     extra request header (repeatable); Host, Connection, Content-Length,
+                                  Expect, Upgrade and Transfer-Encoding are managed by the client
+          --include               write the status line and response headers before the body
+          --head                  send HEAD and print the status line and headers (implies --include)
+          --silent                do not print the status line on stderr (errors are still printed)
+          -L, --location          follow redirects (301/302: POST becomes GET, 303: GET unless HEAD,
+                                  307/308: method and body are kept; Authorization dropped on a new host)
+          --max-redirs <n>        redirect limit (0-100, default 10)
+          --timeout <time>        total timeout of one request (0 = none)
+          -o, --output <file>     write the status/headers (with --include/--head) and the body to a
+                                  file (streamed, --append-output appends) instead of stdout
+          --insecure              do not verify the TLS certificate (alias of --ssl-noverify)
+          --cacert <pem>          trust a PEM certificate file (alias of --ssl-trustfile)
+          --proxy <host:port>     HTTP proxy (--proxy-auth user:pass; SOCKS5 is not supported here)
+          -w, --wait <time>       connect timeout (default 10s)
+        Without --include the response body goes to stdout and the final status line (e.g.
+        HTTP/1.1 404 Not Found) goes to stderr. The exit code is 0 when the final status is below
+        400 and 1 on 4xx/5xx or on a network/TLS/timeout error.
+
         Port scan (nmap-style subset): jnc --jn-nmap [options] <target...> runs TCP connect scans on
         virtual threads; port states are open, closed or filtered. --jn-service adds passive banner
         reads, an HTTP/1.0 GET on web ports and a TLS handshake on TLS ports (read-only probes).
@@ -121,10 +149,13 @@ public final class Help {
         Not supported: -t/--telnet, -U/--unixsock, --sctp, source routing (-g/-G), -M (TTL),
         -T (TOS); SOCKS4 proxies, SOCKS5 UDP ASSOCIATE, HTTP proxy non-CONNECT requests,
         reverse tunnels, TLS on forward legs; nmap SYN/FIN/Xmas/NULL scans, OS detection,
-        NSE scripts and raw sockets.
+        NSE scripts and raw sockets. In HTTP request mode (--jn-curl): -4/-6, -n, -s/-p source
+        binding, SOCKS5 proxies, gzip decoding (Accept-Encoding: identity is sent) and the Ncat
+        options not listed above.
         Note: -m is --max-conns as in Ncat (not the OpenBSD minttl option).
 
-        Exit codes: 0 success, 1 error (network, usage or configuration, scan with no open port).
+        Exit codes: 0 success, 1 error (network, usage or configuration, scan with no open port,
+        HTTP request mode with a 4xx/5xx final status).
         """
         .formatted(version, PortServices.size());
   }

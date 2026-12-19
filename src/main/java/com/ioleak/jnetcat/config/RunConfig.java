@@ -23,7 +23,8 @@ public record RunConfig(
     OutputOptions output,
     ScanOptions scan,
     ForwardConfig forward,
-    ProxyConfig proxy) {
+    ProxyConfig proxy,
+    HttpClientOptions http) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
@@ -48,11 +49,12 @@ public record RunConfig(
         || output == null
         || scan == null
         || forward == null
-        || proxy == null) {
+        || proxy == null
+        || http == null) {
       throw new IllegalArgumentException(
-          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, forward and proxy configurations are required");
+          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, forward, proxy and http configurations are required");
     }
-    if (endpoint.ports().isEmpty() && mode != Mode.FORWARD) {
+    if (endpoint.ports().isEmpty() && mode != Mode.FORWARD && mode != Mode.HTTP_CLIENT) {
       throw new IllegalArgumentException("port is required");
     }
 
@@ -89,6 +91,12 @@ public record RunConfig(
         if (endpoint.ports().size() != 1 || endpoint.ports().get(0).isRange()) {
           throw new IllegalArgumentException(
               "proxy mode requires a single port (--jn-proxy-server <port>)");
+        }
+      }
+      case HTTP_CLIENT -> {
+        if (!http.enabled()) {
+          throw new IllegalArgumentException(
+              "HTTP request mode requires a URL (e.g. jnc --jn-curl http://host/path)");
         }
       }
     }
@@ -142,7 +150,8 @@ public record RunConfig(
             "-p/--source-port is not supported in forward or proxy mode");
       }
     }
-    if (proxy.enabled() && !(mode == Mode.CLIENT || mode == Mode.SCAN)) {
+    if (proxy.enabled()
+        && !(mode == Mode.CLIENT || mode == Mode.SCAN || mode == Mode.HTTP_CLIENT)) {
       throw new IllegalArgumentException("--proxy is only valid in client or scan mode");
     }
     if (proxy.enabled() && protocol != Protocol.TCP) {
@@ -216,7 +225,10 @@ public record RunConfig(
     if (tuning.broadcast() && protocol != Protocol.UDP) {
       throw new IllegalArgumentException("-b is only valid with -u (UDP)");
     }
-    if (tls.hasOptionsWithoutTls()) {
+    if (mode == Mode.HTTP_CLIENT) {
+      validateHttpClient(mode, protocol, proxy, tls);
+    }
+    if (tls.hasOptionsWithoutTls() && mode != Mode.HTTP_CLIENT) {
       throw new IllegalArgumentException(
           "TLS options (--ssl-cert, --ssl-key, --ssl-trustfile, --ssl-verify/"
               + "--ssl-noverify, --ssl-ciphers, --ssl-servername, --ssl-alpn) require --ssl");
@@ -311,6 +323,35 @@ public record RunConfig(
     }
   }
 
+  private static void validateHttpClient(
+      Mode mode, Protocol protocol, ProxyConfig proxy, TlsConfig tls) {
+    if (mode != Mode.HTTP_CLIENT) {
+      return;
+    }
+    if (protocol != Protocol.TCP) {
+      throw new IllegalArgumentException("--jn-curl is only supported over TCP");
+    }
+    if (proxy.enabled() && proxy.type() != ProxyType.HTTP) {
+      throw new IllegalArgumentException(
+          "--jn-curl supports HTTP proxies only (use --proxy-type http)");
+    }
+    if (tls.enabled()) {
+      throw new IllegalArgumentException(
+          "--jn-curl does not use --ssl: TLS is selected by an https:// URL "
+              + "(--ssl-noverify/--insecure, --ssl-trustfile/--cacert, --ssl-cert/--ssl-key "
+              + "and --ssl-ciphers apply without --ssl)");
+    }
+    if (tls.serverName() != null) {
+      throw new IllegalArgumentException("--ssl-servername is not supported with --jn-curl");
+    }
+    if (!tls.alpn().isEmpty()) {
+      throw new IllegalArgumentException("--ssl-alpn is not supported with --jn-curl");
+    }
+    if (tls.info()) {
+      throw new IllegalArgumentException("--jn-tls-info is not supported with --jn-curl");
+    }
+  }
+
   private static void validateSingleConcretePort(String label, List<PortRange> ports) {
     if (ports.size() != 1 || ports.get(0).isRange()) {
       throw new IllegalArgumentException(
@@ -335,6 +376,10 @@ public record RunConfig(
 
   public boolean isProxy() {
     return mode == Mode.PROXY;
+  }
+
+  public boolean isHttpClient() {
+    return mode == Mode.HTTP_CLIENT;
   }
 
   /** Single destination or listen port (client and server modes). */
@@ -429,6 +474,7 @@ public record RunConfig(
     private Integer proxyPort;
     private String proxyUsername;
     private String proxyPassword;
+    private HttpClientOptions httpClient = HttpClientOptions.disabled();
 
     private Builder() {}
 
@@ -762,6 +808,11 @@ public record RunConfig(
       return proxyHost;
     }
 
+    public Builder httpClient(HttpClientOptions v) {
+      this.httpClient = v == null ? HttpClientOptions.disabled() : v;
+      return this;
+    }
+
     public RunConfig build() {
       TlsConfig tlsConfig =
           new TlsConfig(
@@ -809,7 +860,8 @@ public record RunConfig(
               scanReportFormat,
               scanReverseDns),
           new ForwardConfig(forwards),
-          new ProxyConfig(proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword));
+          new ProxyConfig(proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword),
+          httpClient);
     }
   }
 }

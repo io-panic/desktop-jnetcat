@@ -11,7 +11,9 @@ public enum Mode {
   /** TCP port forwarding ({@code --jn-forward}). */
   FORWARD,
   /** SOCKS5 / HTTP CONNECT proxy server ({@code --jn-proxy-server}). */
-  PROXY;
+  PROXY,
+  /** One-shot HTTP request ({@code --jn-curl <url>}), curl-like subset. */
+  HTTP_CLIENT;
 
   /** True for the modes that bind a listening socket (server, forward, proxy). */
   public boolean isListener() {

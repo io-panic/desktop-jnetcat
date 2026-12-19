@@ -4,6 +4,7 @@ import com.ioleak.jnetcat.cli.CliException;
 import com.ioleak.jnetcat.cli.CliOptions;
 import com.ioleak.jnetcat.cli.CliParser;
 import com.ioleak.jnetcat.cli.Help;
+import com.ioleak.jnetcat.config.HttpClientOptions;
 import com.ioleak.jnetcat.config.ProfileLoader;
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.RunConfig;
@@ -11,6 +12,7 @@ import com.ioleak.jnetcat.config.ScanOptions;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.forward.TcpForwarder;
+import com.ioleak.jnetcat.core.http.HttpFetchTool;
 import com.ioleak.jnetcat.core.http.HttpFileServer;
 import com.ioleak.jnetcat.core.proxy.ProxyServer;
 import com.ioleak.jnetcat.core.scan.PortScanner;
@@ -93,6 +95,10 @@ public final class JNetcat {
       return runScan(config, out, err);
     }
 
+    if (config.isHttpClient()) {
+      return runHttp(config, out, err, stdin);
+    }
+
     OutputSink sink;
     try {
       sink = OutputSinks.create(config.output(), out);
@@ -121,6 +127,9 @@ public final class JNetcat {
             case PROXY -> ProxyServer.bind(config);
             case SCAN ->
                 throw new IllegalStateException("Scan mode is handled before creating a tool");
+            case HTTP_CLIENT ->
+                throw new IllegalStateException(
+                    "HTTP request mode is handled before creating a tool");
           };
     } catch (IOException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
@@ -217,6 +226,18 @@ public final class JNetcat {
     Log.setVerbosity(verbosity);
   }
 
+  private static int runHttp(
+      RunConfig config, PrintStream out, PrintStream err, InputStream stdin) {
+    HttpFetchTool tool = new HttpFetchTool(config, stdin);
+    try {
+      return tool.execute(out, err);
+    } catch (IOException | IllegalArgumentException ex) {
+      err.println("error: " + ex.getMessage());
+      LOG.debug("HTTP request failed", ex);
+      return 1;
+    }
+  }
+
   private static void closeSink(OutputSink sink) {
     try {
       sink.close();
@@ -228,6 +249,11 @@ public final class JNetcat {
   private static void validateForRun(RunConfig config) {
     if (config.transfer().isSend() && !Files.isRegularFile(config.transfer().sendFile())) {
       throw new IllegalArgumentException("Send file not found: " + config.transfer().sendFile());
+    }
+    if (config.isHttpClient()
+        && config.http().body().kind() == HttpClientOptions.BodyKind.FILE
+        && !Files.isRegularFile(config.http().body().file())) {
+      throw new IllegalArgumentException("Data file not found: " + config.http().body().file());
     }
     if (config.isServer() && config.handler().kind() == ServerKind.QUOTE) {
       Path quotesFile = config.effectiveQuotesFile();

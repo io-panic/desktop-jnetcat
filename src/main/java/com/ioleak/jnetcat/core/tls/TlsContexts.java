@@ -37,6 +37,22 @@ public final class TlsContexts {
     if (tls == null || !tls.enabled()) {
       throw new IOException("TLS is not enabled");
     }
+    return initialise(tls, server);
+  }
+
+  /**
+   * Client TLS context for modes where TLS is selected by the URL scheme (HTTP request mode):
+   * verification, trust file, client certificate and key apply without {@code --ssl}; when nothing
+   * is configured the JDK default trust store is used.
+   */
+  public static SSLContext clientContext(TlsConfig tls) throws IOException {
+    return initialise(tls, false);
+  }
+
+  private static SSLContext initialise(TlsConfig tls, boolean server) throws IOException {
+    if (tls == null) {
+      throw new IOException("TLS is not enabled");
+    }
 
     try {
       KeyManager[] keyManagers = null;

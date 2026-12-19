@@ -19,6 +19,9 @@ import com.ioleak.jnetcat.util.Log;
 import com.ioleak.jnetcat.util.PortServices;
 import com.ioleak.jnetcat.util.ReverseDns;
 import java.io.ByteArrayOutputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -69,6 +72,17 @@ public final class SelfTest {
       }
       if (PortServices.top(1).isEmpty()) {
         throw new IllegalStateException("self-test port table is empty");
+      }
+
+      try (HttpClient probeClient =
+          HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+        HttpRequest probeRequest =
+            HttpRequest.newBuilder(URI.create("http://127.0.0.1/self-test")).GET().build();
+        if (probeClient.version() != HttpClient.Version.HTTP_1_1
+            || !"GET".equals(probeRequest.method())
+            || !"127.0.0.1".equals(probeRequest.uri().getHost())) {
+          throw new IllegalStateException("self-test HTTP client failed");
+        }
       }
 
       ForwardSpec forward = ForwardSpec.parse("127.0.0.1:8080=127.0.0.1:80");

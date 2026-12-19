@@ -178,6 +178,7 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | `--jn-handler <kind>` | listen handler: `basic` (default), `echo`, `quote`, `shell` (`exec` alias), `http` (`web` alias) |
 | `--jn-http` | serve the current directory over HTTP (implies `-l -k --jn-handler http`, default port 8000) |
 | `--jn-root <dir>` | with `--jn-http` / `--jn-handler http`: directory to serve (default: current directory) |
+| `--jn-curl <url>` | one HTTP request (curl-like subset): `--data`/`--data-binary`, `-H`, `-o`, `--include`, `--head`, `-L`, exit code on 4xx/5xx — see [HTTP request](#http-request---jn-curl) |
 | `--jn-quotes <file>` | quotes file for the quote server (default `conf/quotes.txt`, UDP only) |
 | `--jn-bind <address>` | address to bind to in listen mode (default: all interfaces) |
 | `-f`, `--jn-profile <file>` | load defaults from a `.properties` profile |
@@ -269,6 +270,61 @@ Behaviour (kept deliberately small):
 Not supported (by design): POST/PUT/WebDAV/CGI, HTTP/2, gzip, Range requests, authentication.
 The whole root directory is served, including dotfiles: on a shared network prefer
 `--jn-bind 127.0.0.1` or `--allow <cidr>`. This is a convenience file server, not a web application server.
+
+## HTTP request (`--jn-curl`)
+
+`jnc --jn-curl [options] <url>` sends **one** HTTP request through the JDK `java.net.http.HttpClient`
+(HTTP/2 with HTTP/1.1 fallback) and streams the response: curl/wget-like basics, plus the HTTP
+status made obvious (status line on stderr, exit code 1 on 4xx/5xx). The URL is the positional
+argument; `http://` is assumed when the scheme is omitted.
+
+```
+jnc --jn-curl http://example.com/                               GET, body on stdout, "HTTP/1.1 200 OK" on stderr
+jnc --jn-curl --data '{"a":1}' -H 'Content-Type: application/json' http://host/api   POST JSON (method defaults to POST)
+jnc --jn-curl -X PUT --data-binary @payload.bin http://host/upload                   stream a file (Content-Length)
+printf 'hello' | jnc --jn-curl --data-binary @- http://host/echo                    stream stdin (chunked)
+jnc --jn-curl -o file.bin http://host/file.bin --append-output                      write the body to a file
+jnc --jn-curl --head https://host/                                                 HEAD: status + headers only
+jnc --jn-curl --include http://host/                                               status + headers + body on stdout
+jnc --jn-curl -L --max-redirs 5 --timeout 10s --insecure https://lab.local/        follow redirects, timeout, no verify
+jnc --jn-curl --cacert lab.pem --proxy corp:8080 --proxy-auth u:p https://host/    custom CA and HTTP proxy
+```
+
+| Option | Behaviour |
+|---|---|
+| `-X`, `--request <method>` | `GET` (default), `HEAD`, `POST`, `PUT`, `DELETE`, `PATCH` or any token (`-XPOST` works) |
+| `--data <text\|@file\|@->` | request body: literal text, `@file` (streamed with `Content-Length`), `@-` (stdin, chunked); repeating it joins literal values with `&`; a body defaults the method to `POST` and `Content-Type` to `application/x-www-form-urlencoded` |
+| `--data-binary <…>` | binary-safe alias of `--data` |
+| `-H`, `--header 'Name: value'` | extra header (repeatable); `Host`, `Connection`, `Content-Length`, `Expect`, `Upgrade`, `Transfer-Encoding` are managed by the client and refused |
+| `--include` | write the status line, the response headers and a blank line before the body (also in `-o`) |
+| `--head` | send `HEAD` and print status + headers (implies `--include`; conflicts with `-X` other than `HEAD`) |
+| `--silent` | no status line on stderr (transport/TLS errors are still printed) |
+| `-L`, `--location` | follow 301/302 (POST becomes GET), 303 (GET unless HEAD), 307/308 (method and body kept); `Authorization` is dropped on a new origin |
+| `--max-redirs <n>` | redirect limit, 0-100 (default 10) |
+| `--timeout <time>` | total timeout of one request (0 = none; `500ms`, `2m`…) |
+| `-o`, `--output <file>` | write status/headers (with `--include`/`--head`) and the body to a file, streamed; `--append-output` appends |
+| `--insecure` | do not verify the TLS certificate (alias of `--ssl-noverify`); `--cacert <pem>` trusts a PEM file (alias of `--ssl-trustfile`) |
+| `--ssl-cert`/`--ssl-key` | client certificate for https (PEM, PKCS#8 key) |
+| `--proxy`, `--proxy-auth` | HTTP proxy (+ Basic auth); SOCKS5 is refused in this mode |
+| `-w`, `--wait <time>` | connect timeout (default 10s) |
+| `-v` | debug log (`--jn-curl -v` logs each hop) |
+
+Output and exit codes:
+
+* Without `--include`, the response **body** goes to stdout (or `-o <file>`) and the final status
+  line (`HTTP/1.1 404 Not Found`) goes to stderr, so the error code is never hidden.
+* `--include` writes `HTTP/1.1 <code> <reason>` (or `HTTP/2 <code>`), the headers
+  (`Name: value`, canonical case) and a blank line before the body; nothing is printed on stderr.
+* Exit code `0` when the final status is below 400, `1` on 4xx/5xx or on a network/TLS/timeout error.
+* The body is streamed (`BodyHandlers.ofInputStream`) to stdout or the `-o` file: it is never
+  buffered entirely in memory. `Accept-Encoding: identity` is sent (no gzip decoding).
+* Header names are canonicalised (`Content-Type`) and repeated response headers are printed on
+  separate lines; HTTP/2 responses have no reason phrase.
+
+Not supported in this mode: `-4/-6`, `-n`, `-s`/`-p` source binding, `-u`, SOCKS5 proxies, gzip
+decoding, `--ssl` itself (TLS is selected by an `https://` URL), `--ssl-servername`/`--ssl-alpn`/
+`--jn-tls-info`, and the other Ncat options (`-k`, `-m`, `-i`, `-d`, `-x`, `--jn-format`… are
+rejected with a clear message).
 
 ## Port scanning (nmap-style subset)
 
@@ -573,6 +629,13 @@ jnc -f conf/options.properties -w 2 127.0.0.1 10081     # CLI overrides the prof
 # HTTP request by hand, with timing (time + delta per chunk)
 printf "GET / HTTP/1.0\r\nHost: example.com\r\n\r\n" | jnc --jn-format hex --jn-timestamp example.com 80
 
+# One-shot HTTP request: body on stdout, status line on stderr, exit code 1 on 4xx/5xx
+jnc --jn-curl http://example.com/
+jnc --jn-curl --data '{"a":1}' -H 'Content-Type: application/json' http://api.local/items
+jnc --jn-curl -X PUT --data-binary @payload.bin http://upload.local/file
+printf "hello" | jnc --jn-curl --data-binary @- http://echo.local/
+jnc --jn-curl --head -L --insecure https://lab.local/
+
 # One-shot server: reply with a fixed payload to the first client
 printf "HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok" | jnc -l 8080
 
@@ -640,7 +703,7 @@ See [BUILD.md](BUILD.md). The distribution is written to `target/dist`:
 target/dist/
 ├── jnc.bat                  Windows launcher, uses the bundled JRE
 ├── jnc                      POSIX sh launcher (Linux, macOS, BSD), bundled JRE or JAVA_HOME/java
-├── jre/                     minimal Java 21 runtime generated by jlink (java.base only, ~30 MB, not committed)
+├── jre/                     minimal Java 21 runtime generated by jlink (java.base and java.net.http, ~31 MB, not committed)
 ├── conf/
 │   ├── options.properties   example profile
 │   └── quotes.txt           quotes for the quote server
@@ -676,6 +739,12 @@ musl libc, no shared library) on Linux (see [BUILD.md](BUILD.md)).
 * Static HTTP server (`--jn-http`): one request per connection (`Connection: close`), `GET`/`HEAD` only,
   no keep-alive, no Range, no POST/PUT, no authentication. The whole root directory is served, dotfiles
   included; bind to `127.0.0.1` or use `--allow` on untrusted networks. The output sink is not written to.
+* HTTP request mode (`--jn-curl`): one request per invocation through the JDK `HttpClient` (HTTP/2 with
+  HTTP/1.1 fallback); body streamed to stdout or `-o`; no gzip decoding (`Accept-Encoding: identity`),
+  no SOCKS5 proxy, no `-4/-6/-s/-p` binding; `Host`, `Connection`, `Content-Length`, `Expect`, `Upgrade`
+  and `Transfer-Encoding` are managed by the client; redirects are followed manually (`--max-redirs`,
+  301/302 POST→GET, 303 →GET, 307/308 keep method and body) and `Authorization` is dropped on a new
+  origin; exit code `1` on a 4xx/5xx final status.
 * Port forwarding (`--jn-forward`): plain TCP only (no TLS on the tunnel legs, no UDP), targets resolved
   at startup, nothing written to stdout, `-m` limits concurrent clients (default 100).
 * Proxy (`--jn-proxy-server`): TCP CONNECT tunnels only — SOCKS5 `BIND`/`UDP ASSOCIATE` and HTTP proxy
@@ -695,7 +764,8 @@ src/main/java/com/ioleak/jnetcat/
 ├── SelfTest.java         build-time self-test run inside the bundled jlink runtime
 ├── cli/                  CliParser (Ncat options), CliOptions, Help
 ├── config/               RunConfig (immutable, validated), profile loader, enums
-├── core/                 NetworkTool, SocketPump; tcp/, udp/, http/ (static web server),
+├── core/                 NetworkTool, SocketPump; tcp/, udp/, http/ (static web server, HTTP request
+│                         mode),
 │                         scan/ (port scan, nmap subset, service probes, report/ writers),
 │                         forward/ (TCP relay), proxy/ (SOCKS5 + HTTP CONNECT server, outbound
 │                         ProxyConnector), process/ (-e/-c), handler/
@@ -707,6 +777,15 @@ src/main/dist/            files copied as-is to target/dist (jnc.bat, jnc, conf/
 
 ## History
 
+* Unreleased — HTTP request mode (`--jn-curl <url>`): curl/wget-like one-shot requests on the JDK
+  `java.net.http.HttpClient` (`java.base` + `java.net.http` in the `jlink` runtime), methods `-X`/`--request`
+  (GET, HEAD, POST, PUT, DELETE, PATCH, any token), body from text, `@file` (streamed, `Content-Length`) or
+  `@-` (stdin, chunked) with `--data`/`--data-binary`, repeatable `-H`/`--header`, streamed body to stdout
+  or `-o` (`--append-output`), `--include` (status line + headers), `--head`, `--silent`, `-L`/`--location`
+  with `--max-redirs` (301/302 POST→GET, 303 →GET, 307/308 keep body, `Authorization` dropped cross-origin),
+  `--timeout`, connect timeout via `-w`, `--insecure`/`--cacert`/`--ssl-cert`/`--ssl-key` for https, HTTP
+  `--proxy`/`--proxy-auth`; status line printed on stderr (so the HTTP error code is always visible) and
+  exit code `1` on 4xx/5xx; `SelfTest` exercises `java.net.http` in the bundled runtime.
 * `v2.3.2` — Windows ↔ Linux support and shell/proxy fixes: Linux x64 artifacts (`jnetcat-<version>-linux-x64`
   fully static musl executable built by the `native-static` profile, `jnetcat-<version>-linux-x64.zip` with
   the POSIX `jnc` launcher and Linux `jlink` runtime, portable `jnetcat-<version>.jar`); `.gitattributes`

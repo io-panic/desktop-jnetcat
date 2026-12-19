@@ -4,6 +4,7 @@ import com.ioleak.jnetcat.config.AccessPolicy;
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.ForwardSpec;
+import com.ioleak.jnetcat.config.HttpClientOptions;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.PortRange;
 import com.ioleak.jnetcat.config.Protocol;
@@ -17,10 +18,13 @@ import com.ioleak.jnetcat.util.ListFiles;
 import com.ioleak.jnetcat.util.PortRanges;
 import com.ioleak.jnetcat.util.PortServices;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** Values explicitly provided on the command line. {@code null} means "not provided". */
 public record CliOptions(
@@ -93,7 +97,16 @@ public record CliOptions(
     ProxyType proxyType,
     String proxyUsername,
     String proxyPassword,
-    List<String> positionals) {
+    List<String> positionals,
+    String httpMethod,
+    List<String> httpData,
+    List<String> httpHeaders,
+    Boolean httpInclude,
+    Boolean httpHead,
+    Boolean httpSilent,
+    Boolean httpFollow,
+    Integer httpMaxRedirs,
+    Duration httpTimeout) {
 
   private static final int DEFAULT_NMAP_TOP_PORTS = 100;
 
@@ -105,6 +118,8 @@ public record CliOptions(
     exclude = exclude == null ? null : List.copyOf(exclude);
     forwards = forwards == null ? List.of() : List.copyOf(forwards);
     positionals = positionals == null ? List.of() : List.copyOf(positionals);
+    httpData = httpData == null ? null : List.copyOf(httpData);
+    httpHeaders = httpHeaders == null ? null : List.copyOf(httpHeaders);
   }
 
   /**
@@ -306,6 +321,10 @@ public record CliOptions(
     }
     validateScanOptions(effectiveMode);
     validateProxyOptions(builder, effectiveMode);
+    if (effectiveMode == Mode.HTTP_CLIENT) {
+      applyHttpClientOptions(builder);
+      return;
+    }
     boolean nmapMode = builder.isScanNmap();
     if ((exclude != null || targetFile != null) && !nmapMode) {
       throw new CliException("Options --jn-exclude and --jn-target-file require --jn-nmap");
@@ -388,6 +407,269 @@ public record CliOptions(
     if (proxyUsername != null && !hasEffectiveProxy && proxyServerPort == null) {
       throw new CliException("--proxy-auth requires --proxy <host:port>");
     }
+  }
+
+  private void applyHttpClientOptions(RunConfig.Builder builder) {
+    rejectUnsupportedHttpOptions();
+    if (positionals.isEmpty()) {
+      throw new CliException(
+          "HTTP request mode requires a URL (e.g. jnc --jn-curl http://host/path)");
+    }
+    if (positionals.size() > 1) {
+      throw new CliException(
+          "HTTP request mode accepts a single URL argument (got: "
+              + String.join(" ", positionals)
+              + ")");
+    }
+    URI url = parseHttpUrl(positionals.get(0));
+    boolean hasBody = httpData != null && !httpData.isEmpty();
+    String method;
+    if (Boolean.TRUE.equals(httpHead)) {
+      if (httpMethod != null && !"HEAD".equals(httpMethod)) {
+        throw new CliException(
+            "Options --head and --request " + httpMethod + " are mutually exclusive");
+      }
+      method = "HEAD";
+    } else if (httpMethod != null) {
+      method = httpMethod;
+    } else {
+      method = hasBody ? "POST" : "GET";
+    }
+
+    boolean include = Boolean.TRUE.equals(httpInclude) || Boolean.TRUE.equals(httpHead);
+    int maxRedirs = httpMaxRedirs == null ? HttpClientOptions.DEFAULT_MAX_REDIRECTS : httpMaxRedirs;
+    try {
+      builder.httpClient(
+          new HttpClientOptions(
+              url,
+              method,
+              resolveHttpBody(),
+              resolveHttpHeaders(),
+              include,
+              Boolean.TRUE.equals(httpSilent),
+              Boolean.TRUE.equals(httpFollow),
+              maxRedirs,
+              httpTimeout));
+    } catch (IllegalArgumentException ex) {
+      throw new CliException(ex.getMessage());
+    }
+  }
+
+  private void rejectUnsupportedHttpOptions() {
+    List<String> unsupported = new ArrayList<>();
+    if (protocol == Protocol.UDP) {
+      unsupported.add("-u/--udp");
+    }
+    if (family != null) {
+      unsupported.add("-4/-6");
+    }
+    if (Boolean.TRUE.equals(nodns)) {
+      unsupported.add("-n/--nodns");
+    }
+    if (Boolean.TRUE.equals(keepOpen)) {
+      unsupported.add("-k/--keep-open");
+    }
+    if (Boolean.TRUE.equals(noShutdown)) {
+      unsupported.add("--no-shutdown");
+    }
+    if (Boolean.TRUE.equals(recvOnly)) {
+      unsupported.add("--recv-only");
+    }
+    if (Boolean.TRUE.equals(sendOnly)) {
+      unsupported.add("--send-only");
+    }
+    if (Boolean.TRUE.equals(crlf)) {
+      unsupported.add("-C/--crlf");
+    }
+    if (source != null) {
+      unsupported.add("-s/--source");
+    }
+    if (sourcePort != null) {
+      unsupported.add("-p/--source-port");
+    }
+    if (idleTimeout != null) {
+      unsupported.add("-i/--idle-timeout (use --timeout)");
+    }
+    if (delay != null) {
+      unsupported.add("-d/--delay");
+    }
+    if (quitAfterEof != null) {
+      unsupported.add("-q");
+    }
+    if (execMode != null) {
+      unsupported.add("-e/-c");
+    }
+    if (hexDumpFile != null) {
+      unsupported.add("-x/--hex-dump");
+    }
+    if (outputFormat != null) {
+      unsupported.add("--jn-format");
+    }
+    if (handlerKind != null) {
+      unsupported.add("--jn-handler");
+    }
+    if (quotesFile != null) {
+      unsupported.add("--jn-quotes");
+    }
+    if (httpRoot != null) {
+      unsupported.add("--jn-root");
+    }
+    if (maxConnections != null) {
+      unsupported.add("-m/--max-conns");
+    }
+    if (receiveBufferSize != null) {
+      unsupported.add("-I/--receive-buffer");
+    }
+    if (sendBufferSize != null) {
+      unsupported.add("-O/--send-buffer");
+    }
+    if (broadcast) {
+      unsupported.add("-b");
+    }
+    if (allow != null || allowFile != null) {
+      unsupported.add("--allow/--allowfile");
+    }
+    if (deny != null || denyFile != null) {
+      unsupported.add("--deny/--denyfile");
+    }
+    if (ssl) {
+      unsupported.add("--ssl (TLS is selected by an https:// URL)");
+    }
+    if (sslServername != null) {
+      unsupported.add("--ssl-servername");
+    }
+    if (sslAlpn != null) {
+      unsupported.add("--ssl-alpn");
+    }
+    if (sendFile != null) {
+      unsupported.add("--jn-send");
+    }
+    if (receiveFile != null) {
+      unsupported.add("--jn-receive");
+    }
+    if (timestamp) {
+      unsupported.add("--jn-timestamp");
+    }
+    if (sslInfo) {
+      unsupported.add("--jn-tls-info");
+    }
+    if (receiveLimit != null) {
+      unsupported.add("-W/--recv-limit");
+    }
+    if (!unsupported.isEmpty()) {
+      throw new CliException(
+          "Options " + String.join(", ", unsupported) + " are not supported with --jn-curl");
+    }
+    if (proxyType != null && proxyType != ProxyType.HTTP) {
+      throw new CliException(
+          "--proxy-type "
+              + proxyType.name().toLowerCase(Locale.ROOT)
+              + " is not supported with --jn-curl (HTTP proxy only)");
+    }
+  }
+
+  private static URI parseHttpUrl(String raw) {
+    if (raw == null || raw.isBlank()) {
+      throw new CliException("HTTP request mode requires a URL");
+    }
+    String text = raw.trim();
+    boolean explicitScheme = text.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*");
+    String candidate = explicitScheme ? text : "http://" + text;
+    int hash = candidate.indexOf('#');
+    if (hash >= 0) {
+      candidate = candidate.substring(0, hash);
+    }
+    URI uri;
+    try {
+      uri = new URI(candidate);
+    } catch (URISyntaxException ex) {
+      throw new CliException("Invalid URL '" + raw + "': " + ex.getMessage());
+    }
+    String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+    if (!scheme.equals("http") && !scheme.equals("https")) {
+      throw new CliException(
+          "Unsupported URL scheme '" + uri.getScheme() + "' (expected http:// or https://)");
+    }
+    if (!scheme.equals(uri.getScheme())) {
+      candidate = scheme + candidate.substring(uri.getScheme().length());
+      uri = URI.create(candidate);
+    }
+    if (uri.getHost() == null || uri.getHost().isBlank()) {
+      throw new CliException("Invalid URL '" + raw + "': missing host");
+    }
+    if (uri.getRawUserInfo() != null) {
+      throw new CliException(
+          "Invalid URL '"
+              + raw
+              + "': credentials in the URL are not supported (use --header 'Authorization: ...')");
+    }
+    if (uri.getRawPath() == null || uri.getRawPath().isEmpty()) {
+      int query = candidate.indexOf('?');
+      candidate =
+          query < 0
+              ? candidate + "/"
+              : candidate.substring(0, query) + "/" + candidate.substring(query);
+      uri = URI.create(candidate);
+    }
+    return uri;
+  }
+
+  static String parseHttpMethod(String value) {
+    String method = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
+    if (!method.matches("[A-Z][A-Z0-9-]*")) {
+      throw new CliException("Invalid method for --request: '" + value + "'");
+    }
+    return method;
+  }
+
+  private HttpClientOptions.Body resolveHttpBody() {
+    if (httpData == null || httpData.isEmpty()) {
+      return HttpClientOptions.Body.none();
+    }
+    if (httpData.size() == 1) {
+      return bodyFromToken(httpData.get(0));
+    }
+    for (String token : httpData) {
+      if (token.startsWith("@")) {
+        throw new CliException(
+            "Options --data/--data-binary @file or @- cannot be combined with other data options");
+      }
+    }
+    return HttpClientOptions.Body.text(String.join("&", httpData));
+  }
+
+  private static HttpClientOptions.Body bodyFromToken(String token) {
+    if ("@-".equals(token)) {
+      return HttpClientOptions.Body.stdin();
+    }
+    if (token.startsWith("@")) {
+      String file = token.substring(1);
+      if (file.isBlank()) {
+        throw new CliException("Option --data-binary @file requires a file name (or @- for stdin)");
+      }
+      return HttpClientOptions.Body.file(Path.of(file));
+    }
+    return HttpClientOptions.Body.text(token);
+  }
+
+  private List<HttpClientOptions.Header> resolveHttpHeaders() {
+    if (httpHeaders == null || httpHeaders.isEmpty()) {
+      return List.of();
+    }
+    List<HttpClientOptions.Header> headers = new ArrayList<>();
+    for (String raw : httpHeaders) {
+      int colon = raw.indexOf(':');
+      if (colon <= 0) {
+        throw new CliException("Invalid header '" + raw + "' (expected 'Name: value')");
+      }
+      try {
+        headers.add(
+            new HttpClientOptions.Header(raw.substring(0, colon), raw.substring(colon + 1)));
+      } catch (IllegalArgumentException ex) {
+        throw new CliException(ex.getMessage());
+      }
+    }
+    return headers;
   }
 
   private boolean applyNmapTargets(RunConfig.Builder builder, List<String> positionals) {
@@ -526,6 +808,9 @@ public record CliOptions(
       case PROXY ->
           throw new CliException(
               "Proxy mode does not accept positional arguments (use --jn-proxy-server <port>)");
+      case HTTP_CLIENT ->
+          throw new CliException(
+              "HTTP request mode accepts a single URL argument (use --jn-curl <url>)");
     };
   }
 

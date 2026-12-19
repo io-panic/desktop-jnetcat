@@ -63,6 +63,13 @@ public final class CliParser {
     flag("--ssl", "ssl");
     flag("--ssl-verify", "ssl-verify");
     flag("--ssl-noverify", "ssl-noverify");
+    flag("--insecure", "insecure");
+    flag("--jn-curl", "jn-curl");
+    flag("-L", "location");
+    flag("--location", "location");
+    flag("--include", "http-include");
+    flag("--head", "http-head");
+    flag("--silent", "http-silent");
     flag("--jn-timestamp", "timestamp");
     flag("--jn-tls-info", "ssl-info");
     flag("--jn-http", "jn-http");
@@ -137,6 +144,15 @@ public final class CliParser {
     value("--proxy-auth", "proxy-auth");
     value("-W", "recv-limit");
     value("--recv-limit", "recv-limit");
+    value("-X", "http-method");
+    value("--request", "http-method");
+    value("--data", "http-data");
+    value("--data-binary", "http-data");
+    value("-H", "http-header");
+    value("--header", "http-header");
+    value("--max-redirs", "http-max-redirs");
+    value("--timeout", "http-timeout");
+    value("--cacert", "ssl-trustfile");
 
     unsupported("-t", "telnet negotiation");
     unsupported("--telnet", "telnet negotiation");
@@ -230,6 +246,16 @@ public final class CliParser {
     String proxyUsername;
     String proxyPassword;
     String modeOption;
+    String sslVerifyOption;
+    String httpMethod;
+    List<String> httpData = new ArrayList<>();
+    List<String> httpHeaders = new ArrayList<>();
+    boolean httpInclude;
+    boolean httpHead;
+    boolean httpSilent;
+    boolean httpFollow;
+    Integer httpMaxRedirs;
+    Duration httpTimeout;
   }
 
   public CliOptions parse(String[] args) {
@@ -397,7 +423,16 @@ public final class CliParser {
         state.proxyType,
         state.proxyUsername,
         state.proxyPassword,
-        positionals);
+        positionals,
+        state.httpMethod,
+        state.httpData.isEmpty() ? null : state.httpData,
+        state.httpHeaders.isEmpty() ? null : state.httpHeaders,
+        state.httpInclude,
+        state.httpHead,
+        state.httpSilent,
+        state.httpFollow,
+        state.httpMaxRedirs,
+        state.httpTimeout);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -422,8 +457,14 @@ public final class CliParser {
       case "crlf" -> state.crlf = true;
       case "broadcast" -> state.broadcast = true;
       case "ssl" -> state.ssl = true;
-      case "ssl-verify" -> setSslVerify(state, true);
-      case "ssl-noverify" -> setSslVerify(state, false);
+      case "ssl-verify" -> setSslVerify(state, true, "--ssl-verify");
+      case "ssl-noverify" -> setSslVerify(state, false, "--ssl-noverify");
+      case "insecure" -> setSslVerify(state, false, "--insecure");
+      case "jn-curl" -> setMode(state, Mode.HTTP_CLIENT, "--jn-curl");
+      case "location" -> state.httpFollow = true;
+      case "http-include" -> state.httpInclude = true;
+      case "http-head" -> state.httpHead = true;
+      case "http-silent" -> state.httpSilent = true;
       case "timestamp" -> state.timestamp = true;
       case "ssl-info" -> state.sslInfo = true;
       case "jn-http" -> {
@@ -472,11 +513,15 @@ public final class CliParser {
     }
   }
 
-  private static void setSslVerify(State state, boolean verify) {
+  private static void setSslVerify(State state, boolean verify, String option) {
     if (state.sslVerify != null && state.sslVerify != verify) {
-      throw new CliException("Options --ssl-verify and --ssl-noverify are mutually exclusive");
+      throw new CliException(
+          "Options " + state.sslVerifyOption + " and " + option + " are mutually exclusive");
     }
     state.sslVerify = verify;
+    if (state.sslVerifyOption == null) {
+      state.sslVerifyOption = option;
+    }
   }
 
   private static void applyValue(State state, String key, String value) {
@@ -554,6 +599,11 @@ public final class CliParser {
         state.proxyUsername = credentials[0];
         state.proxyPassword = credentials[1];
       }
+      case "http-method" -> state.httpMethod = CliOptions.parseHttpMethod(value);
+      case "http-data" -> state.httpData.add(value == null ? "" : value);
+      case "http-header" -> state.httpHeaders.add(requireText(value, "-H/--header"));
+      case "http-max-redirs" -> state.httpMaxRedirs = parseInt(value, "--max-redirs", 0, 100);
+      case "http-timeout" -> state.httpTimeout = duration(value, "--timeout");
       default -> throw new IllegalStateException("Unhandled option " + key);
     }
   }

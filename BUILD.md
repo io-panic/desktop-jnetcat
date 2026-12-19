@@ -101,13 +101,15 @@ jlink --add-modules ${jnetcat.jre.modules} --module-path "$JAVA_HOME/jmods" \
       --output target/dist/jre --strip-debug --no-header-files --no-man-pages --compress zip-6
 ```
 
-The module list is the `jnetcat.jre.modules` property in `pom.xml`: `java.base` only.
+The module list is the `jnetcat.jre.modules` property in `pom.xml`: `java.base,java.net.http`.
 JNetcat has no runtime dependency outside the JDK: logging is the small internal `util.Log` facade
-on `stderr`, the profile is read with `java.util.Properties` and TLS uses `javax.net.ssl` — all in `java.base`.
+on `stderr`, the profile is read with `java.util.Properties`, TLS uses `javax.net.ssl` (all in
+`java.base`) and the HTTP request mode (`--jn-curl`) uses the JDK `java.net.http` client.
 
 `exec-maven-plugin` (execution `jre-self-test`) then runs `com.ioleak.jnetcat.SelfTest` with the
 generated runtime (`dist/jre/bin/java -cp "lib/*" com.ioleak.jnetcat.SelfTest`). It emits a log line,
-parses `conf/options.properties` and formats a hex dump; any missing JDK module makes
+parses `conf/options.properties`, formats a hex dump, renders the scan reports, exercises the proxy
+helpers and builds a `java.net.http` request; any missing JDK module makes
 the build fail. If the code starts using another JDK module, add it to `jnetcat.jre.modules`.
 
 To inspect the actual module dependencies of the jars:
@@ -116,8 +118,8 @@ To inspect the actual module dependencies of the jars:
 jdeps --print-module-deps --ignore-missing-deps --multi-release 21 --class-path "lib/*" lib/jnetcat.jar
 ```
 
-Measured size on Windows with JDK 21.0.9: `target/dist/jre` is about 30 MB and the whole
-`target/dist` about 30 MB (for comparison: 52 MB when Log4j/Jackson were bundled, the v1 package
+Measured size on Windows with JDK 21.0.9: `target/dist/jre` is about 31 MB and the whole
+`target/dist` about 31 MB (for comparison: 52 MB when Log4j/Jackson were bundled, the v1 package
 embedded an 84 MB full JRE, a full JDK is ~330 MB).
 
 Notes:
