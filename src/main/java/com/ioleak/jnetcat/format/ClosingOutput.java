@@ -27,11 +27,14 @@ public final class ClosingOutput implements OutputSink {
 
   @Override
   public void close() {
-    delegate.flush();
     try {
-      stream.close();
-    } catch (IOException ex) {
-      throw new UncheckedIOException("Cannot close output file", ex);
+      delegate.flush();
+    } finally {
+      try {
+        stream.close();
+      } catch (IOException ex) {
+        throw new UncheckedIOException("Cannot close output file", ex);
+      }
     }
   }
 }

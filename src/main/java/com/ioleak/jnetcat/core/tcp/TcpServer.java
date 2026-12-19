@@ -54,13 +54,13 @@ public final class TcpServer implements NetworkTool {
 
   private final RunConfig config;
   private final OutputSink sink;
-  private final SocketHandler handler;
   private final ServerSocket serverSocket;
   private final InputStream stdin;
   private final AccessPolicyMatcher access;
   private final Set<ClientConnection> clients = ConcurrentHashMap.newKeySet();
   private final ExecutorService connections = Executors.newVirtualThreadPerTaskExecutor();
   private final Semaphore permits;
+  private final Object receiveLock = new Object();
 
   private volatile boolean closed;
   private Thread stdinPump;
@@ -79,13 +79,11 @@ public final class TcpServer implements NetworkTool {
   private TcpServer(
       RunConfig config,
       OutputSink sink,
-      SocketHandler handler,
       ServerSocket serverSocket,
       InputStream stdin,
       AccessPolicyMatcher access) {
     this.config = config;
     this.sink = sink;
-    this.handler = handler;
     this.serverSocket = serverSocket;
     this.stdin = stdin;
     this.access = access;
@@ -102,7 +100,10 @@ public final class TcpServer implements NetworkTool {
       throw new IllegalArgumentException("TcpServer requires a server configuration");
     }
 
-    SocketHandler handler = config.handler().hasExec() ? null : Handlers.socketHandler(config);
+    if (!config.handler().hasExec()) {
+      // Validate the handler kind for TCP at bind time; a fresh handler is created per connection.
+      Handlers.socketHandler(config);
+    }
     AccessPolicyMatcher access =
         AccessPolicyMatcher.compile(config.io().access(), config.endpoint().resolveDns());
 
@@ -138,7 +139,7 @@ public final class TcpServer implements NetworkTool {
           ex);
     }
 
-    return new TcpServer(config, sink, handler, serverSocket, stdin, access);
+    return new TcpServer(config, sink, serverSocket, stdin, access);
   }
 
   private static ServerSocket createServerSocket(RunConfig config) throws IOException {
@@ -253,7 +254,9 @@ public final class TcpServer implements NetworkTool {
         socket.setSoTimeout(idleMs);
       }
       if (config.transfer().isReceive()) {
-        receiveFile(socket);
+        synchronized (receiveLock) {
+          receiveFile(socket);
+        }
       } else if (config.handler().hasExec()) {
         ProcessBridge.run(socket, config, sink);
       } else if (config.io().readSocket()) {
@@ -282,6 +285,7 @@ public final class TcpServer implements NetworkTool {
 
   private void serve(ClientConnection connection) throws IOException {
     Socket client = connection.socket;
+    SocketHandler handler = Handlers.socketHandler(config);
     InputStream in = client.getInputStream();
     byte[] buffer = new byte[BUFFER_SIZE];
 
@@ -290,11 +294,10 @@ public final class TcpServer implements NetworkTool {
       while (!closed && (read = in.read(buffer)) != -1) {
         sink.onData(Direction.IN, buffer, 0, read);
 
-        byte[] reply = handler.onData(buffer, read);
-        if (reply != null && reply.length > 0) {
-          writeToClient(connection, reply);
-          sink.onData(Direction.OUT, reply, 0, reply.length);
-        }
+        sendReply(connection, handler.onData(buffer, read));
+      }
+      if (!closed) {
+        sendReply(connection, handler.onEndOfStream());
       }
     } catch (SocketTimeoutException ex) {
       LOG.info(
@@ -317,6 +320,13 @@ public final class TcpServer implements NetworkTool {
       OutputStream out = connection.socket.getOutputStream();
       out.write(data);
       out.flush();
+    }
+  }
+
+  private void sendReply(ClientConnection connection, byte[] reply) throws IOException {
+    if (reply != null && reply.length > 0) {
+      writeToClient(connection, reply);
+      sink.onData(Direction.OUT, reply, 0, reply.length);
     }
   }
 

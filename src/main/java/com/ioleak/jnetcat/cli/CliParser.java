@@ -141,11 +141,8 @@ public final class CliParser {
     unsupported("-t", "telnet negotiation");
     unsupported("--telnet", "telnet negotiation");
     unsupported("-U", "Unix domain sockets");
-    unsupported("-m", "maximum simultaneous connections");
     unsupported("-g", "source routing");
     unsupported("-G", "source routing");
-    unsupported("-I", "TCP receive buffer size");
-    unsupported("-O", "TCP send buffer size");
     unsupported("-M", "TTL");
     unsupported("-T", "TOS");
   }

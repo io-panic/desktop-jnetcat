@@ -29,6 +29,7 @@ import com.ioleak.jnetcat.util.Log;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,7 +38,7 @@ import java.util.List;
 public final class JNetcat {
 
   private static final Log LOG = Log.of(JNetcat.class);
-  private static final String DEV_VERSION = "2.3.1-dev";
+  private static final String DEV_VERSION = "2.3.2-dev";
 
   private JNetcat() {}
 
@@ -136,6 +137,10 @@ public final class JNetcat {
       return 0;
     } catch (IOException ex) {
       err.println("error: " + ex.getMessage());
+      return 1;
+    } catch (UncheckedIOException ex) {
+      String cause = ex.getCause() == null ? "" : " (" + ex.getCause().getMessage() + ")";
+      err.println("error: " + ex.getMessage() + cause);
       return 1;
     } finally {
       tool.close();

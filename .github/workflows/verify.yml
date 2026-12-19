@@ -22,3 +22,9 @@ jobs:
           cache: maven
       - name: Build, test and self-test the jlink runtime
         run: mvn -B verify
+      - name: Smoke test the Linux launcher (jnc)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          chmod +x target/dist/jnc
+          target/dist/jnc --version

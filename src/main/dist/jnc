@@ -1,0 +1,16 @@
+#!/bin/sh
+# JNetcat launcher for POSIX systems (Linux, macOS, BSD).
+# Uses the bundled jlink runtime when it matches the OS, otherwise JAVA_HOME or java from PATH.
+set -eu
+
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+if [ -x "$DIR/jre/bin/java" ]; then
+  JAVA="$DIR/jre/bin/java"
+elif [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+  JAVA="$JAVA_HOME/bin/java"
+else
+  JAVA=java
+fi
+
+exec "$JAVA" -jar "$DIR/lib/jnetcat.jar" "$@"

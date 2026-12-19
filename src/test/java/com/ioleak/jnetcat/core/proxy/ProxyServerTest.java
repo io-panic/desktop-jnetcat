@@ -191,6 +191,56 @@ class ProxyServerTest {
   }
 
   @Test
+  void start_socks5PayloadPipelinedWithHandshake_isRelayed() throws Exception {
+    try (EchoServer echo = new EchoServer();
+        ProxyServer proxy = startProxy(baseConfig().build());
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+      client.setSoTimeout(3000);
+      ByteArrayOutputStream pipeline = new ByteArrayOutputStream();
+      pipeline.write(new byte[] {5, 1, 0});
+      pipeline.write(new byte[] {5, 1, 0, 1, 127, 0, 0, 1});
+      pipeline.write((echo.port() >> 8) & 0xFF);
+      pipeline.write(echo.port() & 0xFF);
+      pipeline.write("early".getBytes(StandardCharsets.US_ASCII));
+      client.getOutputStream().write(pipeline.toByteArray());
+      client.getOutputStream().flush();
+
+      InputStream input = client.getInputStream();
+      assertEquals(0, readFully(input, 2)[1] & 0xFF);
+      assertEquals(0, readFully(input, 10)[1] & 0xFF);
+      byte[] echoed = readFully(input, 5);
+      assertEquals("early", new String(echoed, StandardCharsets.US_ASCII));
+    }
+  }
+
+  @Test
+  void start_httpConnectPayloadPipelinedWithRequest_isRelayed() throws Exception {
+    try (EchoServer echo = new EchoServer();
+        ProxyServer proxy = startProxy(baseConfig().build());
+        Socket client = new Socket(LOOPBACK, proxy.localPort())) {
+      client.setSoTimeout(3000);
+      String authority = LOOPBACK + ":" + echo.port();
+      ByteArrayOutputStream pipeline = new ByteArrayOutputStream();
+      pipeline.write(
+          ("CONNECT " + authority + " HTTP/1.1\r\nHost: " + authority + "\r\n\r\n")
+              .getBytes(StandardCharsets.US_ASCII));
+      pipeline.write("early".getBytes(StandardCharsets.US_ASCII));
+      client.getOutputStream().write(pipeline.toByteArray());
+      client.getOutputStream().flush();
+
+      InputStream input = client.getInputStream();
+      String status = readLine(input);
+      String line;
+      while (!(line = readLine(input)).isEmpty()) {
+        // drain headers
+      }
+      assertTrue(status.startsWith("HTTP/1.1 200"), status);
+      byte[] echoed = readFully(input, 5);
+      assertEquals("early", new String(echoed, StandardCharsets.US_ASCII));
+    }
+  }
+
+  @Test
   void start_socks5Auth_requiresValidCredentials() throws Exception {
     try (EchoServer echo = new EchoServer();
         ProxyServer proxy =

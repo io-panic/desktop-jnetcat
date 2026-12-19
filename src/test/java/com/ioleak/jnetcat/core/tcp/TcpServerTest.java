@@ -266,6 +266,24 @@ class TcpServerTest {
   }
 
   @Test
+  void shellHandler_trailingLineWithoutNewline_executedAtEof() throws Exception {
+    TcpServer server = TcpServer.bind(serverConfig(ServerKind.SHELL, false), new RecordingSink());
+    Future<?> future = startAsync(server);
+
+    try (Socket client = new Socket(LOOPBACK, server.localPort())) {
+      client.setSoTimeout(5000);
+      client.getOutputStream().write("echo tail-eof".getBytes(StandardCharsets.US_ASCII));
+      client.getOutputStream().flush();
+      client.shutdownOutput();
+
+      String reply = new String(client.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      assertTrue(reply.toLowerCase(Locale.ROOT).contains("tail-eof"), "reply was: " + reply);
+    }
+
+    future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+  }
+
+  @Test
   void bind_nonLocalAddress_throwsIOException() {
     RunConfig config = RunConfig.builder().mode(Mode.SERVER).host("203.0.113.1").port(0).build();
 

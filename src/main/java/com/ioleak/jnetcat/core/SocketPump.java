@@ -26,8 +26,18 @@ public final class SocketPump {
   private SocketPump() {}
 
   public static Result relay(Socket first, Socket second, ExecutorService tasks, String label) {
-    Future<Long> forward = tasks.submit(() -> pump(first, second, label));
-    long backward = pump(second, first, label);
+    return relay(first, null, second, tasks, label);
+  }
+
+  /**
+   * Relay variant where the first-to-second direction reads from {@code firstInput} instead of
+   * {@code first.getInputStream()}. Used by the proxy server to keep the bytes already buffered by
+   * the protocol handshake; closing and half-close still apply to {@code first}.
+   */
+  public static Result relay(
+      Socket first, InputStream firstInput, Socket second, ExecutorService tasks, String label) {
+    Future<Long> forward = tasks.submit(() -> pump(first, firstInput, second, label));
+    long backward = pump(second, null, first, label);
     long firstToSecond = 0L;
     try {
       firstToSecond = forward.get();
@@ -45,10 +55,10 @@ public final class SocketPump {
     return new Result(firstToSecond, backward);
   }
 
-  private static long pump(Socket from, Socket to, String label) {
+  private static long pump(Socket from, InputStream providedInput, Socket to, String label) {
     long total = 0L;
     try {
-      InputStream input = from.getInputStream();
+      InputStream input = providedInput != null ? providedInput : from.getInputStream();
       OutputStream output = to.getOutputStream();
       byte[] buffer = new byte[BUFFER_SIZE];
       int read;

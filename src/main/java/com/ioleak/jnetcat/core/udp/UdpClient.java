@@ -166,7 +166,13 @@ public final class UdpClient implements NetworkTool {
     try {
       String line;
       while (!closed && (line = reader.readLine()) != null) {
-        sendLine(line);
+        try {
+          sendLine(line);
+        } catch (IOException ex) {
+          if (!closed) {
+            LOG.warn("Cannot send UDP datagram ({} bytes): {}", line.length(), ex.getMessage());
+          }
+        }
       }
     } catch (IOException ex) {
       if (!closed) {

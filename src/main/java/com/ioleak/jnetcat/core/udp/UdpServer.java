@@ -20,6 +20,7 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -95,6 +96,10 @@ public final class UdpServer implements NetworkTool {
     try {
       SocketTunings.apply(socket, config.tuning());
       socket.bind(new InetSocketAddress(bindAddress, config.port()));
+      int idleMs = config.timing().idleTimeoutMs();
+      if (idleMs > 0) {
+        socket.setSoTimeout(idleMs);
+      }
     } catch (IOException ex) {
       Io.closeQuietly(socket);
       throw new IOException(
@@ -127,6 +132,10 @@ public final class UdpServer implements NetworkTool {
 
         try {
           socket.receive(request);
+        } catch (SocketTimeoutException ex) {
+          LOG.info(
+              "Idle timeout ({} ms) reached, closing UDP server", config.timing().idleTimeoutMs());
+          break;
         } catch (SocketException ex) {
           if (closed) {
             break;

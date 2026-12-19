@@ -206,11 +206,13 @@ public final class ProxyServer implements NetworkTool {
       if (first < 0) {
         return;
       }
+      InputStream relayInput = input;
       if (first == 0x05) {
         tunnel = handleSocks5(client, input, clientAddress);
       } else {
         PushbackInputStream pushback = new PushbackInputStream(input, 1);
         pushback.unread(first);
+        relayInput = pushback;
         tunnel = handleHttpConnect(client, pushback, clientAddress);
       }
       if (tunnel == null) {
@@ -220,7 +222,8 @@ public final class ProxyServer implements NetworkTool {
       applyIdleTimeout(client);
       applyIdleTimeout(tunnel.target());
       LOG.info("Proxy {} from {}", tunnel.description(), clientAddress);
-      SocketPump.Result result = SocketPump.relay(client, tunnel.target(), connections, "proxy");
+      SocketPump.Result result =
+          SocketPump.relay(client, relayInput, tunnel.target(), connections, "proxy");
       LOG.info(
           "Proxy {} closed for {} ({} bytes in, {} bytes out)",
           tunnel.description(),

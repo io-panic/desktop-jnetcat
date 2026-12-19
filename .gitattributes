@@ -1,0 +1,13 @@
+# Text files are normalized in the repository and checked out with LF everywhere,
+# except Windows scripts which need CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files (no EOL conversion)
+*.exe binary
+*.jar binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.gif binary

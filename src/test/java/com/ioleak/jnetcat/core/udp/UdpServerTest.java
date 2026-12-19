@@ -23,6 +23,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -168,6 +169,28 @@ class UdpServerTest {
     server.close();
 
     future.get(2, TimeUnit.SECONDS);
+    assertFalse(server.isRunning());
+    assertEquals(-1, server.localPort());
+  }
+
+  @Test
+  void idleTimeout_stopsServer() throws Exception {
+    RunConfig config =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .protocol(Protocol.UDP)
+            .host(LOOPBACK)
+            .port(0)
+            .serverKind(ServerKind.BASIC)
+            .readStdin(false)
+            .idleTimeout(Duration.ofMillis(150))
+            .outputFormat(OutputFormat.SILENT)
+            .build();
+    UdpServer server = UdpServer.bind(config, new RecordingSink());
+    Future<?> future = startAsync(server);
+
+    future.get(2, TimeUnit.SECONDS);
+
     assertFalse(server.isRunning());
     assertEquals(-1, server.localPort());
   }
