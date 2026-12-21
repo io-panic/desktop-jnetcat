@@ -1,0 +1,21 @@
+#!/bin/sh
+# JNetcat UI launcher for POSIX systems (Linux, macOS, BSD).
+# Uses the bundled jlink runtime (JavaFX modules baked in) when present, otherwise a Java 21+
+# runtime with the JavaFX jars from lib/javafx on the module path.
+set -eu
+
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+if [ -x "$DIR/jre/bin/java" ]; then
+  exec "$DIR/jre/bin/java" --add-modules javafx.controls \
+    -cp "$DIR/lib/*" com.ioleak.jnetcat.ui.JNetcatUi "$@"
+fi
+
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+  JAVA="$JAVA_HOME/bin/java"
+else
+  JAVA=java
+fi
+
+exec "$JAVA" --module-path "$DIR/lib/javafx" --add-modules javafx.controls \
+  -cp "$DIR/lib/*" com.ioleak.jnetcat.ui.JNetcatUi "$@"

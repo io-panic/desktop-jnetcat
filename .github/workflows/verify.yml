@@ -22,6 +22,27 @@ jobs:
           cache: maven
       - name: Build, test and self-test the jlink runtime
         run: mvn -B verify
+      - name: Install the CLI artifact for the UI build
+        run: mvn -B -DskipTests install
+      - name: Build, test and self-test the JavaFX UI
+        run: mvn -B -f ui/pom.xml verify
+      - name: Smoke test the UI launcher (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = & cmd /c 'ui\target\dist\jnc-ui.bat --version'
+          if ($LASTEXITCODE -ne 0 -or ($out -join "`n") -notmatch 'jnetcat-ui') {
+            throw "unexpected UI launcher output: $out"
+          }
+          & cmd /c 'ui\target\dist\jnc-ui.bat --self-test'
+          if ($LASTEXITCODE -ne 0) { throw 'UI self-test failed' }
+      - name: Smoke test the UI launcher (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          chmod +x ui/target/dist/jnc-ui
+          ui/target/dist/jnc-ui --version
+          ui/target/dist/jnc-ui --self-test
       - name: Smoke test the Linux launcher (jnc)
         if: runner.os == 'Linux'
         shell: bash

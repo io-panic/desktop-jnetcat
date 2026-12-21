@@ -34,6 +34,10 @@ Each [release](https://github.com/io-panic/desktop-jnetcat/releases) ships:
 * `jnetcat-<version>-linux-x64.zip` — Linux x64 package: `jnc` (POSIX `sh` launcher), the bundled minimal
   Java 21 runtime (`jlink`) and `jnetcat.jar`.
 * `jnetcat-<version>.jar` — portable jar (any OS with Java 21+): `java -jar jnetcat-<version>.jar`.
+* `jnetcat-ui-<version>-windows-x64.zip` — optional JavaFX UI for Windows x64: `jnc-ui.bat`, the UI
+  runtime (`jlink` with JavaFX) and the unchanged CLI jar.
+* `jnetcat-ui-<version>-linux-x64.zip` — optional JavaFX UI for Linux x64: `jnc-ui`, the UI runtime
+  (`jlink` with JavaFX) and the unchanged CLI jar.
 * `SHA256SUMS.txt` — SHA-256 checksums of all files.
 
 ## Requirements
@@ -45,6 +49,28 @@ Each [release](https://github.com/io-panic/desktop-jnetcat/releases) ships:
   (bundled JRE; `jnc` falls back to `$JAVA_HOME` or `java` on the `PATH` when the bundled runtime does
   not match the OS, e.g. a Windows-built zip extracted on Linux).
 * **Any other system**: Java 21+ installed, run `java -jar jnetcat.jar`.
+
+## Desktop UI (JavaFX, optional)
+
+`jnetcat-ui-<version>-windows-x64.zip` / `jnetcat-ui-<version>-linux-x64.zip` ship an optional JavaFX
+front-end (`jnc-ui.bat` / `jnc-ui`). It is a command builder and runner for the CLI:
+
+* pick a workflow on the left (connect, listen, HTTP server, port scan, TCP/ICMP ping, DNS query,
+  HTTP request, forward, proxy server, hash, encode, decode, hexdump) and fill the form; every CLI flag
+  is available, common ones first, the rest under "Advanced options" with a tooltip per flag;
+* the status bar shows the exact `jnc ...` command line that Start runs, quoted for your shell, so it
+  can be copied and pasted into a terminal;
+* validation is delegated to the CLI: the command is accepted here if and only if `jnc` accepts it,
+  and the error message is the CLI message;
+* output and errors are streamed to a console pane, stdin can be typed line by line (with an EOF
+  button) and Stop kills the running command;
+* the UI starts the CLI as a subprocess (`lib/jnetcat.jar` on the bundled runtime), so the CLI jar and
+  all its options stay the single source of truth. On Windows `jnc-ui.bat` launched without arguments
+  starts the GUI with `javaw` (detached, no console window); arguments such as `--version` or
+  `--self-test` keep the console output and the exit code.
+
+The UI is a separate Maven project (`ui/`); the CLI distribution, the native executables and their
+build (`mvn clean verify`) are unchanged. See [BUILD.md](BUILD.md) for the UI build commands.
 
 ## Quick start
 
@@ -116,23 +142,23 @@ host interoperate directly: client/server, `-k`, `--ssl`, `--jn-handler`, `--jn-
 ```
 # Windows listens, Linux connects (echo server)
 jnetcat.exe -l -k --jn-handler echo --jn-bind 0.0.0.0 9000
-./jnetcat-2.4.1-linux-x64 -q 1 192.168.1.20 9000
+./jnetcat-2.4.2-linux-x64 -q 1 192.168.1.20 9000
 
 # Linux listener in the background (systemd, nohup, container): stdin is at EOF at once, and the
 # Ncat default would half-close the client output on the first connection -> use --no-shutdown
-./jnetcat-2.4.1-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
+./jnetcat-2.4.2-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
 
 # Binary-safe file transfer between the two hosts (SHA-256 printed on both sides)
 jnetcat.exe -l --jn-receive report.bin 9001
-./jnetcat-2.4.1-linux-x64 --jn-send report.bin 192.168.1.20 9001
+./jnetcat-2.4.2-linux-x64 --jn-send report.bin 192.168.1.20 9001
 
 # Per-connection command: the command is OS-specific (cmd.exe /c on Windows, sh -c on Unix)
 jnetcat.exe -l -k -c "dir" 9002
-./jnetcat-2.4.1-linux-x64 -l -k -e /bin/sh 9003
+./jnetcat-2.4.2-linux-x64 -l -k -e /bin/sh 9003
 
 # Text sent to a Windows-side program: CRLF with -C; Unix peers expect LF (default)
 jnetcat.exe -l 9004
-./jnetcat-2.4.1-linux-x64 -C 192.168.1.20 9004
+./jnetcat-2.4.2-linux-x64 -C 192.168.1.20 9004
 ```
 
 * `-e`, `-c` and `--jn-handler shell` run commands through `cmd.exe /c` on Windows and `sh -c` on Unix:
@@ -1122,6 +1148,18 @@ A single native executable (no JRE) can be built with GraalVM 21 (`native-image`
 `mvn -Pnative-static -DskipTests package` produces a fully static Linux x64 executable (`target/jnetcat`,
 musl libc, no shared library) on Linux (see [BUILD.md](BUILD.md)).
 
+The optional JavaFX UI is built from its own Maven project after installing the CLI artifact:
+
+```
+mvn -B -DskipTests install
+mvn -B -f ui/pom.xml verify                          # writes ui/target/dist
+mvn -B -f ui/pom.xml -Pjpackage -DskipTests package # optional jpackage app-image
+```
+
+`ui/target/dist` contains `jnc-ui.bat` / `jnc-ui`, the UI `jlink` runtime (`java.base`,
+`java.net.http`, `javafx.controls`), `lib/jnetcat.jar`, `lib/jnetcat-ui.jar` and the OpenJFX platform
+jars in `lib/javafx`. The CLI build above does not need any of this.
+
 ## Limits / design notes
 
 * TCP server: without `-k` it handles one connection then stops; with `-k` it accepts clients concurrently
@@ -1226,10 +1264,37 @@ src/main/java/com/ioleak/jnetcat/
 └── util/                 DurationParser, PortRanges, PortServices, TargetSpecs, HostPort, ReverseDns,
                           ReverseName, AddressResolver, Io
 src/main/dist/            files copied as-is to target/dist (jnc.bat, jnc, conf/)
+ui/                       optional JavaFX front-end (standalone Maven project, OpenJFX dependencies)
+├── pom.xml               depends on com.ioleak:jnetcat; jlink runtime + self-test + optional jpackage
+└── src/main/java/com/ioleak/jnetcat/ui/
+    ├── JNetcatUi.java    JavaFX entry point (--version, --help, --self-test, otherwise the window)
+    ├── model/            OptionCatalog (every CLI flag), CommandBuilder, CommandRenderer (quoting),
+    │                     CliValidator (delegates to CliRunner), CliLauncher, CliProcess
+    └── view/             MainView (form + console + status bar), FormView (generated controls)
 ```
 
 ## History
 
+* `v2.4.2` — optional JavaFX UI; the CLI, its distribution and the native executables are
+  unchanged and stay dependency-free:
+  * new standalone Maven project `ui/` (OpenJFX 21.0.13 classifier jars, jlink runtime with
+    `javafx.controls` + `java.net.http`, optional `-Pjpackage` app-image); built with
+    `mvn -B -DskipTests install` then `mvn -B -f ui/pom.xml verify`, released as
+    `jnetcat-ui-<version>-windows-x64.zip` and `jnetcat-ui-<version>-linux-x64.zip`;
+  * every CLI flag is declared once in `OptionCatalog` (unit test against the supported flag list);
+    forms cover connect, listen, HTTP server, port scan, TCP/ICMP ping, DNS, HTTP request, forward,
+    proxy server, hash, encode, decode and hexdump, with per-flag tooltips and an "Advanced options"
+    section;
+  * the status bar always shows the exact `jnc ...` command line that Start runs (copy/paste ready,
+    quoted per OS); validation is delegated to `CliRunner.prepare`, so the UI accepts and rejects
+    exactly what the CLI does, with the same error messages;
+  * the command runs as a subprocess (bundled runtime, app-image runtime through the internal
+    `--cli` entry point, or the JVM running the UI) with streamed stdout/stderr, writable stdin and
+    a Stop button; `jnc-ui.bat` starts the GUI detached with `javaw` when called without arguments
+    (no console window) and keeps the console and exit code for arguments, and `CliLauncher`
+    prefers `javaw.exe` on Windows for the CLI child;
+  * `CliRunner` (`cli/CliRunner.java`) extracts the argument parsing and `RunConfig` validation from
+    `JNetcat`, shared by the CLI and the UI.
 * `v2.4.1` — DNS ergonomics (`dig`/`host`-style lookups), still zero dependency outside
   `java.base`:
   * `--jn-dns` accepts an **optional** type: `jnc --jn-dns example.com` resolves `A` + `AAAA`

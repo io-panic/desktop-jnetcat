@@ -1,0 +1,30 @@
+.console-area {
+  -fx-font-family: "Consolas", "Menlo", "DejaVu Sans Mono", "Courier New", monospace;
+  -fx-font-size: 12px;
+}
+
+.command-field {
+  -fx-font-family: "Consolas", "Menlo", "DejaVu Sans Mono", "Courier New", monospace;
+}
+
+.status-bar {
+  -fx-background-color: #f3f3f3;
+  -fx-border-color: #d0d0d0;
+  -fx-border-width: 1 0 0 0;
+}
+
+.workflow-description {
+  -fx-text-fill: #555555;
+}
+
+.ok {
+  -fx-text-fill: #1b7f3b;
+}
+
+.error {
+  -fx-text-fill: #b3261e;
+}
+
+.exit-label {
+  -fx-text-fill: #333333;
+}

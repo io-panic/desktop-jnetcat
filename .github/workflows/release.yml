@@ -101,6 +101,10 @@ jobs:
           } finally {
             Stop-Process -Id $tlsServer.Id -Force -ErrorAction SilentlyContinue
           }
+      - name: Install the CLI artifact and build the JavaFX UI
+        run: |
+          mvn -B -DskipTests install
+          mvn -B -f ui/pom.xml -DskipTests package
       - name: Package the Windows executable and zip
         shell: pwsh
         run: |
@@ -113,7 +117,15 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zip = Join-Path (Get-Location) "jnetcat-$env:VERSION.zip"
           [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path (Get-Location) 'target\dist'), $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
-          Get-ChildItem "jnetcat-$env:VERSION.exe", "jnetcat-$env:VERSION.zip" | Select-Object Name, Length
+
+          $uiDist = Join-Path (Get-Location) 'ui\target\dist'
+          & cmd /c "$uiDist\jnc-ui.bat --version"
+          if ($LASTEXITCODE -ne 0) { throw 'UI launcher failed' }
+          & cmd /c "$uiDist\jnc-ui.bat --self-test"
+          if ($LASTEXITCODE -ne 0) { throw 'UI self-test failed' }
+          $uiZip = Join-Path (Get-Location) "jnetcat-ui-$env:VERSION-windows-x64.zip"
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($uiDist, $uiZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+          Get-ChildItem "jnetcat-$env:VERSION.exe", "jnetcat-$env:VERSION.zip", "jnetcat-ui-$env:VERSION-windows-x64.zip" | Select-Object Name, Length
       - name: Upload the Windows artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -121,6 +133,7 @@ jobs:
           path: |
             jnetcat-*.exe
             jnetcat-*.zip
+            jnetcat-ui-*.zip
 
   release-linux:
     name: release (linux-x64)
@@ -216,6 +229,10 @@ jobs:
           wait "$tls_server" 2>/dev/null || true
           if [[ "$tls_reply" != *hello-tls* ]]; then cat "$tls_log"; echo "TLS echo failed: '$tls_reply'" >&2; exit 1; fi
 
+      - name: Install the CLI artifact and build the JavaFX UI
+        run: |
+          mvn -B -DskipTests install
+          mvn -B -f ui/pom.xml -DskipTests package
       - name: Package the Linux executable, zip and portable jar
         shell: bash
         run: |
@@ -230,7 +247,16 @@ jobs:
 
           unzip -q -o "jnetcat-$VERSION-linux-x64.zip" -d "$RUNNER_TEMP/dist-check"
           "$RUNNER_TEMP/dist-check/jnc" --version | grep -q "$VERSION"
-          ls -l "jnetcat-$VERSION-linux-x64" "jnetcat-$VERSION-linux-x64.zip" "jnetcat-$VERSION.jar"
+
+          chmod +x ui/target/dist/jnc-ui
+          (cd ui/target/dist && zip -qry "../../../jnetcat-ui-$VERSION-linux-x64.zip" .)
+          unzip -q -o "jnetcat-ui-$VERSION-linux-x64.zip" -d "$RUNNER_TEMP/ui-dist-check"
+          assert_ui() {
+            "$RUNNER_TEMP/ui-dist-check/jnc-ui" --version | grep -q "$VERSION"
+            "$RUNNER_TEMP/ui-dist-check/jnc-ui" --self-test
+          }
+          assert_ui
+          ls -l "jnetcat-$VERSION-linux-x64" "jnetcat-$VERSION-linux-x64.zip" "jnetcat-$VERSION.jar" "jnetcat-ui-$VERSION-linux-x64.zip"
       - name: Upload the Linux artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -239,6 +265,7 @@ jobs:
             jnetcat-*-linux-x64
             jnetcat-*-linux-x64.zip
             jnetcat-*.jar
+            jnetcat-ui-*-linux-x64.zip
 
   release-publish:
     name: publish

@@ -75,10 +75,79 @@ with `CC=musl-gcc ./configure --static` and copied to `/usr/lib/x86_64-linux-mus
 The plugin is `org.graalvm.buildtools:native-maven-plugin:0.10.6`; the standard `mvn verify` stays on
 any JDK 21 (Temurin) and does not run the native build.
 
+## JavaFX UI (optional project)
+
+The UI is a standalone Maven project in `ui/` (OpenJFX 21.0.13). The root project stays a
+dependency-free jar: the CLI build, `target/dist` and the native executables are unchanged and do not
+require the UI. `ui/pom.xml` depends on the CLI artifact `com.ioleak:jnetcat` (`jnetcat.version`
+property), so install the CLI in the local repository first:
+
+```
+mvn -B -DskipTests install                 # installs com.ioleak:jnetcat in the local repository
+mvn -B -f ui/pom.xml verify                # tests, spotless, spotbugs, jlink runtime, UI self-test
+mvn -B -f ui/pom.xml -DskipTests package   # builds ui/target/dist without running the tests
+mvn -B -f ui/pom.xml spotless:apply        # formats the UI sources with google-java-format
+```
+
+`ui/target/dist` mirrors the CLI distribution:
+
+```
+ui/target/dist/
+├── jnc-ui.bat              Windows launcher (bundled runtime, JavaFX modules baked in)
+├── jnc-ui                  POSIX launcher (bundled runtime, else JAVA_HOME/java + lib/javafx)
+├── jre/                    jlink runtime: java.base, java.net.http, javafx.controls
+│                           (pulls javafx.graphics, javafx.base, java.desktop, java.xml)
+└── lib/
+    ├── jnetcat.jar         the unchanged CLI jar
+    ├── jnetcat-ui.jar      the JavaFX front-end (Main-Class com.ioleak.jnetcat.ui.JNetcatUi)
+    └── javafx/             OpenJFX platform classifier jars, used as the module path
+```
+
+The OS profiles set `javafx.platform` (`win` on Windows, `linux` elsewhere, `mac`/`mac-aarch64` on
+macOS). The OpenJFX plain (non-classifier) jars are empty stubs and are excluded in `ui/pom.xml`;
+only the classifier jars go on the module path.
+
+A `jpackage` app-image (no extra tooling such as WiX required) can be built with:
+
+```
+mvn -B -f ui/pom.xml -Pjpackage -DskipTests package   # writes ui/target/jpackage/JNetcatUI
+```
+
+The profile runs `jpackage` with `--type app-image`, `javafx.controls` and `java.net.http` modules and
+the two application jars (`jnetcat-ui.jar` + `jnetcat.jar`) as input. A jpackage app-image runtime has
+no `java` executable, so the UI starts the CLI through the app-image launcher with the internal
+`--cli` flag (`JNetcatUI.exe --cli ...`), which runs `JNetcat.run` on the app-image runtime
+(`java.net.http` included). Installers (`.msi`, `.deb`, `.dmg`) are not configured.
+
+`exec-maven-plugin` (execution `ui-self-test`, phase `verify`) runs `JNetcatUi --self-test` with the
+generated runtime: it checks that the JavaFX modules resolve, builds a command from the catalog and
+validates it with the CLI. `--version` and `--help` never start the JavaFX toolkit and are used by the
+launcher smoke tests.
+
+How the UI works:
+
+* each workflow (connect, listen, HTTP server, scan, ping, DNS, HTTP request, forward, proxy, hash,
+  encode, decode, hexdump) maps to a generated form; every CLI flag is declared once in
+  `ui/.../model/OptionCatalog.java` and a unit test fails if a supported CLI flag is missing;
+* the status bar always shows the exact `jnc ...` command line that the Start button runs
+  (copy/paste ready, quoted for the current OS);
+* validation is delegated to `CliRunner.prepare`, so the UI accepts and rejects exactly what the CLI
+  does, with the same error messages;
+* the command runs as a subprocess (bundled runtime, app-image runtime, or the JVM running the UI)
+  with stdout/stderr streamed to the console pane, writable stdin and a Stop button. On Windows
+  `CliLauncher` prefers `javaw.exe` for that child so no console window flashes, and the
+  `jpackage` app-image launcher (`JNetcatUI.exe`) is a GUI executable with no console at all;
+* `jnc-ui.bat` without arguments starts the UI detached with `javaw` (`START "" javaw ...`): no
+  console window stays open. With arguments (`--version`, `--help`, `--self-test`, `--cli ...`) it
+  uses `java.exe` so the output and the exit code are available to scripts and CI.
+
 ## Continuous integration
 
 `.github/workflows/verify.yml` runs `mvn -B verify` on both Windows x64 and Linux x64 runners (Temurin 21,
-Maven cache) for every push and pull request; the Linux job also smoke tests the `jnc` launcher.
+Maven cache) for every push and pull request; the Linux job also smoke tests the `jnc` launcher. Each job
+then runs `mvn -B -DskipTests install` (installs the CLI artifact), `mvn -B -f ui/pom.xml verify` (UI
+tests, spotless, spotbugs, jlink runtime and UI self-test) and smoke tests `jnc-ui --version` /
+`jnc-ui --self-test`.
 
 `.github/workflows/release.yml` runs on every `v*` tag (and manually via `workflow_dispatch`), with one
 build job per OS and a final publish job:
@@ -90,6 +159,9 @@ build job per OS and a final publish job:
   and TLS echo servers), `jnetcat-<version>-linux-x64` (static executable),
   `jnetcat-<version>-linux-x64.zip` (`jnc` + Linux `jlink` runtime + jar + conf, built and unzipped on
   Linux to keep the `+x` permission) and `jnetcat-<version>.jar` (portable).
+  Both jobs also install the CLI artifact, build the JavaFX UI and add
+  `jnetcat-ui-<version>-windows-x64.zip` / `jnetcat-ui-<version>-linux-x64.zip` (launchers, UI jlink
+  runtime, `jnetcat.jar`, `jnetcat-ui.jar`, JavaFX jars) to the assets.
 * Publish: `SHA256SUMS.txt` over all assets, then the GitHub release with every artifact.
 
 ## Bundled minimal JRE (`jlink`)

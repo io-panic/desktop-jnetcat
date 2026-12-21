@@ -3,8 +3,8 @@ package com.ioleak.jnetcat;
 import com.ioleak.jnetcat.cli.CliException;
 import com.ioleak.jnetcat.cli.CliOptions;
 import com.ioleak.jnetcat.cli.CliParser;
+import com.ioleak.jnetcat.cli.CliRunner;
 import com.ioleak.jnetcat.cli.Help;
-import com.ioleak.jnetcat.config.HttpClientOptions;
 import com.ioleak.jnetcat.config.PingOptions;
 import com.ioleak.jnetcat.config.ProfileLoader;
 import com.ioleak.jnetcat.config.Protocol;
@@ -25,7 +25,6 @@ import com.ioleak.jnetcat.core.ping.TcpPinger;
 import com.ioleak.jnetcat.core.ping.report.PingCsvReport;
 import com.ioleak.jnetcat.core.ping.report.PingJsonReport;
 import com.ioleak.jnetcat.core.ping.report.PingTextReport;
-import com.ioleak.jnetcat.core.process.PtyCommand;
 import com.ioleak.jnetcat.core.proxy.ProxyServer;
 import com.ioleak.jnetcat.core.scan.PortScanner;
 import com.ioleak.jnetcat.core.scan.ScanResult;
@@ -48,13 +47,12 @@ import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 
 public final class JNetcat {
 
   private static final Log LOG = Log.of(JNetcat.class);
-  private static final String DEV_VERSION = "2.4.1-dev";
+  private static final String DEV_VERSION = "2.4.2-dev";
 
   private JNetcat() {}
 
@@ -91,13 +89,7 @@ public final class JNetcat {
 
     RunConfig config;
     try {
-      RunConfig.Builder builder = RunConfig.builder();
-      if (cli.profile() != null) {
-        ProfileLoader.apply(Path.of(cli.profile()), builder);
-      }
-      cli.applyTo(builder);
-      config = builder.build();
-      validateForRun(config);
+      config = CliRunner.prepare(cli);
     } catch (CliException | ProfileLoader.ProfileException | IllegalArgumentException ex) {
       err.println("error: " + ex.getMessage());
       return 1;
@@ -359,52 +351,6 @@ public final class JNetcat {
       sink.close();
     } catch (RuntimeException ex) {
       LOG.debug("Cannot close output: {}", ex.getMessage());
-    }
-  }
-
-  private static void validateForRun(RunConfig config) {
-    if (config.transfer().isSend() && !Files.isRegularFile(config.transfer().sendFile())) {
-      throw new IllegalArgumentException("Send file not found: " + config.transfer().sendFile());
-    }
-    if (config.isFilter()) {
-      for (String input : config.filter().inputs()) {
-        if (!"-".equals(input) && !Files.isRegularFile(Path.of(input))) {
-          throw new IllegalArgumentException("File not found: " + input);
-        }
-      }
-    }
-    if (config.isHttpClient()
-        && config.http().body().kind() == HttpClientOptions.BodyKind.FILE
-        && !Files.isRegularFile(config.http().body().file())) {
-      throw new IllegalArgumentException("Data file not found: " + config.http().body().file());
-    }
-    if (config.isHttpClient()) {
-      for (HttpClientOptions.FormPart part : config.http().formParts()) {
-        if (part.isFile() && !Files.isRegularFile(part.file())) {
-          throw new IllegalArgumentException("Form file not found: " + part.file());
-        }
-      }
-    }
-    if (config.handler().pty() && !PtyCommand.supported()) {
-      throw new IllegalArgumentException(
-          "--jn-pty is only supported on Unix (it uses the OS 'script' utility; Windows has no pty"
-              + " helper)");
-    }
-    if (config.isServer() && config.handler().kind() == ServerKind.QUOTE) {
-      Path quotesFile = config.effectiveQuotesFile();
-      if (!Files.isRegularFile(quotesFile)) {
-        throw new IllegalArgumentException(
-            "Quotes file not found: " + quotesFile + " (use --jn-quotes <file>)");
-      }
-    }
-    if (config.isServer() && config.handler().kind() == ServerKind.HTTP) {
-      Path root = config.effectiveHttpRoot();
-      if (!Files.exists(root)) {
-        throw new IllegalArgumentException("Web root not found: " + root);
-      }
-      if (!Files.isDirectory(root)) {
-        throw new IllegalArgumentException("Web root is not a directory: " + root);
-      }
     }
   }
 
