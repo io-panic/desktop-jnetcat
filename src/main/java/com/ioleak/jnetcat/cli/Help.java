@@ -17,7 +17,9 @@ public final class Help {
           jnc --jn-http [options] [port]  serve the current directory over HTTP (static files)
           jnc --jn-curl [options] <url>   issue one HTTP request (curl-like subset)
           jnc --jn-ping [options] <target...>  TCP connect benchmark / watchdog (latency ranking)
-          jnc --jn-dns <type> [name...]   one-shot DNS query (A, AAAA, MX, TXT, NS, PTR, SOA, CNAME, ANY, AXFR)
+          jnc --jn-dns [type] [name|ip...]  DNS query (auto: A+AAAA for names, PTR for IPs; types
+                                          A, AAAA, MX, TXT, NS, PTR, SOA, CNAME, ANY, AXFR)
+          jnc --jn-dns-servers            print the system DNS servers and search domains
           jnc --jn-hash <algo> [file...]  hash files or stdin (md5, sha1, sha256, sha384, sha512)
           jnc --jn-encode <fmt> [file]    encode base64, base64url or hex (--jn-decode reverses)
           jnc --jn-hexdump [file]         hexdump a file or stdin (ASCII column left, hex right)
@@ -135,10 +137,17 @@ public final class Help {
               --jn-proxy-server <port> run a SOCKS5 (CONNECT + UDP ASSOCIATE) + HTTP CONNECT proxy
                                       on <port> (multi-client like -k; --proxy-auth requires
                                       authentication; --ssl with --ssl-cert/--ssl-key serves TLS)
-              --jn-dns <type>         DNS query mode: query type A, AAAA, MX, TXT, NS, PTR, SOA,
-                                      CNAME, ANY or AXFR for every positional name; prints one
-                                      tab-separated line per record (name ttl class type data)
-              --jn-dns-server <h[:p]> DNS server for --jn-dns (default: system resolver, port 53)
+              --jn-dns [type]         DNS query mode: query type A, AAAA, MX, TXT, NS, PTR, SOA,
+                                      CNAME, ANY or AXFR (comma separated list allowed) for every
+                                      positional name; prints one tab-separated line per record
+                                      (name ttl class type data). Without a type: IP literals are
+                                      looked up with PTR (in-addr.arpa/ip6.arpa) and host names with
+                                      A and AAAA (-4/-6 restrict the family); the server used is
+                                      reported on stderr
+              --jn-dns-server <h[:p]> DNS server for --jn-dns (default: system resolver, port 53);
+                                      also used by --jn-reverse-dns in --jn-nmap/--jn-ping
+              --jn-dns-servers        print the system resolver configuration (source, servers,
+                                      search domains) instead of querying; exit 1 when none is found
           -f, --jn-profile <file>     load defaults from a .properties profile
 
         Listen mode reads stdin and sends its lines to connected clients (all of them with -k);
@@ -215,9 +224,12 @@ public final class Help {
         (EHLO+STARTTLS, a001 STARTTLS, STLS or the LDAP StartTLS extended request) and then runs
         the TLS handshake with the usual --ssl-* options; --ssl itself is implied.
 
-        DNS (--jn-dns <type> [name...]): UDP query (TCP retry when truncated), one tab-separated
-        line per record; --jn-dns-server defaults to the system resolver. AXFR uses TCP and prints
-        every record of the zone transfer. -o writes the lines to a file.
+        DNS (--jn-dns [type] [name|ip...]): UDP query (TCP retry when truncated), one tab-separated
+        line per record; --jn-dns-server defaults to the system resolver. Without a type, an IP
+        literal is queried with PTR (automatic in-addr.arpa/ip6.arpa conversion) and a host name
+        with A and AAAA (-4/-6 restrict the family); the server used is printed on stderr. AXFR
+        uses TCP and prints every record of the zone transfer. -o writes the lines to a file.
+        --jn-dns-servers prints the resolver configuration instead of querying.
 
         Time values are in seconds; append ms, s, m or h (e.g. 500ms, 2m).
         Options may be grouped (-zv) and values attached (-w5, -p8080, --wait=5).

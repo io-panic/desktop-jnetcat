@@ -232,4 +232,166 @@ class DnsToolTest {
           "one.example\t60\tIN\tA\t1.1.1.1\ntwo.example\t60\tIN\tA\t2.2.2.2\n", result.out());
     }
   }
+
+  @Test
+  void autoMode_queriesAAndAaaaAndReportsTheServer() throws Exception {
+    try (DnsTestServer dns = new DnsTestServer()) {
+      dns.answer(
+          "example.com",
+          1,
+          DnsTestServer.response(
+              "example.com",
+              1,
+              0,
+              false,
+              DnsTestServer.rrPointer(1, 300, new byte[] {93, (byte) 184, (byte) 216, 34})));
+      dns.answer(
+          "example.com",
+          28,
+          DnsTestServer.response(
+              "example.com",
+              28,
+              0,
+              false,
+              DnsTestServer.rrPointer(28, 300, InetAddress.getByName("2001:db8::1").getAddress())));
+
+      Result result = run("--jn-dns", "--jn-dns-server", server(dns.port()), "example.com");
+
+      assertEquals(0, result.code(), result.err());
+      assertEquals(
+          "example.com\t300\tIN\tA\t93.184.216.34\nexample.com\t300\tIN\tAAAA\t"
+              + InetAddress.getByName("2001:db8::1").getHostAddress()
+              + "\n",
+          result.out());
+      assertTrue(
+          result.err().contains("dns: querying 127.0.0.1:" + dns.port() + " (--jn-dns-server)"),
+          result.err());
+    }
+  }
+
+  @Test
+  void autoMode_ipv4Family_queriesOnlyA() throws Exception {
+    try (DnsTestServer dns = new DnsTestServer()) {
+      dns.answer(
+          "example.com",
+          1,
+          DnsTestServer.response(
+              "example.com",
+              1,
+              0,
+              false,
+              DnsTestServer.rrPointer(1, 300, new byte[] {93, (byte) 184, (byte) 216, 34})));
+
+      Result result = run("--jn-dns", "-4", "--jn-dns-server", server(dns.port()), "example.com");
+
+      assertEquals(0, result.code(), result.err());
+      assertEquals("example.com\t300\tIN\tA\t93.184.216.34\n", result.out());
+    }
+  }
+
+  @Test
+  void autoMode_noAaaaRecord_isNotAnError() throws Exception {
+    try (DnsTestServer dns = new DnsTestServer()) {
+      dns.answer(
+          "example.com",
+          1,
+          DnsTestServer.response(
+              "example.com",
+              1,
+              0,
+              false,
+              DnsTestServer.rrPointer(1, 300, new byte[] {93, (byte) 184, (byte) 216, 34})));
+      dns.answer("example.com", 28, DnsTestServer.response("example.com", 28, 0, false));
+
+      Result result = run("--jn-dns", "--jn-dns-server", server(dns.port()), "example.com");
+
+      assertEquals(0, result.code(), result.err());
+      assertEquals("example.com\t300\tIN\tA\t93.184.216.34\n", result.out());
+    }
+  }
+
+  @Test
+  void autoMode_ipLiteral_queriesPtrWithArpaName() throws Exception {
+    try (DnsTestServer dns = new DnsTestServer()) {
+      dns.answer(
+          "5.0.0.10.in-addr.arpa",
+          12,
+          DnsTestServer.response(
+              "5.0.0.10.in-addr.arpa",
+              12,
+              0,
+              false,
+              DnsTestServer.rrPointer(12, 600, DnsTestServer.name("host.corp.local"))));
+
+      Result result = run("--jn-dns", "--jn-dns-server", server(dns.port()), "10.0.0.5");
+
+      assertEquals(0, result.code(), result.err());
+      assertEquals("10.0.0.5\t600\tIN\tPTR\thost.corp.local\n", result.out());
+    }
+  }
+
+  @Test
+  void explicitPtrWithIpLiteral_alsoUsesArpaAndKeepsStderrSilent() throws Exception {
+    try (DnsTestServer dns = new DnsTestServer()) {
+      dns.answer(
+          "5.0.0.10.in-addr.arpa",
+          12,
+          DnsTestServer.response(
+              "5.0.0.10.in-addr.arpa",
+              12,
+              0,
+              false,
+              DnsTestServer.rrPointer(12, 600, DnsTestServer.name("host.corp.local"))));
+
+      Result result = run("--jn-dns", "PTR", "--jn-dns-server", server(dns.port()), "10.0.0.5");
+
+      assertEquals(0, result.code(), result.err());
+      assertEquals("10.0.0.5\t600\tIN\tPTR\thost.corp.local\n", result.out());
+      assertEquals("", result.err());
+    }
+  }
+
+  @Test
+  void autoMode_nxdomainOnFirstType_reportsOnceAndExitsOne() throws Exception {
+    try (DnsTestServer dns = new DnsTestServer()) {
+      Result result = run("--jn-dns", "--jn-dns-server", server(dns.port()), "missing.example");
+
+      assertEquals(1, result.code());
+      assertEquals("", result.out());
+      assertTrue(result.err().contains("DNS query A missing.example: NXDOMAIN"), result.err());
+      assertEquals(1, result.err().lines().filter(line -> line.contains("error:")).count());
+    }
+  }
+
+  @Test
+  void multipleTypes_commaList_areQueriedInOrder() throws Exception {
+    try (DnsTestServer dns = new DnsTestServer()) {
+      dns.answer(
+          "example.com",
+          16,
+          DnsTestServer.response(
+              "example.com",
+              16,
+              0,
+              false,
+              DnsTestServer.rrPointer(16, 10, new byte[] {5, 'h', 'e', 'l', 'l', 'o'})));
+      dns.answer(
+          "example.com",
+          1,
+          DnsTestServer.response(
+              "example.com",
+              1,
+              0,
+              false,
+              DnsTestServer.rrPointer(1, 300, new byte[] {93, (byte) 184, (byte) 216, 34})));
+
+      Result result =
+          run("--jn-dns", "A,TXT", "--jn-dns-server", server(dns.port()), "example.com");
+
+      assertEquals(0, result.code(), result.err());
+      assertEquals(
+          "example.com\t300\tIN\tA\t93.184.216.34\nexample.com\t10\tIN\tTXT\t\"hello\"\n",
+          result.out());
+    }
+  }
 }

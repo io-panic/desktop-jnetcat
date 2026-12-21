@@ -35,6 +35,7 @@ public final class CliParser {
 
   private static final Map<String, String> FLAGS = new HashMap<>();
   private static final Map<String, String> VALUE_OPTIONS = new HashMap<>();
+  private static final Map<String, String> OPTIONAL_VALUE_OPTIONS = new HashMap<>();
   private static final Map<String, String> UNSUPPORTED = new HashMap<>();
   private static final List<String> UNSUPPORTED_PREFIXES =
       List.of(
@@ -86,6 +87,7 @@ public final class CliParser {
     flag("--jn-ping-loop", "ping-loop");
     flag("--jn-ping-stop-on-up", "ping-stop-on-up");
     flag("--jn-reverse-dns", "reverse-dns");
+    flag("--jn-dns-servers", "jn-dns-servers");
     flag("-U", "unixsock");
     flag("--unixsock", "unixsock");
     flag("--jn-pty", "pty");
@@ -178,7 +180,7 @@ public final class CliParser {
     value("--timeout", "http-timeout");
     value("--cacert", "ssl-trustfile");
     value("--jn-starttls", "jn-starttls");
-    value("--jn-dns", "jn-dns");
+    optional("--jn-dns", "jn-dns");
     value("--jn-dns-server", "jn-dns-server");
     value("--user", "http-user");
     value("--cookie", "http-cookie");
@@ -200,6 +202,14 @@ public final class CliParser {
 
   private static void value(String name, String key) {
     VALUE_OPTIONS.put(name, key);
+  }
+
+  /**
+   * Option whose value may be omitted ({@code --jn-dns}: the next token is a type only if it is
+   * one).
+   */
+  private static void optional(String name, String key) {
+    OPTIONAL_VALUE_OPTIONS.put(name, key);
   }
 
   private static void unsupported(String name, String feature) {
@@ -288,8 +298,9 @@ public final class CliParser {
     StartTlsProtocol startTls;
     boolean unixSocket;
     boolean pty;
-    DnsRecordType dnsType;
+    List<DnsRecordType> dnsTypes = List.of();
     String dnsServer;
+    boolean dnsServers;
     String httpUser;
     List<String> httpCookies = new ArrayList<>();
     String httpCookieJar;
@@ -357,6 +368,15 @@ public final class CliParser {
             i++;
           }
           applyValue(state, valueKey, value);
+          continue;
+        }
+        String optionalKey = OPTIONAL_VALUE_OPTIONS.get(name);
+        if (optionalKey != null) {
+          String value = inline != null ? inline : optionalType(arguments, i);
+          if (inline == null && value != null) {
+            i++;
+          }
+          applyValue(state, optionalKey, value);
           continue;
         }
         throw unsupportedOrUnknown(name);
@@ -506,8 +526,9 @@ public final class CliParser {
         state.startTls,
         state.unixSocket,
         state.pty,
-        state.dnsType,
+        state.dnsTypes,
         state.dnsServer,
+        state.dnsServers,
         state.httpUser,
         state.httpCookies.isEmpty() ? null : state.httpCookies,
         state.httpCookieJar,
@@ -569,6 +590,10 @@ public final class CliParser {
       case "ping-loop" -> state.pingLoop = true;
       case "ping-stop-on-up" -> state.pingStopOnUp = true;
       case "reverse-dns" -> state.reverseDns = true;
+      case "jn-dns-servers" -> {
+        setMode(state, Mode.DNS, "--jn-dns-servers");
+        state.dnsServers = true;
+      }
       case "unixsock" -> state.unixSocket = true;
       case "pty" -> state.pty = true;
       case "legacy-shutdown" -> {
@@ -721,7 +746,7 @@ public final class CliParser {
       case "jn-starttls" -> state.startTls = parseStartTls(value);
       case "jn-dns" -> {
         setMode(state, Mode.DNS, "--jn-dns");
-        state.dnsType = parseDnsType(value);
+        state.dnsTypes = parseDnsTypes(value);
       }
       case "jn-dns-server" -> state.dnsServer = requireText(value, "--jn-dns-server");
       case "http-user" -> state.httpUser = requireText(value, "--user");
@@ -852,11 +877,39 @@ public final class CliParser {
     }
   }
 
-  private static DnsRecordType parseDnsType(String value) {
+  private static List<DnsRecordType> parseDnsTypes(String value) {
+    if (value == null) {
+      return List.of();
+    }
     try {
-      return DnsRecordType.parse(value);
+      return DnsRecordType.parseList(value);
     } catch (IllegalArgumentException ex) {
       throw new CliException("Invalid value for --jn-dns: " + ex.getMessage());
+    }
+  }
+
+  /**
+   * Looks at the argument following {@code --jn-dns}: it is the query type (or comma separated type
+   * list) when it parses as one, otherwise it stays a positional name and the type is automatic. An
+   * upper-case token that looks like a type but is unknown ({@code BOGUS}, {@code SRV}) is reported
+   * as an invalid value instead of being resolved as a host name.
+   */
+  private static String optionalType(String[] arguments, int index) {
+    if (index + 1 >= arguments.length) {
+      return null;
+    }
+    String next = arguments[index + 1];
+    if (next == null || next.isEmpty() || next.startsWith("-")) {
+      return null;
+    }
+    try {
+      DnsRecordType.parseList(next);
+      return next;
+    } catch (IllegalArgumentException ex) {
+      if (next.matches("[A-Z][A-Z0-9]{1,8}")) {
+        throw new CliException("Invalid value for --jn-dns: " + ex.getMessage());
+      }
+      return null;
     }
   }
 

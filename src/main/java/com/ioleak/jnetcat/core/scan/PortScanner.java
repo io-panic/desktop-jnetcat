@@ -8,6 +8,7 @@ import com.ioleak.jnetcat.config.ScanOptions;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.Timing;
 import com.ioleak.jnetcat.core.NetworkTool;
+import com.ioleak.jnetcat.core.dns.ReverseLookup;
 import com.ioleak.jnetcat.core.proxy.ProxyConnector;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.util.AddressResolver;
@@ -202,7 +203,13 @@ public final class PortScanner implements NetworkTool {
       for (TargetSpecs.Target target : expansion.targets()) {
         addresses.add(target.address());
       }
-      ptrs = ReverseDns.resolveAll(addresses, ReverseDns.DEFAULT_TIMEOUT_MS);
+      ptrs =
+          ReverseLookup.forConfig(
+                  config.dns(),
+                  config.endpoint().family(),
+                  config.endpoint().resolveDns(),
+                  ReverseDns.DEFAULT_TIMEOUT_MS)
+              .resolveAll(addresses);
     } else {
       ptrs = Map.of();
     }

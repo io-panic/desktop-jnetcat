@@ -3,6 +3,7 @@ package com.ioleak.jnetcat.core.ping;
 import com.ioleak.jnetcat.config.PingOptions;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ScanOptions;
+import com.ioleak.jnetcat.core.dns.ReverseLookup;
 import com.ioleak.jnetcat.core.proxy.ProxyConnector;
 import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
@@ -117,7 +118,7 @@ public final class TcpPinger implements Pinger {
     return List.of(config.endpoint().host());
   }
 
-  private static Map<InetAddress, String> resolvePtrs(
+  private Map<InetAddress, String> resolvePtrs(
       List<TargetSpecs.Target> targets, boolean reverseDns) {
     if (!reverseDns) {
       return Map.of();
@@ -126,7 +127,12 @@ public final class TcpPinger implements Pinger {
     for (TargetSpecs.Target target : targets) {
       addresses.add(target.address());
     }
-    return ReverseDns.resolveAll(addresses, ReverseDns.DEFAULT_TIMEOUT_MS);
+    return ReverseLookup.forConfig(
+            config.dns(),
+            config.endpoint().family(),
+            config.endpoint().resolveDns(),
+            ReverseDns.DEFAULT_TIMEOUT_MS)
+        .resolveAll(addresses);
   }
 
   private void runBenchmark(

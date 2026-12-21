@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ioleak.jnetcat.config.AddressFamily;
 import com.ioleak.jnetcat.config.CodecFormat;
+import com.ioleak.jnetcat.config.DnsRecordType;
 import com.ioleak.jnetcat.config.ExecMode;
 import com.ioleak.jnetcat.config.ForwardSpec;
 import com.ioleak.jnetcat.config.HashAlgorithm;
@@ -808,5 +809,74 @@ class CliParserTest {
 
     assertEquals(Mode.FILTER, options.mode());
     assertEquals("abcd", options.hashCheck());
+  }
+
+  @Test
+  void parse_dnsWithoutType_selectsDnsModeAndKeepsTheNameAsPositional() {
+    CliOptions options = parser.parse(new String[] {"--jn-dns", "example.com"});
+
+    assertEquals(Mode.DNS, options.mode());
+    assertTrue(options.dnsTypes().isEmpty());
+    assertEquals(List.of("example.com"), options.positionals());
+  }
+
+  @Test
+  void parse_dnsWithType_consumesTheTypeToken() {
+    CliOptions single = parser.parse(new String[] {"--jn-dns", "MX", "example.com"});
+    assertEquals(Mode.DNS, single.mode());
+    assertEquals(List.of(DnsRecordType.MX), single.dnsTypes());
+    assertEquals(List.of("example.com"), single.positionals());
+
+    CliOptions list = parser.parse(new String[] {"--jn-dns", "A,AAAA", "example.com"});
+    assertEquals(List.of(DnsRecordType.A, DnsRecordType.AAAA), list.dnsTypes());
+    assertEquals(List.of("example.com"), list.positionals());
+  }
+
+  @Test
+  void parse_dnsTypeStopsAtTheNextOption() {
+    CliOptions typed =
+        parser.parse(new String[] {"--jn-dns", "MX", "--jn-dns-server", "1.1.1.1", "example.com"});
+    assertEquals(List.of(DnsRecordType.MX), typed.dnsTypes());
+    assertEquals("1.1.1.1", typed.dnsServer());
+    assertEquals(List.of("example.com"), typed.positionals());
+
+    CliOptions auto =
+        parser.parse(new String[] {"--jn-dns", "--jn-dns-server", "1.1.1.1", "example.com"});
+    assertTrue(auto.dnsTypes().isEmpty());
+    assertEquals(List.of("example.com"), auto.positionals());
+  }
+
+  @Test
+  void parse_dnsIpLiteral_isANameNotAType() {
+    CliOptions options = parser.parse(new String[] {"--jn-dns", "10.0.0.5"});
+
+    assertTrue(options.dnsTypes().isEmpty());
+    assertEquals(List.of("10.0.0.5"), options.positionals());
+  }
+
+  @Test
+  void parse_dnsInlineValue_mustBeAType() {
+    CliOptions options = parser.parse(new String[] {"--jn-dns=AAAA", "example.com"});
+
+    assertEquals(List.of(DnsRecordType.AAAA), options.dnsTypes());
+    assertEquals(List.of("example.com"), options.positionals());
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-dns=example.com"}));
+    assertThrows(CliException.class, () -> parser.parse(new String[] {"--jn-dns="}));
+  }
+
+  @Test
+  void parse_dnsUnknownTypeToken_throws() {
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-dns", "BOGUS", "example.com"}));
+    assertThrows(
+        CliException.class, () -> parser.parse(new String[] {"--jn-dns", "TYPE99", "example.com"}));
+  }
+
+  @Test
+  void parse_dnsServersFlag_selectsDnsMode() {
+    CliOptions options = parser.parse(new String[] {"--jn-dns-servers"});
+
+    assertEquals(Mode.DNS, options.mode());
+    assertTrue(options.dnsServers());
   }
 }

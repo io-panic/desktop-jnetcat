@@ -95,14 +95,18 @@ public record RunConfig(
         }
       }
       case DNS -> {
-        if (dns.type() == null) {
+        if (dns.showServers()) {
+          if (!dns.names().isEmpty() || !dns.types().isEmpty()) {
+            throw new IllegalArgumentException(
+                "--jn-dns-servers does not accept a query type or names");
+          }
+          if (dns.serverHost() != null) {
+            throw new IllegalArgumentException(
+                "--jn-dns-servers does not use --jn-dns-server (it reports the system resolver)");
+          }
+        } else if (dns.names().isEmpty()) {
           throw new IllegalArgumentException(
-              "DNS mode requires --jn-dns <type> (A, AAAA, MX, TXT, NS, PTR, SOA, CNAME, ANY or"
-                  + " AXFR)");
-        }
-        if (dns.names().isEmpty()) {
-          throw new IllegalArgumentException(
-              "DNS mode requires at least one name to query (e.g. jnc --jn-dns A example.com)");
+              "DNS mode requires at least one name to query (e.g. jnc --jn-dns example.com)");
         }
       }
       case SCAN -> {
@@ -258,9 +262,16 @@ public record RunConfig(
         throw new IllegalArgumentException("--proxy is not supported with --jn-dns");
       }
     }
-    if (mode != Mode.DNS && dns.hasOptions()) {
+    // --jn-dns-server alone is also accepted with --jn-reverse-dns (scan reports and ping)
+    boolean reverseDnsServer =
+        dns.serverHost() != null
+            && dns.types().isEmpty()
+            && dns.names().isEmpty()
+            && !dns.showServers()
+            && scan.reverseDns();
+    if (mode != Mode.DNS && dns.hasOptions() && !reverseDnsServer) {
       throw new IllegalArgumentException(
-          "DNS options (--jn-dns, --jn-dns-server) require --jn-dns <type>");
+          "DNS options (--jn-dns, --jn-dns-servers, --jn-dns-server) require --jn-dns");
     }
 
     if (endpoint.unix()) {

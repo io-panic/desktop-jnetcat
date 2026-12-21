@@ -131,8 +131,9 @@ public record CliOptions(
     StartTlsProtocol startTls,
     boolean unixSocket,
     boolean pty,
-    DnsRecordType dnsType,
+    List<DnsRecordType> dnsTypes,
     String dnsServer,
+    boolean dnsServers,
     String httpUser,
     List<String> httpCookies,
     String httpCookieJar,
@@ -141,6 +142,7 @@ public record CliOptions(
   private static final int DEFAULT_NMAP_TOP_PORTS = 100;
 
   public CliOptions {
+    dnsTypes = dnsTypes == null ? List.of() : List.copyOf(dnsTypes);
     allow = allow == null ? null : List.copyOf(allow);
     deny = deny == null ? null : List.copyOf(deny);
     sslCiphers = sslCiphers == null ? null : List.copyOf(sslCiphers);
@@ -425,7 +427,11 @@ public record CliOptions(
       return;
     }
     if (dnsServer != null) {
-      throw new CliException("Option --jn-dns-server requires --jn-dns <type>");
+      if (!(reverseDns && (effectiveMode == Mode.PING || builder.isScanNmap()))) {
+        throw new CliException(
+            "Option --jn-dns-server requires --jn-dns (or --jn-reverse-dns with --jn-nmap/--jn-ping)");
+      }
+      applyReverseDnsServer(builder);
     }
     boolean nmapMode = builder.isScanNmap();
     if ((exclude != null || targetFile != null) && !(nmapMode || pingMode)) {
@@ -553,13 +559,25 @@ public record CliOptions(
     try {
       builder.dns(
           new DnsOptions(
-              dnsType,
+              dnsTypes,
               server == null ? null : server.host(),
               server == null ? null : server.port(),
-              positionals));
+              positionals,
+              dnsServers));
     } catch (IllegalArgumentException ex) {
       throw new CliException(ex.getMessage());
     }
+  }
+
+  /** {@code --jn-dns-server} with {@code --jn-reverse-dns}: the scan/ping PTR lookups use it. */
+  private void applyReverseDnsServer(RunConfig.Builder builder) {
+    DnsOptions.Server server;
+    try {
+      server = DnsOptions.parseServer(dnsServer);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException(ex.getMessage());
+    }
+    builder.dns(new DnsOptions(List.of(), server.host(), server.port(), List.of()));
   }
 
   private void rejectDnsUnsupported() {

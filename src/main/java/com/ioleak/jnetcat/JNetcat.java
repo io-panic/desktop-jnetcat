@@ -54,7 +54,7 @@ import java.util.List;
 public final class JNetcat {
 
   private static final Log LOG = Log.of(JNetcat.class);
-  private static final String DEV_VERSION = "2.4.0-dev";
+  private static final String DEV_VERSION = "2.4.1-dev";
 
   private JNetcat() {}
 

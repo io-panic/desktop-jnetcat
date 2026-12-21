@@ -12,7 +12,8 @@ jnc -l [options] <port>          listen as a server
 jnc --jn-http [options] [port]   serve the current directory over HTTP (static files)
 jnc --jn-nmap [options] <target> nmap-style scan: CIDR/ranges, top ports, service detection, reports
 jnc --jn-ping [options] <target...>      TCP ping benchmark: repeated connect timing, ranking, watchdog
-jnc --jn-dns <type> [name...]            one-shot DNS query: A, AAAA, MX, TXT, NS, PTR, SOA, CNAME, ANY, AXFR
+jnc --jn-dns [type] [name|ip...]         DNS query: automatic (A+AAAA for names, PTR for IPs) or A, AAAA, MX, TXT, NS, PTR, SOA, CNAME, ANY, AXFR
+jnc --jn-dns-servers                     print the system DNS servers, search domains and their source
 jnc --jn-hash <algo> [file...]           hash files or stdin (md5, sha1, sha256, sha384, sha512)
 jnc --jn-encode <fmt> [file]             encode base64, base64url or hex (--jn-decode reverses)
 jnc --jn-hexdump [file]                  hexdump a file or stdin (ASCII column left, hex bytes right)
@@ -65,6 +66,11 @@ jnc -l -u --jn-handler quote 9000       UDP quote server (reads conf/quotes.txt)
 jnc --jn-http 8080                      static web server: serve the current directory (GET/HEAD, listing)
 jnc --jn-http --jn-root dist 8080       serve another directory (default port is 8000)
 
+jnc --jn-dns example.com                resolve a name: A + AAAA (server used reported on stderr)
+jnc --jn-dns 10.0.0.5                   reverse DNS: PTR of the address (automatic in-addr.arpa)
+jnc --jn-dns A,AAAA,MX example.com      explicit types (comma separated list)
+jnc --jn-dns-servers                    print the DNS servers, search domains and where they are read from
+
 jnc -zv 192.168.1.10 20-30 80 443       TCP port scan, open ports reported, exit 0 if any is open
 jnc --jn-nmap 192.168.1.0/24 --jn-top-ports 100    nmap-style scan of a whole subnet
 jnc --jn-service 127.0.0.1 --jn-ports 22,80,8000-8010   banner/version detection on chosen ports
@@ -110,23 +116,23 @@ host interoperate directly: client/server, `-k`, `--ssl`, `--jn-handler`, `--jn-
 ```
 # Windows listens, Linux connects (echo server)
 jnetcat.exe -l -k --jn-handler echo --jn-bind 0.0.0.0 9000
-./jnetcat-2.4.0-linux-x64 -q 1 192.168.1.20 9000
+./jnetcat-2.4.1-linux-x64 -q 1 192.168.1.20 9000
 
 # Linux listener in the background (systemd, nohup, container): stdin is at EOF at once, and the
 # Ncat default would half-close the client output on the first connection -> use --no-shutdown
-./jnetcat-2.4.0-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
+./jnetcat-2.4.1-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
 
 # Binary-safe file transfer between the two hosts (SHA-256 printed on both sides)
 jnetcat.exe -l --jn-receive report.bin 9001
-./jnetcat-2.4.0-linux-x64 --jn-send report.bin 192.168.1.20 9001
+./jnetcat-2.4.1-linux-x64 --jn-send report.bin 192.168.1.20 9001
 
 # Per-connection command: the command is OS-specific (cmd.exe /c on Windows, sh -c on Unix)
 jnetcat.exe -l -k -c "dir" 9002
-./jnetcat-2.4.0-linux-x64 -l -k -e /bin/sh 9003
+./jnetcat-2.4.1-linux-x64 -l -k -e /bin/sh 9003
 
 # Text sent to a Windows-side program: CRLF with -C; Unix peers expect LF (default)
 jnetcat.exe -l 9004
-./jnetcat-2.4.0-linux-x64 -C 192.168.1.20 9004
+./jnetcat-2.4.1-linux-x64 -C 192.168.1.20 9004
 ```
 
 * `-e`, `-c` and `--jn-handler shell` run commands through `cmd.exe /c` on Windows and `sh -c` on Unix:
@@ -217,7 +223,7 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | `--jn-exclude <list>` | nmap or ping mode: excluded targets (host, range, CIDR, comma list) |
 | `--jn-report <file>` | scan or ping: write a report (`text`, JSON or CSV, default from the extension) |
 | `--jn-report-format <f>` | report format: `text`, `json` or `csv` |
-| `--jn-reverse-dns` | with `--jn-nmap` or `--jn-ping`: resolve PTR names for the addresses (text/JSON/CSV reports) |
+| `--jn-reverse-dns` | with `--jn-nmap` or `--jn-ping`: resolve PTR names for the addresses (text/JSON/CSV reports); `--jn-dns-server` selects the DNS server used |
 | `--jn-ping` | TCP ping benchmark: every positional is a target, `--jn-ping-count` TCP connects per target on one port, ranked by average latency |
 | `--jn-ping-count <n>` | ping: attempts per target, 1-100 (default 5) |
 | `--jn-ping-interval <time>` | ping: pause between attempts; watchdog period with `--jn-ping-loop` (default 5s in loop mode) |
@@ -236,8 +242,9 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | `--jn-hexdump [file]` | hexdump one file or stdin: 16 bytes per line, 8-digit offset, ASCII column on the left, hex bytes on the right; stdout or `-o` |
 | `--jn-forward <local>=<host>:<port>` | port relay (repeatable): `[addr:]port=host:port`, multi-client; with `-u` the relay is UDP (see [TCP port forwarding](#tcp-port-forwarding---jn-forward)) |
 | `--jn-proxy-server <port>` | serve SOCKS5 (CONNECT and UDP ASSOCIATE) and HTTP CONNECT on one port (multi-client, `--ssl` listener) |
-| `--jn-dns <type>` | one-shot DNS query mode for every positional name (`A`, `AAAA`, `MX`, `TXT`, `NS`, `PTR`, `SOA`, `CNAME`, `ANY`, `AXFR`) — see [DNS queries](#dns-queries---jn-dns) |
-| `--jn-dns-server <host[:port]>` | DNS server for `--jn-dns` (default: the system resolver, port 53) |
+| `--jn-dns [type]` | DNS query mode for every positional name or IP (`A`, `AAAA`, `MX`, `TXT`, `NS`, `PTR`, `SOA`, `CNAME`, `ANY`, `AXFR` or a comma list); without a type: `PTR` for IP literals, `A` + `AAAA` for host names — see [DNS queries](#dns-queries---jn-dns) |
+| `--jn-dns-server <host[:port]>` | DNS server for `--jn-dns` (default: the system resolver, port 53); also used by `--jn-reverse-dns` in `--jn-nmap`/`--jn-ping` |
+| `--jn-dns-servers` | print the system resolver configuration (`source`, `nameserver`, `search`) instead of querying; exit 1 when none is found |
 
 ## Output formats (`--jn-format`)
 
@@ -440,30 +447,60 @@ jnc -l -k -U /tmp/jnc.sock --jn-handler shell        # one command per line, kee
 
 ## DNS queries (`--jn-dns`)
 
-`jnc --jn-dns <type> [name...]` sends one recursive query per name and prints one tab-separated
-line per record (`name ttl class type data`):
+`jnc --jn-dns [type] [name|ip...]` sends one recursive query per input and prints one tab-separated
+line per record (`name ttl class type data`). The type is optional: without it an IP literal is
+looked up with `PTR` (the `in-addr.arpa`/`ip6.arpa` name is generated automatically) and a host name
+with `A` and `AAAA`:
 
 ```
+jnc --jn-dns example.com                          # A + AAAA, server reported on stderr
+jnc --jn-dns 10.0.0.5                             # PTR of 10.0.0.5 (5.0.0.10.in-addr.arpa)
+jnc --jn-dns -4 example.com                       # automatic, IPv4 only (A)
+jnc --jn-dns 2001:db8::1                          # PTR under ip6.arpa
 jnc --jn-dns A example.com
+jnc --jn-dns A,AAAA,MX example.com                # comma separated type list
 jnc --jn-dns MX --jn-dns-server 1.1.1.1 example.com
 jnc --jn-dns TXT --jn-dns-server 10.0.0.2:5353 intranet.local
-jnc --jn-dns PTR 10.0.0.5
+jnc --jn-dns PTR 10.0.0.5                         # explicit type, arpa conversion still applied
 jnc --jn-dns AAAA example.com -o dns.txt
 jnc --jn-dns AXFR --jn-dns-server 10.0.0.2 corp.local
+jnc --jn-dns-servers                              # show the resolver configuration
 ```
 
-* Types: `A`, `AAAA`, `NS`, `CNAME`, `SOA`, `PTR`, `MX`, `TXT`, `ANY` and `AXFR`. Several names can
-  be given; each is queried in order.
-* Transport: UDP by default; a truncated answer (`TC` bit set) is retried over TCP; `AXFR` always
-  uses TCP and prints every record of the zone transfer until the closing SOA.
-* `--jn-dns-server <host[:port]>` selects the server (default port 53). Without it the system
+* Types: `A`, `AAAA`, `NS`, `CNAME`, `SOA`, `PTR`, `MX`, `TXT`, `ANY` and `AXFR` (single value or
+  comma separated list). Several names can be given; each is queried in order.
+* Automatic resolution (no type given): IP literals (IPv4, IPv6, `[::1]`) are queried with `PTR`,
+  host names with `A` then `AAAA` (`-4` keeps `A` only, `-6` `AAAA` only). `AXFR`/`ANY` are never
+  selected automatically. The type token is recognised only when it parses as a type list, so
+  `jnc --jn-dns example.com` and `jnc --jn-dns MX example.com` are unambiguous; a host name that
+  collides with a type (`mx`, `a`, `ns`…) is queried by naming the type: `jnc --jn-dns A mx`. An
+  upper-case token that looks like an unknown type (`BOGUS`, `SRV`) is an error; the inline form
+  `--jn-dns=MX` requires a type.
+* Answer handling: `NOERROR` with zero records (NODATA, e.g. no `AAAA` record) is not an error;
+  `NXDOMAIN`, `SERVFAIL` and other error RCODEs print an error on stderr and exit code 1, and stop
+  the remaining types of the same name. PTR answers of an IP literal are labelled with the address
+  that was typed; other records keep their own owner name (CNAME chains stay visible). Exit code 0
+  when every query returned `NOERROR`.
+* Server: `--jn-dns-server <host[:port]>` selects it (default port 53). Without it the system
   resolver is used: `nameserver` lines of `/etc/resolv.conf` on Unix, the Windows TCP/IP interface
   `NameServer`/`DhcpNameServer` registry values on Windows (read through `reg.exe`; `-w` bounds the
-  query, default 10s). When several system servers exist they are tried in order.
+  query, default 10s). When several system servers exist they are tried in order. In automatic mode
+  the server used is printed on stderr before the queries
+  (`dns: querying 127.0.0.53:53 (system resolver, /etc/resolv.conf)`); with an explicit type it is
+  only logged with `-v`.
+* `--jn-dns-servers` prints the resolver configuration instead of querying: one `source` line (file
+  or registry key read), one `nameserver <address>:<port> <origin>` line per server (on Windows the
+  origin is `registry NameServer` or `registry DhcpNameServer` followed by the adapter name) and one
+  `search <domain>` line per search domain. Exit code 1 when no server can be determined. It does
+  not accept a type, names or `--jn-dns-server`.
+* Transport: UDP by default; a truncated answer (`TC` bit set) is retried over TCP; `AXFR` always
+  uses TCP and prints every record of the zone transfer until the closing SOA.
 * RDATA of the supported types is rendered as text (A/AAAA addresses, MX `preference host`,
-  quoted TXT strings, SOA fields); other types are shown as hex. A non-zero RCODE (`NXDOMAIN`,
-  `SERVFAIL`, …) is an error on stderr and exit code 1; `-o <file>` writes the record lines to a
-  file (`--append-output` appends).
+  quoted TXT strings, SOA fields); other types are shown as hex. `-o <file>` writes the record lines
+  to a file (`--append-output` appends).
+* In scan and ping modes, `--jn-reverse-dns` uses the same wire client: it queries the
+  `--jn-dns-server` server when given (or the system resolver) on virtual threads within the 1 s
+  budget, and falls back to the OS resolver when no DNS server can be determined.
 
 ## Port scanning (nmap-style subset)
 
@@ -891,8 +928,9 @@ Lists (`ports`, `allow`, `deny`, `sslCiphers`, `sslAlpn`, `targets`, `exclude`, 
 no mode is set), `proxy=host:port`, `proxyType=http|socks5`, `proxyAuth=user:pass`. `startTls=smtp|imap|pop3|ldap`
 enables STARTTLS on the client connection (implies TLS, like `--jn-starttls`), `unixSocket=true`
 makes the host a Unix socket path (`-U`), `pty=true` turns on `--jn-pty` for `exec`/`shExec`, and
-`dns=A|AAAA|MX|TXT|NS|PTR|SOA|CNAME|ANY|AXFR` selects DNS mode (implied when `mode` is absent) with
-the names from `host` and `targets`, queried against `dnsServer=host[:port]`. For ping profiles,
+`dns=auto|A|A,AAAA|…` selects DNS mode (implied when `mode` is absent) with the names from `host` and
+`targets`, queried against `dnsServer=host[:port]`; `auto` (or an empty type list) resolves IP
+literals to `PTR` and host names to `A` + `AAAA`. For ping profiles,
 `pingTemplate` and `pingRange` must be defined together (same rules as `--jn-ping-template` /
 `--jn-ping-range`; `mode=ping` plus a template needs no `host`); `pingIcmp=true` selects ICMP echo
 (no `ports` key) and `pingIcmpBin` overrides the ping executable. `hash=sha256` (+ optional
@@ -1020,7 +1058,10 @@ jnc -u --jn-forward 127.0.0.1:5353=10.0.0.2:53
 # STARTTLS (SMTP/IMAP/POP3/LDAP) then TLS, with the usual TLS options
 jnc --jn-starttls smtp --ssl-noverify lab-mail 587
 
-# DNS lookups: records, zone transfer, custom server
+# DNS lookups: automatic resolution, reverse DNS, records, zone transfer, custom server
+jnc --jn-dns example.com
+jnc --jn-dns 10.0.0.5
+jnc --jn-dns-servers
 jnc --jn-dns MX example.com
 jnc --jn-dns TXT --jn-dns-server 10.0.0.2 corp.local
 jnc --jn-dns AXFR --jn-dns-server 10.0.0.2 corp.local
@@ -1124,11 +1165,16 @@ musl libc, no shared library) on Linux (see [BUILD.md](BUILD.md)).
   `--allow/--deny`, `-s/-p`, `-4/-6`, `-i` or `http` handler; `-k`/`-m` concurrency on the server
   side, `-W`, `-C`, `-d`, `-q`, `--jn-send`/`--jn-receive` and the byte handlers work. The socket
   file is created by `-lU` (an existing path fails with a clear error) and removed on exit.
-* DNS queries (`--jn-dns`): one query per name, queries sent sequentially to the first server that
-  answers (UDP, TCP retry when truncated; AXFR over TCP until the closing SOA); `-w` bounds every
-  query (default 10s). Without `--jn-dns-server` the system resolver address is read from
-  `/etc/resolv.conf` (Unix) or the Windows TCP/IP registry (Windows, through `reg.exe`); when no
-  server can be determined the run fails with an explicit error asking for `--jn-dns-server`.
+* DNS queries (`--jn-dns`): one query per name and per type, queries sent sequentially to the first
+  server that answers (UDP, TCP retry when truncated; AXFR over TCP until the closing SOA); `-w`
+  bounds every query (default 10s). Without `--jn-dns-server` the system resolver address is read
+  from `/etc/resolv.conf` (Unix) or the Windows TCP/IP registry (Windows, through `reg.exe`); when
+  no server can be determined the run fails with an explicit error asking for `--jn-dns-server`
+  (`--jn-dns-servers` reports what was found). The search domains of the resolver (`search`/
+  `domain`, Windows `SearchList`/`Domain`/`DhcpDomain`) are reported by `--jn-dns-servers` but not
+  applied to the queries (like `dig`), and `/etc/hosts` is not consulted; the automatic `PTR`
+  lookup does not follow a CNAME chain beyond the answers of one response. `--jn-reverse-dns` PTR
+  lookups stay best-effort (1 s total budget, fail-open, no PTR when unknown).
 * Pseudo-terminal (`--jn-pty`): Unix only; wraps `-e`/`-c` in the OS `script` utility (util-linux
   syntax on Linux, BSD syntax on macOS/BSD); Windows rejects the option. A missing `script` binary
   is reported as a start-command error.
@@ -1170,19 +1216,39 @@ src/main/java/com/ioleak/jnetcat/
 │                         (static web server, HTTP request mode),
 │                         scan/ (port scan, nmap subset, service probes, report/ writers),
 │                         ping/ (TCP connect benchmark, watchdog, report/ writers),
-│                         dns/ (DNS wire codec, queries, zone transfer, system resolver),
+│                         dns/ (DNS wire codec, queries, zone transfer, system resolver,
+│                         reverse lookups),
 │                         filter/ (hash, base64/base64url/hex and file hexdump tools),
 │                         forward/ (TCP and UDP relays), proxy/ (SOCKS5 CONNECT + UDP ASSOCIATE,
 │                         HTTP CONNECT server, outbound ProxyConnector), process/ (-e/-c, PTY
 │                         wrapper), handler/
 ├── format/               OutputSink: raw, hex, silent, file dumps; HexDump; ReportFormat
 └── util/                 DurationParser, PortRanges, PortServices, TargetSpecs, HostPort, ReverseDns,
-                          AddressResolver, Io
+                          ReverseName, AddressResolver, Io
 src/main/dist/            files copied as-is to target/dist (jnc.bat, jnc, conf/)
 ```
 
 ## History
 
+* `v2.4.1` — DNS ergonomics (`dig`/`host`-style lookups), still zero dependency outside
+  `java.base`:
+  * `--jn-dns` accepts an **optional** type: `jnc --jn-dns example.com` resolves `A` + `AAAA`
+    (`-4`/`-6` restrict the family), `jnc --jn-dns 10.0.0.5` resolves the `PTR` of the address;
+    `--jn-dns A,AAAA,MX example.com` accepts a comma separated type list. The type token is consumed
+    only when it parses as a type list, so existing command lines (`--jn-dns MX example.com`,
+    `--jn-dns MX --jn-dns-server 1.1.1.1 example.com`) are unchanged; `--jn-dns=MX` stays strict.
+  * PTR lookups convert IP literals automatically (`in-addr.arpa`, `ip6.arpa` with reversed
+    nibbles) for both `--jn-dns PTR 10.0.0.5` and the automatic mode; PTR answers of an IP are
+    labelled with the typed address. NODATA is not an error, an error RCODE stops the remaining
+    types of the same name, and the server used is reported on stderr in automatic mode
+    (`dns: querying …`, `-v` for explicit types).
+  * `--jn-dns-servers` prints the resolver configuration (`source`, one `nameserver` line per server
+    with its origin — `resolv.conf`, `registry NameServer`/`registry DhcpNameServer` plus the
+    Windows adapter name — and the `search` domains), exit 1 when none is found.
+  * `--jn-reverse-dns` in `--jn-nmap`/`--jn-ping` now queries the DNS wire client (same codec,
+    concurrent PTR on virtual threads, 1 s budget, best-effort) and honors `--jn-dns-server`; the OS
+    resolver is only used when no DNS server can be determined.
+  * Profile keys: `dns=auto` (or a type list) and `dnsServer=host[:port]`.
 * `v2.4.0` — pentest toolbox pack, still zero dependency outside `java.base`/`java.net.http`:
   * STARTTLS (`--jn-starttls smtp|imap|pop3|ldap`): the TCP client negotiates the plaintext upgrade
     (SMTP `EHLO` + `STARTTLS`, IMAP `a001 STARTTLS`, POP3 `STLS`, LDAP StartTLS extended request

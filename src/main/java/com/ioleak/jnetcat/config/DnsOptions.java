@@ -4,18 +4,31 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * DNS query options ({@code --jn-dns <type>}, {@code --jn-dns-server <host[:port]>}): one-shot
- * queries of the given names (positional arguments) against a DNS server. Without {@code
- * --jn-dns-server} the system resolver address is used ({@code /etc/resolv.conf} on Unix, the
- * Windows registry on Windows).
+ * DNS query options ({@code --jn-dns [type]}, {@code --jn-dns-server <host[:port]>}, {@code
+ * --jn-dns-servers}): one-shot queries of the given names (positional arguments) against a DNS
+ * server. An empty type list selects the automatic resolution: IP literals are looked up with
+ * {@code PTR} ({@code in-addr.arpa}/{@code ip6.arpa}), host names with {@code A} and {@code AAAA}.
+ * Without {@code --jn-dns-server} the system resolver address is used ({@code /etc/resolv.conf} on
+ * Unix, the Windows registry on Windows).
  */
 public record DnsOptions(
-    DnsRecordType type, String serverHost, Integer serverPort, List<String> names) {
+    List<DnsRecordType> types,
+    String serverHost,
+    Integer serverPort,
+    List<String> names,
+    boolean showServers) {
 
   /** Parsed {@code --jn-dns-server} value: host and optional port (default 53). */
   public record Server(String host, Integer port) {}
 
+  /** Options without {@code --jn-dns-servers}. */
+  public DnsOptions(
+      List<DnsRecordType> types, String serverHost, Integer serverPort, List<String> names) {
+    this(types, serverHost, serverPort, names, false);
+  }
+
   public DnsOptions {
+    types = types == null ? List.of() : List.copyOf(types);
     names = List.copyOf(cleanNames(names));
     if (serverHost != null) {
       serverHost = serverHost.trim();
@@ -33,12 +46,21 @@ public record DnsOptions(
   }
 
   public static DnsOptions defaults() {
-    return new DnsOptions(null, null, null, List.of());
+    return new DnsOptions(List.of(), null, null, List.of());
+  }
+
+  /** True when no record type was given: IP literals resolve to PTR, host names to A + AAAA. */
+  public boolean auto() {
+    return types.isEmpty();
   }
 
   /** True when any DNS-only option is set (used to reject them outside DNS mode). */
   public boolean hasOptions() {
-    return type != null || serverHost != null || serverPort != null || !names.isEmpty();
+    return !types.isEmpty()
+        || serverHost != null
+        || serverPort != null
+        || !names.isEmpty()
+        || showServers;
   }
 
   private static List<String> cleanNames(List<String> values) {

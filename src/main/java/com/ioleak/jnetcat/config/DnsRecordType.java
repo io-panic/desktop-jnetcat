@@ -1,5 +1,7 @@
 package com.ioleak.jnetcat.config;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** DNS record types supported by {@code --jn-dns <type>} (wire type codes). */
@@ -39,5 +41,30 @@ public enum DnsRecordType {
       throw new IllegalArgumentException(
           "'" + value + "' (expected A, AAAA, MX, TXT, NS, PTR, SOA, CNAME, ANY or AXFR)");
     }
+  }
+
+  /**
+   * Parses a comma separated list of record types ({@code A,AAAA,MX}), case-insensitive; duplicates
+   * are removed while the given order is kept.
+   *
+   * @throws IllegalArgumentException when the value is blank, has an empty entry or an unknown type
+   */
+  public static List<DnsRecordType> parseList(String value) {
+    if (value == null || value.isBlank()) {
+      throw new IllegalArgumentException(
+          "'' (expected A, AAAA, MX, TXT, NS, PTR, SOA, CNAME, ANY or AXFR)");
+    }
+    List<DnsRecordType> types = new ArrayList<>();
+    for (String item : value.split(",", -1)) {
+      String trimmed = item.trim();
+      if (trimmed.isEmpty()) {
+        throw new IllegalArgumentException("'" + value + "' (empty entry in the type list)");
+      }
+      DnsRecordType type = parse(trimmed);
+      if (!types.contains(type)) {
+        types.add(type);
+      }
+    }
+    return List.copyOf(types);
   }
 }

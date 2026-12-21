@@ -304,10 +304,11 @@ public final class ProfileLoader {
     if (!has(properties, "dns") && !has(properties, "dnsServer")) {
       return;
     }
-    DnsRecordType type = null;
+    List<DnsRecordType> types = List.of();
     if (has(properties, "dns")) {
       try {
-        type = DnsRecordType.parse(text(properties, "dns", profileFile));
+        String value = text(properties, "dns", profileFile);
+        types = value.trim().equalsIgnoreCase("auto") ? List.of() : DnsRecordType.parseList(value);
       } catch (IllegalArgumentException ex) {
         throw new ProfileException(
             "Invalid 'dns' in profile " + profileFile + ": " + ex.getMessage());
@@ -336,7 +337,7 @@ public final class ProfileLoader {
     if (has(properties, "host")) {
       names.add(text(properties, "host", profileFile));
     }
-    builder.dns(new DnsOptions(type, serverHost, serverPort, names));
+    builder.dns(new DnsOptions(types, serverHost, serverPort, names));
   }
 
   private static void applyFilter(

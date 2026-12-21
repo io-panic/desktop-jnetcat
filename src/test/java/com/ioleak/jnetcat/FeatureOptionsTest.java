@@ -1,6 +1,7 @@
 package com.ioleak.jnetcat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -82,7 +83,7 @@ class FeatureOptionsTest {
     assertConfigError(run("--jn-dns", "A"), "DNS mode requires at least one name");
     assertConfigError(
         run("--jn-dns-server", "1.1.1.1", "example.com"),
-        "Option --jn-dns-server requires --jn-dns <type>");
+        "Option --jn-dns-server requires --jn-dns (or --jn-reverse-dns");
     assertConfigError(
         run("--jn-dns", "A", "--jn-dns-server", "127.0.0.1:1", "-u", "example.com"),
         "not supported with --jn-dns");
@@ -90,11 +91,65 @@ class FeatureOptionsTest {
         run("--jn-dns", "A", "--jn-dns-server", "127.0.0.1:notaport", "example.com"),
         "Invalid port in --jn-dns-server");
     assertConfigError(run("--jn-dns", "BOGUS", "example.com"), "Invalid value for --jn-dns");
+    assertConfigError(run("--jn-dns=A,BOGUS", "example.com"), "Invalid value for --jn-dns");
     assertConfigError(
         run("--jn-dns", "A", "--jn-dns-server", "127.0.0.1:1", "-k", "example.com"),
         "not supported with --jn-dns");
     assertConfigError(
         run("--jn-dns", "A", "-e", "id", "example.com"), "not supported with --jn-dns");
+    assertConfigError(run("--jn-dns-servers", "example.com"), "--jn-dns-servers does not accept");
+    assertConfigError(
+        run("--jn-dns-servers", "--jn-dns", "A", "example.com"),
+        "--jn-dns-servers does not accept");
+    assertConfigError(
+        run("--jn-dns-servers", "--jn-dns-server", "1.1.1.1"),
+        "--jn-dns-servers does not use --jn-dns-server");
+  }
+
+  @Test
+  void dnsMode_autoReportsTheServerBeforeQuerying() {
+    // Unreachable server: the automatic type selection starts with A and reports the server used
+    Result result = run("--jn-dns", "-w", "100ms", "--jn-dns-server", "127.0.0.1:1", "example.com");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("dns: querying 127.0.0.1:1 (--jn-dns-server)"), result.err());
+    assertTrue(result.err().contains("DNS query A example.com failed"), result.err());
+  }
+
+  @Test
+  void dnsMode_autoReverseLookupUsesPtr() {
+    Result result = run("--jn-dns", "-w", "100ms", "--jn-dns-server", "127.0.0.1:1", "10.0.0.5");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("DNS query PTR 10.0.0.5 failed"), result.err());
+  }
+
+  @Test
+  void dnsMode_serverOptionWithoutReverseDnsIsRejectedInScanMode() {
+    assertConfigError(
+        run("--jn-nmap", "--jn-dns-server", "1.1.1.1", "127.0.0.1"),
+        "Option --jn-dns-server requires --jn-dns (or --jn-reverse-dns");
+  }
+
+  @Test
+  void pingReverseDns_acceptsDnsServerOption() {
+    Result result =
+        run(
+            "--jn-ping",
+            "--jn-reverse-dns",
+            "--jn-dns-server",
+            "127.0.0.1:1",
+            "--jn-ports",
+            "1",
+            "--jn-ping-count",
+            "1",
+            "-w",
+            "100ms",
+            "127.0.0.1");
+
+    assertEquals(1, result.code());
+    assertTrue(result.out().contains("Unreachable targets"), result.out());
+    assertFalse(result.err().contains("--jn-dns-server requires"), result.err());
   }
 
   @Test
@@ -175,9 +230,25 @@ class FeatureOptionsTest {
     ProfileLoader.apply(dnsProfile, builder);
     RunConfig dns = builder.build();
     assertEquals(Mode.DNS, dns.mode());
-    assertEquals(DnsRecordType.A, dns.dns().type());
+    assertEquals(List.of(DnsRecordType.A), dns.dns().types());
     assertEquals("127.0.0.1", dns.dns().serverHost());
     assertEquals(5353, dns.dns().serverPort());
     assertEquals(List.of("example.com"), dns.dns().names());
+
+    Path dnsAutoProfile = tempDir.resolve("dns-auto.properties");
+    Files.writeString(dnsAutoProfile, "dns=auto\nhost=example.com\n", StandardCharsets.UTF_8);
+    builder = RunConfig.builder();
+    ProfileLoader.apply(dnsAutoProfile, builder);
+    RunConfig dnsAuto = builder.build();
+    assertEquals(Mode.DNS, dnsAuto.mode());
+    assertTrue(dnsAuto.dns().auto());
+    assertEquals(List.of("example.com"), dnsAuto.dns().names());
+
+    Path dnsListProfile = tempDir.resolve("dns-list.properties");
+    Files.writeString(dnsListProfile, "dns=A,AAAA\nhost=example.com\n", StandardCharsets.UTF_8);
+    builder = RunConfig.builder();
+    ProfileLoader.apply(dnsListProfile, builder);
+    RunConfig dnsList = builder.build();
+    assertEquals(List.of(DnsRecordType.A, DnsRecordType.AAAA), dnsList.dns().types());
   }
 }
