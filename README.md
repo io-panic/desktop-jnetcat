@@ -1267,7 +1267,9 @@ src/main/dist/            files copied as-is to target/dist (jnc.bat, jnc, conf/
 ui/                       optional JavaFX front-end (standalone Maven project, OpenJFX dependencies)
 ├── pom.xml               depends on com.ioleak:jnetcat; jlink runtime + self-test + optional jpackage
 └── src/main/java/com/ioleak/jnetcat/ui/
-    ├── JNetcatUi.java    JavaFX entry point (--version, --help, --self-test, otherwise the window)
+    ├── JNetcatUi.java    entry point (--version, --help, --self-test, --cli, else launches the UI)
+    ├── UiApplication.java JavaFX Application that opens the window (kept out of JNetcatUi so the
+    │                     headless entry points never start the JavaFX toolkit)
     ├── model/            OptionCatalog (every CLI flag), CommandBuilder, CommandRenderer (quoting),
     │                     CliValidator (delegates to CliRunner), CliLauncher, CliProcess
     └── view/             MainView (form + console + status bar), FormView (generated controls)

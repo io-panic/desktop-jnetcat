@@ -6,14 +6,12 @@ import com.ioleak.jnetcat.ui.model.CommandBuilder;
 import com.ioleak.jnetcat.ui.model.CommandRenderer;
 import com.ioleak.jnetcat.ui.model.FormValues;
 import com.ioleak.jnetcat.ui.model.Workflow;
-import com.ioleak.jnetcat.ui.view.MainView;
 import java.util.Arrays;
 import java.util.List;
 import javafx.application.Application;
-import javafx.stage.Stage;
 
 /** JavaFX front-end for JNetcat. Builds and runs the equivalent {@code jnc} command line. */
-public final class JNetcatUi extends Application {
+public final class JNetcatUi {
 
   /**
    * Internal flag used by the UI when it runs the CLI through a {@code jpackage} app-image launcher
@@ -44,12 +42,7 @@ public final class JNetcatUi extends Application {
         return;
       }
     }
-    launch(args);
-  }
-
-  @Override
-  public void start(Stage primaryStage) {
-    new MainView().show(primaryStage);
+    Application.launch(UiApplication.class, args);
   }
 
   public static String help() {
@@ -72,8 +65,11 @@ public final class JNetcatUi extends Application {
    */
   static int selfTest() {
     try {
-      Class.forName("javafx.application.Application");
-      Class.forName("javafx.scene.control.ComboBox");
+      ClassLoader loader = JNetcatUi.class.getClassLoader();
+      // Load without initializing: JavaFX control classes need a running toolkit in their
+      // static initializer, which this headless test never starts.
+      Class.forName("javafx.application.Application", false, loader);
+      Class.forName("javafx.scene.control.ComboBox", false, loader);
 
       FormValues values = new FormValues();
       values.set("listen.port", "8080");

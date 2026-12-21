@@ -121,8 +121,10 @@ no `java` executable, so the UI starts the CLI through the app-image launcher wi
 
 `exec-maven-plugin` (execution `ui-self-test`, phase `verify`) runs `JNetcatUi --self-test` with the
 generated runtime: it checks that the JavaFX modules resolve, builds a command from the catalog and
-validates it with the CLI. `--version` and `--help` never start the JavaFX toolkit and are used by the
-launcher smoke tests.
+validates it with the CLI. `--version`, `--help`, `--self-test` and `--cli` never start the JavaFX
+toolkit (they run on headless Linux runners). `JNetcatUi` is a plain main class and the JavaFX
+`Application` lives in `UiApplication`, so the JDK launcher cannot route it through
+`LauncherHelper$FXHelper` (which would start the toolkit before `main`).
 
 How the UI works:
 
