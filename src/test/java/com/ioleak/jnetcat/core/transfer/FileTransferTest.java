@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ioleak.jnetcat.config.Compression;
 import com.ioleak.jnetcat.config.Mode;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.tcp.TcpClient;
@@ -21,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -185,5 +187,117 @@ class FileTransferTest {
     running.server().close();
     running.future().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
     assertEquals("second", Files.readString(target, StandardCharsets.US_ASCII));
+  }
+
+  @Test
+  void gzip_roundTrip_compressesWireAndKeepsSha() throws Exception {
+    byte[] payload = "compressible-payload ".repeat(512).getBytes(StandardCharsets.UTF_8);
+    Path source = writeFile("gzip-in.bin", payload);
+    ByteArrayOutputStream wire = new ByteArrayOutputStream();
+
+    FileTransfer.Result sent = FileTransfer.send(wire, source, Compression.GZIP);
+
+    assertTrue(wire.size() < payload.length, wire.size() + " vs " + payload.length);
+    assertEquals(wire.size(), sent.bytes());
+    Path target = tempDir.resolve("gzip-out.bin");
+    FileTransfer.Result received =
+        FileTransfer.receive(
+            new ByteArrayInputStream(wire.toByteArray()), target, Compression.GZIP);
+    assertArrayEquals(payload, Files.readAllBytes(target));
+    assertEquals(sent.sha256(), received.sha256());
+    assertEquals(wire.size(), received.bytes());
+  }
+
+  @Test
+  void gzip_receiveOnPlainStream_throwsClearError() throws Exception {
+    Path source = writeFile("plain.bin", "plain".getBytes(StandardCharsets.UTF_8));
+    ByteArrayOutputStream wire = new ByteArrayOutputStream();
+    FileTransfer.send(wire, source);
+
+    Path target = tempDir.resolve("out.bin");
+    IOException ex =
+        assertThrows(
+            IOException.class,
+            () ->
+                FileTransfer.receive(
+                    new ByteArrayInputStream(wire.toByteArray()), target, Compression.GZIP));
+    assertTrue(ex.getMessage().contains("missing 1F 8B"), ex.getMessage());
+  }
+
+  @Test
+  void receiveWithoutGzipOnCompressedStream_writesRawBytesAndWarns() throws Exception {
+    byte[] payload = "warn-me ".repeat(64).getBytes(StandardCharsets.UTF_8);
+    Path source = writeFile("warn.bin", payload);
+    ByteArrayOutputStream wire = new ByteArrayOutputStream();
+    FileTransfer.send(wire, source, Compression.GZIP);
+
+    Path target = tempDir.resolve("warn-out.bin");
+    FileTransfer.receive(new ByteArrayInputStream(wire.toByteArray()), target);
+
+    byte[] written = Files.readAllBytes(target);
+    assertEquals(wire.size(), written.length);
+    assertEquals(0x1F, written[0] & 0xFF);
+    assertEquals(0x8B, written[1] & 0xFF);
+    assertTrue(log().contains("looks gzip-compressed"), log());
+  }
+
+  @Test
+  void gzip_receiveTruncatedStream_throws() throws Exception {
+    Path source =
+        writeFile("trunc.bin", "truncate-me ".repeat(128).getBytes(StandardCharsets.UTF_8));
+    ByteArrayOutputStream wire = new ByteArrayOutputStream();
+    FileTransfer.send(wire, source, Compression.GZIP);
+    byte[] truncated = Arrays.copyOf(wire.toByteArray(), wire.size() - 10);
+
+    Path target = tempDir.resolve("trunc-out.bin");
+    IOException ex =
+        assertThrows(
+            IOException.class,
+            () ->
+                FileTransfer.receive(
+                    new ByteArrayInputStream(truncated), target, Compression.GZIP));
+    assertTrue(
+        ex.getMessage().contains("truncated") || ex.getMessage().contains("corrupt"),
+        ex.getMessage());
+  }
+
+  @Test
+  void clientAndServer_gzipFile_endToEnd() throws Exception {
+    byte[] payload = "end-to-end-gzip ".repeat(256).getBytes(StandardCharsets.UTF_8);
+    Path source = writeFile("zipped.bin", payload);
+    Path target = tempDir.resolve("zipped-out.bin");
+
+    RunConfig serverConfig =
+        RunConfig.builder()
+            .mode(Mode.SERVER)
+            .host("127.0.0.1")
+            .port(0)
+            .readStdin(false)
+            .outputFormat(OutputFormat.SILENT)
+            .receiveFile(target)
+            .gzip(true)
+            .build();
+    TcpServer server = TcpServer.bind(serverConfig, new RecordingSink());
+    Future<?> future =
+        executor.submit(
+            () -> {
+              server.start();
+              return null;
+            });
+    RunConfig clientConfig =
+        RunConfig.builder()
+            .mode(Mode.CLIENT)
+            .host("127.0.0.1")
+            .port(server.localPort())
+            .outputFormat(OutputFormat.SILENT)
+            .sendFile(source)
+            .gzip(true)
+            .build();
+    new TcpClient(clientConfig, new RecordingSink(), InputStream.nullInputStream()).start();
+    future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+    assertArrayEquals(payload, Files.readAllBytes(target));
+    assertTrue(log().contains("(gzip, sha256 "), log());
+    assertTrue(log().contains("Received "), log());
   }
 }

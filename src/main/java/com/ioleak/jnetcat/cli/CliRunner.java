@@ -45,6 +45,22 @@ public final class CliRunner {
     if (config.transfer().isSend() && !Files.isRegularFile(config.transfer().sendFile())) {
       throw new IllegalArgumentException("Send file not found: " + config.transfer().sendFile());
     }
+    if (config.transfer().isSendDir()) {
+      for (Path dir : config.transfer().sendDirs()) {
+        if (!Files.exists(dir)) {
+          throw new IllegalArgumentException("Send directory not found: " + dir);
+        }
+        if (!Files.isDirectory(dir)) {
+          throw new IllegalArgumentException("Send directory is not a directory: " + dir);
+        }
+      }
+    }
+    if (config.transfer().isReceiveDir()
+        && Files.exists(config.transfer().receiveDir())
+        && !Files.isDirectory(config.transfer().receiveDir())) {
+      throw new IllegalArgumentException(
+          "Receive destination is not a directory: " + config.transfer().receiveDir());
+    }
     if (config.isFilter()) {
       for (String input : config.filter().inputs()) {
         if (!"-".equals(input) && !Files.isRegularFile(Path.of(input))) {

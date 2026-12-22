@@ -1,9 +1,11 @@
 package com.ioleak.jnetcat.core.unix;
 
+import com.ioleak.jnetcat.config.Compression;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.handler.Handlers;
 import com.ioleak.jnetcat.core.handler.SocketHandler;
+import com.ioleak.jnetcat.core.transfer.DirectoryTransfer;
 import com.ioleak.jnetcat.core.transfer.FileTransfer;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
@@ -177,8 +179,28 @@ public final class UnixServer implements NetworkTool {
       if (config.transfer().isReceive()) {
         synchronized (receiveLock) {
           Path file = config.transfer().receiveFile();
-          FileTransfer.Result result = FileTransfer.receive(in, file);
-          LOG.info("Received {} bytes into {} (sha256 {})", result.bytes(), file, result.sha256());
+          Compression compression = config.transfer().compression();
+          FileTransfer.Result result = FileTransfer.receive(in, file, compression);
+          LOG.info(
+              "Received {} bytes into {} ({}sha256 {})",
+              result.bytes(),
+              file,
+              compression.logMarker(),
+              result.sha256());
+        }
+      } else if (config.transfer().isReceiveDir()) {
+        synchronized (receiveLock) {
+          Path destination = config.transfer().receiveDir();
+          DirectoryTransfer.Result result =
+              DirectoryTransfer.receive(in, destination, config.transfer().compression());
+          LOG.info(
+              "Received {} bytes into {} ({}, {} files, {} dirs, sha256 {})",
+              result.bytes(),
+              destination,
+              DirectoryTransfer.archiveLabel(result.gzip()),
+              result.files(),
+              result.dirs(),
+              result.sha256());
         }
       } else if (config.io().readSocket()) {
         serve(connection, in);

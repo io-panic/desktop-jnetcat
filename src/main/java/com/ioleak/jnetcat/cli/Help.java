@@ -90,6 +90,11 @@ public final class Help {
               --jn-bind <address>     address to bind to in listen mode (default: all interfaces)
               --jn-send <file>        client: send a file, print its SHA-256 (TCP only)
               --jn-receive <file>     listen mode: receive a stream into a file + SHA-256 (TCP only)
+              --jn-send-dir <dir>     client: send a directory as a tar stream (repeatable, TCP only)
+              --jn-receive-dir <dir>  listen mode: extract a received tar archive into <dir>
+              --jn-gzip               compress the --jn-send/--jn-send-dir stream with gzip;
+                                      on --jn-receive decompress the stream, on --jn-receive-dir
+                                      require it (tar/tar.gz are auto-detected otherwise)
               --jn-timestamp          hex output: prefix each chunk with time and delta
               --jn-scan-threads <n>   scan mode (-z): concurrent connections, 1-1024 (default 16)
               --jn-nmap               nmap-style scan: every argument is a target (host, a,b,
@@ -230,6 +235,14 @@ public final class Help {
         with A and AAAA (-4/-6 restrict the family); the server used is printed on stderr. AXFR
         uses TCP and prints every record of the zone transfer. -o writes the lines to a file.
         --jn-dns-servers prints the resolver configuration instead of querying.
+
+        File and directory transfer: jnc -l --jn-receive report.bin 9001 receives a file and
+        jnc --jn-send report.bin host 9001 sends it (SHA-256 of the stream printed on both sides).
+        --jn-send-dir/--jn-receive-dir stream a directory as a tar archive (symlinks and special
+        files are skipped; the archive root is the directory name). --jn-gzip compresses the
+        stream on the sending side and decompresses it on the receiving side; the receiver of a
+        directory detects tar and tar.gz automatically, a single file needs --jn-gzip on the
+        receiving side to be decompressed.
 
         Time values are in seconds; append ms, s, m or h (e.g. 500ms, 2m).
         Options may be grouped (-zv) and values attached (-w5, -p8080, --wait=5).

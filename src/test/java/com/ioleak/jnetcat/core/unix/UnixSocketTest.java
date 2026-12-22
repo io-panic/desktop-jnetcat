@@ -110,6 +110,29 @@ class UnixSocketTest {
   }
 
   @Test
+  void directoryTransfer_sendsDirectoryOverUnixSocket() throws Exception {
+    Path path = tempDir.resolve("dirtransfer.sock");
+    Path sourceDir = Files.createDirectories(tempDir.resolve("payload"));
+    Files.writeString(sourceDir.resolve("hello.txt"), "unix folder", StandardCharsets.UTF_8);
+    Path destination = tempDir.resolve("received");
+
+    UnixServer server =
+        startServer(
+            serverConfig(path).receiveDir(destination).build(), InputStream.nullInputStream());
+    try {
+      UnixClient client =
+          UnixClient.open(
+              clientConfig(path).sendDir(sourceDir).build(),
+              new RecordingSink(),
+              InputStream.nullInputStream());
+      client.start();
+    } finally {
+      server.close();
+    }
+    assertEquals("unix folder", Files.readString(destination.resolve("payload/hello.txt")));
+  }
+
+  @Test
   void client_missingSocket_reportsConnectError() {
     Path path = tempDir.resolve("missing.sock");
     UnixClient client =

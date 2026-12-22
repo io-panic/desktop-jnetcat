@@ -1,5 +1,6 @@
 package com.ioleak.jnetcat.core.tcp;
 
+import com.ioleak.jnetcat.config.Compression;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
@@ -7,6 +8,7 @@ import com.ioleak.jnetcat.core.proxy.ProxyConnector;
 import com.ioleak.jnetcat.core.tls.StartTls;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.core.tls.TlsInfo;
+import com.ioleak.jnetcat.core.transfer.DirectoryTransfer;
 import com.ioleak.jnetcat.core.transfer.FileTransfer;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
@@ -135,6 +137,10 @@ public final class TcpClient implements NetworkTool {
         sendFile();
         return;
       }
+      if (config.transfer().isSendDir()) {
+        sendDir();
+        return;
+      }
       if (config.handler().hasExec()) {
         ProcessBridge.run(socket, config, sink);
         return;
@@ -154,9 +160,32 @@ public final class TcpClient implements NetworkTool {
 
   private void sendFile() throws IOException {
     Path file = config.transfer().sendFile();
-    FileTransfer.Result result = FileTransfer.send(socket.getOutputStream(), file);
+    Compression compression = config.transfer().compression();
+    FileTransfer.Result result = FileTransfer.send(socket.getOutputStream(), file, compression);
     socket.shutdownOutput();
-    LOG.info("Sent {} bytes from {} (sha256 {})", result.bytes(), file, result.sha256());
+    LOG.info(
+        "Sent {} bytes from {} ({}sha256 {})",
+        result.bytes(),
+        file,
+        compression.logMarker(),
+        result.sha256());
+    drainResponse();
+  }
+
+  private void sendDir() throws IOException {
+    Compression compression = config.transfer().compression();
+    DirectoryTransfer.Result result =
+        DirectoryTransfer.send(socket.getOutputStream(), config.transfer().sendDirs(), compression);
+    socket.shutdownOutput();
+    LOG.info(
+        "Sent {} bytes from {} ({}, {} files, {} dirs, {} skipped, sha256 {})",
+        result.bytes(),
+        config.transfer().sendDirs(),
+        DirectoryTransfer.archiveLabel(result.gzip()),
+        result.files(),
+        result.dirs(),
+        result.skipped(),
+        result.sha256());
     drainResponse();
   }
 

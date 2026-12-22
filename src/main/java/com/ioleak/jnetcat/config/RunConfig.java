@@ -5,6 +5,7 @@ import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.HostTemplate;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -448,8 +449,14 @@ public record RunConfig(
             "scan threads must be between 1 and 1024 (got " + io.scanThreads() + ")");
       }
     }
-    if (transfer.sendFile() != null && transfer.receiveFile() != null) {
-      throw new IllegalArgumentException("--jn-send and --jn-receive are mutually exclusive");
+    int transferModes =
+        (transfer.isSend() ? 1 : 0)
+            + (transfer.isReceive() ? 1 : 0)
+            + (transfer.isSendDir() ? 1 : 0)
+            + (transfer.isReceiveDir() ? 1 : 0);
+    if (transferModes > 1) {
+      throw new IllegalArgumentException(
+          "--jn-send, --jn-receive, --jn-send-dir and --jn-receive-dir are mutually exclusive");
     }
     if (transfer.isSend()) {
       if (mode != Mode.CLIENT) {
@@ -468,6 +475,28 @@ public record RunConfig(
         throw new IllegalArgumentException("--jn-receive is only supported over TCP");
       }
       requireBasicHandler(handler, "--jn-receive");
+    }
+    if (transfer.isSendDir()) {
+      if (mode != Mode.CLIENT) {
+        throw new IllegalArgumentException("--jn-send-dir is only valid in client mode");
+      }
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("--jn-send-dir is only supported over TCP");
+      }
+      requireBasicHandler(handler, "--jn-send-dir");
+    }
+    if (transfer.isReceiveDir()) {
+      if (mode != Mode.SERVER) {
+        throw new IllegalArgumentException("--jn-receive-dir is only valid in listen mode (-l)");
+      }
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException("--jn-receive-dir is only supported over TCP");
+      }
+      requireBasicHandler(handler, "--jn-receive-dir");
+    }
+    if (transfer.gzip() && !transfer.isActive()) {
+      throw new IllegalArgumentException(
+          "--jn-gzip requires --jn-send, --jn-receive, --jn-send-dir or --jn-receive-dir");
     }
     if (io.receiveLimit() != null) {
       if (mode != Mode.CLIENT || protocol != Protocol.TCP) {
@@ -657,6 +686,9 @@ public record RunConfig(
     private boolean sslInfo;
     private Path sendFile;
     private Path receiveFile;
+    private List<Path> sendDirs;
+    private Path receiveDir;
+    private boolean gzip;
     private Integer scanThreads;
     private Integer receiveLimit;
     private OutputFormat outputFormat = OutputFormat.RAW;
@@ -948,6 +980,25 @@ public record RunConfig(
       return this;
     }
 
+    /** Adds one directory to send ({@code --jn-send-dir}, repeatable). */
+    public Builder sendDir(Path v) {
+      if (this.sendDirs == null) {
+        this.sendDirs = new ArrayList<>();
+      }
+      this.sendDirs.add(v);
+      return this;
+    }
+
+    public Builder receiveDir(Path v) {
+      this.receiveDir = v;
+      return this;
+    }
+
+    public Builder gzip(boolean v) {
+      this.gzip = v;
+      return this;
+    }
+
     public Builder scanThreads(Integer v) {
       this.scanThreads = v;
       return this;
@@ -1175,7 +1226,12 @@ public record RunConfig(
           new Timing(connectTimeout, idleTimeout, delay),
           new SocketTuning(receiveBufferSize, sendBufferSize, broadcast),
           tlsConfig,
-          new TransferConfig(sendFile, receiveFile),
+          new TransferConfig(
+              sendFile,
+              receiveFile,
+              sendDirs == null ? List.of() : sendDirs,
+              receiveDir,
+              gzip ? Compression.GZIP : Compression.NONE),
           new OutputOptions(
               outputFormat, outputFile, hexDumpFile, appendOutput, verbosity, timestamp),
           new ScanOptions(

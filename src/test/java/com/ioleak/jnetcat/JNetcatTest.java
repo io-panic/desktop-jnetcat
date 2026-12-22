@@ -211,6 +211,22 @@ class JNetcatTest {
   }
 
   @Test
+  void run_sendDirMissing_returnsError() {
+    Result result = run("--jn-send-dir", "does-not-exist-dir", "127.0.0.1", "9000");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("Send directory not found"), result.err());
+  }
+
+  @Test
+  void run_gzipWithoutTransferOption_returnsError() {
+    Result result = run("--jn-gzip", "127.0.0.1", "9000");
+
+    assertEquals(1, result.code());
+    assertTrue(result.err().contains("--jn-gzip requires"), result.err());
+  }
+
+  @Test
   void run_timestampWithoutHex_returnsConfigError() {
     Result result = run("--jn-timestamp", "127.0.0.1", "80");
 

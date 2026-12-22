@@ -74,6 +74,9 @@ public final class ProfileLoader {
           "verbosity",
           "sendFile",
           "receiveFile",
+          "sendDir",
+          "receiveDir",
+          "gzip",
           "timestamp",
           "sslInfo",
           "scanThreads",
@@ -266,6 +269,15 @@ public final class ProfileLoader {
     }
     if (has(properties, "receiveFile")) {
       builder.receiveFile(Path.of(text(properties, "receiveFile", profileFile)));
+    }
+    if (has(properties, "sendDir")) {
+      builder.sendDir(Path.of(text(properties, "sendDir", profileFile)));
+    }
+    if (has(properties, "receiveDir")) {
+      builder.receiveDir(Path.of(text(properties, "receiveDir", profileFile)));
+    }
+    if (has(properties, "gzip")) {
+      builder.gzip(bool(properties, "gzip", profileFile));
     }
     if (has(properties, "timestamp")) {
       builder.timestamp(bool(properties, "timestamp", profileFile));

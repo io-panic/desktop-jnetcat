@@ -19,7 +19,7 @@ class OptionCatalogCoverageTest {
           + " --ssl-verify --ssl-noverify --ssl-ciphers --ssl-servername --ssl-alpn"
           + " --jn-tls-info --jn-starttls --proxy --proxy-type --proxy-auth --jn-format"
           + " --jn-handler --jn-http --jn-root --jn-curl --jn-quotes --jn-bind --jn-send"
-          + " --jn-receive --jn-timestamp --jn-scan-threads --jn-nmap --jn-service --jn-ports"
+          + " --jn-receive --jn-send-dir --jn-receive-dir --jn-gzip --jn-timestamp"
           + " --jn-top-ports --jn-scan-profile --jn-target-file --jn-exclude --jn-report"
           + " --jn-report-format --jn-reverse-dns --jn-ping --jn-ping-count --jn-ping-interval"
           + " --jn-ping-top --jn-ping-icmp --jn-ping-icmp-bin --jn-ping-template"

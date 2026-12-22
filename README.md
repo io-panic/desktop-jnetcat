@@ -127,6 +127,8 @@ jnc --ssl --ssl-noverify --ssl-servername www.example.com --ssl-alpn h2,http/1.1
 
 jnc -l --jn-receive report.bin 9001              receive a file (prints bytes + SHA-256)
 jnc --jn-send report.bin 127.0.0.1 9001          send a file (prints bytes + SHA-256)
+jnc -l --jn-receive-dir incoming 9001            receive a directory as tar (tar.gz auto-detected)
+jnc --jn-send-dir reports --jn-gzip 127.0.0.1 9001   send a directory as tar.gz
 jnc --jn-timestamp --jn-format hex example.com 80  hexdump with time and delta per chunk
 jnc --ssl --jn-tls-info example.com 443          log protocol, cipher, ALPN and peer certificate
 jnc -zv --jn-scan-threads 32 192.168.1.10 1-1024 parallel port scan (results ordered by port)
@@ -137,28 +139,29 @@ jnc --jn-http --ssl --ssl-cert server.crt --ssl-key server.key 8443   serve the 
 
 JNetcat speaks the same protocol on every OS (plain TCP/UDP/TLS sockets), so a Windows host and a Linux
 host interoperate directly: client/server, `-k`, `--ssl`, `--jn-handler`, `--jn-http`, `--jn-forward`,
-`--jn-proxy-server`, scans and `--jn-send`/`--jn-receive` all work across the two.
+`--jn-proxy-server`, scans and `--jn-send`/`--jn-receive`/`--jn-send-dir`/`--jn-receive-dir`
+(with `--jn-gzip`) all work across the two.
 
 ```
 # Windows listens, Linux connects (echo server)
 jnetcat.exe -l -k --jn-handler echo --jn-bind 0.0.0.0 9000
-./jnetcat-2.4.2-linux-x64 -q 1 192.168.1.20 9000
+./jnetcat-2.5.0-linux-x64 -q 1 192.168.1.20 9000
 
 # Linux listener in the background (systemd, nohup, container): stdin is at EOF at once, and the
 # Ncat default would half-close the client output on the first connection -> use --no-shutdown
-./jnetcat-2.4.2-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
+./jnetcat-2.5.0-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
 
 # Binary-safe file transfer between the two hosts (SHA-256 printed on both sides)
 jnetcat.exe -l --jn-receive report.bin 9001
-./jnetcat-2.4.2-linux-x64 --jn-send report.bin 192.168.1.20 9001
+./jnetcat-2.5.0-linux-x64 --jn-send report.bin 192.168.1.20 9001
 
 # Per-connection command: the command is OS-specific (cmd.exe /c on Windows, sh -c on Unix)
 jnetcat.exe -l -k -c "dir" 9002
-./jnetcat-2.4.2-linux-x64 -l -k -e /bin/sh 9003
+./jnetcat-2.5.0-linux-x64 -l -k -e /bin/sh 9003
 
 # Text sent to a Windows-side program: CRLF with -C; Unix peers expect LF (default)
 jnetcat.exe -l 9004
-./jnetcat-2.4.2-linux-x64 -C 192.168.1.20 9004
+./jnetcat-2.5.0-linux-x64 -C 192.168.1.20 9004
 ```
 
 * `-e`, `-c` and `--jn-handler shell` run commands through `cmd.exe /c` on Windows and `sh -c` on Unix:
@@ -237,6 +240,9 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | `-f`, `--jn-profile <file>` | load defaults from a `.properties` profile |
 | `--jn-send <file>` | client: send a file (TCP), print `Sent <n> bytes from <file> (sha256 …)` on stderr |
 | `--jn-receive <file>` | listen mode: write the received stream into a file (TCP), print bytes + SHA-256 |
+| `--jn-send-dir <dir>` | client: send a directory as a tar stream (repeatable, TCP), print bytes + SHA-256 |
+| `--jn-receive-dir <dir>` | listen mode: extract a received tar/tar.gz stream into a directory (created if missing) |
+| `--jn-gzip` | with a transfer option: compress the stream sent by `--jn-send`/`--jn-send-dir`; on `--jn-receive` decompress it (`--jn-receive-dir` detects tar.gz on its own and uses the flag to require it) |
 | `--jn-timestamp` | with `--jn-format hex`: prefix each chunk with `[HH:mm:ss.SSS +D.DDDs]` (time and delta since the previous chunk) |
 | `--jn-tls-info` | with `--ssl`: log protocol, cipher, ALPN and peer certificate (subject, issuer, validity, SAN, SHA-256) |
 | `--jn-scan-threads <n>` | with `-z` or `--jn-ping`: concurrent probes, 1-1024 (default 16, or the `--jn-scan-profile` value); scan results stay ordered by target then port |
@@ -903,7 +909,8 @@ example.com {
 
 ## File transfer
 
-TCP only; the file is streamed (buffer 8 KiB, no resume) and the **SHA-256 is computed on the fly**:
+TCP only (Unix sockets too with `-U`/`-lU`); the stream is never buffered (buffer 8 KiB, no resume)
+and the **SHA-256 is computed on the fly** over the bytes really transferred:
 
 ```
 jnc -l --jn-receive report.bin 9001        # listen, write the stream to report.bin, print bytes + sha256
@@ -913,6 +920,69 @@ jnc --jn-send report.bin 127.0.0.1 9001    # connect, send the file (half-close)
 Both sides log `Sent 1234 bytes from report.bin (sha256 …)` / `Received 1234 bytes into report.bin (sha256 …)`
 on stderr (stdout stays clean). With `-k`, each new connection rewrites the received file.
 Works over TLS (`--ssl`). Not available with `-e/-c`, `--jn-handler`, UDP or `-W`.
+
+### Directory transfer (`--jn-send-dir` / `--jn-receive-dir`)
+
+A directory (or several, the option is repeatable) is streamed as a **tar archive** and unpacked on
+the other side; the archive root is the directory name (`reports/…`):
+
+```
+jnc -l --jn-receive-dir incoming 9001              # listen, extract into incoming/ (created if missing)
+jnc --jn-send-dir reports 127.0.0.1 9001           # tar stream
+jnc --jn-send-dir reports photos 127.0.0.1 9001    # several roots in one archive (reports/…, photos/…)
+```
+
+Both sides log `Sent 456 bytes from [reports] (tar, 12 files, 3 dirs, 0 skipped, sha256 …)` /
+`Received 456 bytes into incoming (tar, 12 files, 3 dirs, sha256 …)` on stderr. With `-k`, each new
+connection re-extracts over the existing files (unrelated files already in the destination stay).
+
+Behaviour, kept deliberately small:
+
+* Archive format: **ustar** written on the fly (streaming, no temp file), with **PAX** extended
+  headers for names longer than 100 bytes, non-ASCII (UTF-8) names and files above 8 GiB, so the
+  stream is a valid `.tar` readable by GNU tar/bsdtar. Entries are sorted, empty directories are
+  included, mtime is preserved (directories included, extraction side restores file mtimes).
+* **Skipped on the sending side**: symlinks, junctions, sockets, FIFOs, devices and unreadable
+  files (counted in the `skipped` field of the log line, with a warning); following links is never
+  attempted, so no cycle and no escape from the root. A file that shrinks while it is being read
+  aborts the transfer with `File changed while sending …`.
+* **Extraction safety**: absolute names (`/etc/…`), `..` segments, NUL bytes, Windows drive letters
+  or backslashes, link entries in the archive and anything that would resolve outside the
+  destination are refused; existing symlinks or conflicting directories are refused too. Each file
+  is written to a `.part` file and moved into place atomically, so an interrupted transfer never
+  leaves a half-written file under its final name.
+* No size or file-count cap on extraction (same as `--jn-receive`), no resume, no filtering.
+
+### Transfer compression (`--jn-gzip`)
+
+`--jn-gzip` is a modifier of the four transfer options, decided by the **sender** (the receiver only
+undoes what the sender did, it never compresses anything):
+
+| Command | Container | Compression | Wire format |
+|---|---|---|---|
+| `--jn-send f` / `--jn-receive f` | none | none | raw bytes (unchanged) |
+| `--jn-send f --jn-gzip` / `--jn-receive f --jn-gzip` | none | gzip | gzip stream (`gzip -d` compatible) |
+| `--jn-send-dir d` / `--jn-receive-dir d` | tar | none | plain tar |
+| `--jn-send-dir d --jn-gzip` / `--jn-receive-dir d` | tar | gzip | tar.gz |
+
+```
+jnc -l --jn-receive report.bin --jn-gzip 9001
+jnc --jn-send report.bin --jn-gzip 127.0.0.1 9001
+jnc --jn-send-dir reports --jn-gzip 127.0.0.1 9001
+```
+
+* `--jn-gzip` on `--jn-receive-dir` is optional: the receiver sniffs the gzip magic (`1F 8B`) and
+  extracts tar or tar.gz on its own; with `--jn-gzip` it requires the stream to be compressed (nice
+  error when the sender did not compress).
+* On a single file the receiver needs `--jn-gzip` to decompress: a real `.gz` file sent without
+  compression looks the same, so the flag is explicit. `--jn-receive --jn-gzip` on a plain stream
+  fails with `Peer did not send a gzip stream (missing 1F 8B header)`; `--jn-receive` without the
+  flag on a compressed stream writes the compressed bytes and warns (`looks gzip-compressed`).
+* The byte count and the SHA-256 always cover the **wire bytes** (the compressed stream when gzip
+  is on), so matching hashes on both sides prove the decompressed content is intact; a corrupt or
+  truncated gzip stream fails with `Compressed stream is corrupt`/`truncated`.
+* `gzip` comes from `java.util.zip` (`java.base`, no extra runtime module); the gzip header is
+  deterministic (mtime 0), so the same tree produces the same stream and SHA-256.
 
 ## Profile file (optional)
 
@@ -984,7 +1054,7 @@ jnc -f conf/options.properties -w 2 127.0.0.1 10081     # CLI overrides the prof
 | Grouped flags (`-zv`) and attached values (`-w5`) | identical |
 | `-p <port>` together with `-l` | accepted as listen port (GNU/busybox-style convenience) |
 | `-W <bytes>` | ⚠️ TCP client only, counts **bytes** (OpenBSD `-W` counts network packets) |
-| `--jn-send`, `--jn-receive`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root`, `--jn-nmap`, `--jn-service`, `--jn-ports`, `--jn-top-ports`, `--jn-scan-profile`, `--jn-target-file`, `--jn-exclude`, `--jn-report`, `--jn-report-format`, `--jn-reverse-dns`, `--jn-ping`, `--jn-ping-count`, `--jn-ping-interval`, `--jn-ping-top`, `--jn-ping-icmp`, `--jn-ping-icmp-bin`, `--jn-ping-template`, `--jn-ping-range`, `--jn-ping-loop`, `--jn-ping-stop-on-up`, `--jn-ping-fail-stop`, `--jn-hash`, `--jn-hash-check`, `--jn-encode`, `--jn-decode`, `--jn-hexdump`, `--jn-forward`, `--jn-proxy-server`, `--jn-starttls`, `--jn-dns`, `--jn-dns-server`, `--jn-pty` | ✅ JNetcat extensions (no Ncat equivalent) |
+| `--jn-send`, `--jn-receive`, `--jn-send-dir`, `--jn-receive-dir`, `--jn-gzip`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root`, `--jn-nmap`, `--jn-service`, `--jn-ports`, `--jn-top-ports`, `--jn-scan-profile`, `--jn-target-file`, `--jn-exclude`, `--jn-report`, `--jn-report-format`, `--jn-reverse-dns`, `--jn-ping`, `--jn-ping-count`, `--jn-ping-interval`, `--jn-ping-top`, `--jn-ping-icmp`, `--jn-ping-icmp-bin`, `--jn-ping-template`, `--jn-ping-range`, `--jn-ping-loop`, `--jn-ping-stop-on-up`, `--jn-ping-fail-stop`, `--jn-hash`, `--jn-hash-check`, `--jn-encode`, `--jn-decode`, `--jn-hexdump`, `--jn-forward`, `--jn-proxy-server`, `--jn-starttls`, `--jn-dns`, `--jn-dns-server`, `--jn-pty` | ✅ JNetcat extensions (no Ncat equivalent) |
 | `--proxy <host:port>`, `--proxy-type http\|socks5`, `--proxy-auth <user:pass>` | ✅ HTTP CONNECT and SOCKS5 outbound (client and scan); ⚠️ `--proxy-type socks4` is rejected |
 | `-N` | accepted, no-op (already the default) |
 | `-b` | GNU netcat flag: UDP broadcast (not an Ncat option) |
@@ -1019,6 +1089,10 @@ jnc -W 512 -o banner.bin example.com 25
 # Transfer a file and compare the SHA-256 printed on both sides
 jnc -l --jn-receive report.bin 9001
 jnc --jn-send report.bin 127.0.0.1 9001
+
+# Transfer a directory as a compressed tar stream (tar.gz auto-detected on reception)
+jnc -l --jn-receive-dir incoming 9001
+jnc --jn-send-dir reports --jn-gzip 127.0.0.1 9001
 
 # Scan a port range with 32 concurrent connections
 jnc -zv --jn-scan-threads 32 192.168.1.10 1-1024
@@ -1173,6 +1247,19 @@ jars in `lib/javafx`. The CLI build above does not need any of this.
   socket inactivity between commands, not the command itself) and its output is capped at 64 KiB
   (stdout/stderr merged, extra output drained and discarded).
 * TCP is a stream: chunks are displayed as they are read, there is no message framing.
+* File and directory transfer (`--jn-send`/`--jn-receive`, `--jn-send-dir`/`--jn-receive-dir`,
+  `--jn-gzip`): one stream per connection, no resume and no negotiation between the two ends; the
+  byte count and the SHA-256 always cover the wire bytes (compressed when `--jn-gzip` is used). A
+  directory streams a tar archive (ustar written on the fly, PAX records for names over 100 bytes,
+  non-ASCII names and files above 8 GiB, entries sorted so the same tree gives the same SHA-256);
+  symlinks, junctions, devices and unreadable files are skipped by the sender, the archive root is
+  the directory name and a file that shrinks while being sent aborts the transfer. Extraction
+  refuses absolute names, `..` segments, link entries and anything that resolves outside the
+  destination (existing symlinks are refused too), writes each file through a `.part` file moved
+  into place, overwrites existing files and keeps unrelated ones. `--jn-gzip` is decided by the
+  sender: the receiver of a file only decompresses with the flag (a raw `.gz` file stays intact,
+  with a warning), `--jn-receive-dir` detects tar vs tar.gz on its own and uses the flag to require
+  compression. No size or file-count cap on extraction, profiles accept one `sendDir`/`receiveDir`.
 * UDP has no connection end: a UDP client stops on `-q` after stdin EOF, on `-i` idle timeout, on Ctrl+C or on close().
   UDP listen mode sends stdin lines to the last peer a datagram was received from; no UDP concurrency limit.
 * Interactive stdin is line based, sent UTF-8 encoded (`\n`, or `\r\n` with `-C`).
@@ -1252,6 +1339,8 @@ src/main/java/com/ioleak/jnetcat/
 ├── config/               RunConfig (immutable, validated), profile loader, enums
 ├── core/                 NetworkTool, SocketPump; tcp/, udp/, unix/ (Unix domain sockets), http/
 │                         (static web server, HTTP request mode),
+│                         archive/ (ustar + PAX tar writer/reader for the directory transfer),
+│                         transfer/ (file and directory transfers, gzip, on-the-fly SHA-256),
 │                         scan/ (port scan, nmap subset, service probes, report/ writers),
 │                         ping/ (TCP connect benchmark, watchdog, report/ writers),
 │                         dns/ (DNS wire codec, queries, zone transfer, system resolver,
@@ -1277,6 +1366,15 @@ ui/                       optional JavaFX front-end (standalone Maven project, O
 
 ## History
 
+* `v2.5.0` — directory transfer and gzip on the existing file-transfer stream:
+  * `--jn-send-dir <dir>` (repeatable) / `--jn-receive-dir <dir>`: one or more directories are
+    streamed as a tar archive (ustar + PAX written on the fly, entries sorted, symlinks/special
+    files skipped, extraction protected against tar-slip and existing symlinks, `.part` + move)
+    over TCP or Unix sockets, over TLS with `--ssl`, with the same SHA-256 logging as `--jn-send`;
+  * `--jn-gzip`: optional gzip layer (`java.util.zip`, `java.base`) for both files and directories;
+    the sender compresses, the receiver decompresses (`--jn-receive-dir` auto-detects tar/tar.gz);
+  * CLI, profile (`sendDir`, `receiveDir`, `gzip`), `Help`, UI catalog and README updated; new
+    `core/archive` (TarWriter/TarReader) and `core/transfer` (WireDigest, DirectoryTransfer) code.
 * `v2.4.2` — optional JavaFX UI; the CLI, its distribution and the native executables are
   unchanged and stay dependency-free:
   * new standalone Maven project `ui/` (OpenJFX 21.0.13 classifier jars, jlink runtime with

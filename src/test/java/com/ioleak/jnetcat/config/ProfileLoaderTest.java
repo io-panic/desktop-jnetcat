@@ -594,6 +594,24 @@ class ProfileLoaderTest {
   }
 
   @Test
+  void apply_directoryTransferFields_areMapped() throws IOException {
+    Path sendFile =
+        writeProfile(
+            "dir-send.properties", "host=example.com\nports=9000\nsendDir=reports\ngzip=true\n");
+    RunConfig.Builder sendBuilder = RunConfig.builder();
+    ProfileLoader.apply(sendFile, sendBuilder);
+    RunConfig send = sendBuilder.build();
+    assertEquals(List.of(Path.of("reports")), send.transfer().sendDirs());
+    assertEquals(Compression.GZIP, send.transfer().compression());
+
+    Path receiveFile =
+        writeProfile("dir-receive.properties", "mode=server\nports=9000\nreceiveDir=incoming\n");
+    RunConfig.Builder receiveBuilder = RunConfig.builder();
+    ProfileLoader.apply(receiveFile, receiveBuilder);
+    assertEquals(Path.of("incoming"), receiveBuilder.build().transfer().receiveDir());
+  }
+
+  @Test
   void apply_httpFields_areMapped() throws IOException {
     Path file =
         writeProfile(

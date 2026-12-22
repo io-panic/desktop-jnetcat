@@ -6,7 +6,7 @@
 
   <groupId>com.ioleak</groupId>
   <artifactId>jnetcat-ui</artifactId>
-  <version>2.4.2</version>
+  <version>2.5.0</version>
   <packaging>jar</packaging>
 
   <name>JNetcat UI</name>
@@ -17,7 +17,7 @@
     <maven.compiler.release>21</maven.compiler.release>
     <junit.version>5.14.5</junit.version>
     <!-- Version of the CLI artifact installed in the local repository (mvn install at the root) -->
-    <jnetcat.version>2.4.2</jnetcat.version>
+    <jnetcat.version>2.5.0</jnetcat.version>
     <javafx.version>21.0.13</javafx.version>
     <!-- Overridden by the OS profiles below -->
     <javafx.platform>linux</javafx.platform>

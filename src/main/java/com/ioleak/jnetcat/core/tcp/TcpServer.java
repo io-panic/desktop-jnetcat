@@ -1,5 +1,6 @@
 package com.ioleak.jnetcat.core.tcp;
 
+import com.ioleak.jnetcat.config.Compression;
 import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.AccessPolicyMatcher;
 import com.ioleak.jnetcat.core.NetworkTool;
@@ -8,6 +9,7 @@ import com.ioleak.jnetcat.core.handler.SocketHandler;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.core.tls.TlsInfo;
+import com.ioleak.jnetcat.core.transfer.DirectoryTransfer;
 import com.ioleak.jnetcat.core.transfer.FileTransfer;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
@@ -257,6 +259,10 @@ public final class TcpServer implements NetworkTool {
         synchronized (receiveLock) {
           receiveFile(socket);
         }
+      } else if (config.transfer().isReceiveDir()) {
+        synchronized (receiveLock) {
+          receiveDir(socket);
+        }
       } else if (config.handler().hasExec()) {
         ProcessBridge.run(socket, config, sink);
       } else if (config.io().readSocket()) {
@@ -279,8 +285,29 @@ public final class TcpServer implements NetworkTool {
 
   private void receiveFile(Socket client) throws IOException {
     Path file = config.transfer().receiveFile();
-    FileTransfer.Result result = FileTransfer.receive(client.getInputStream(), file);
-    LOG.info("Received {} bytes into {} (sha256 {})", result.bytes(), file, result.sha256());
+    Compression compression = config.transfer().compression();
+    FileTransfer.Result result = FileTransfer.receive(client.getInputStream(), file, compression);
+    LOG.info(
+        "Received {} bytes into {} ({}sha256 {})",
+        result.bytes(),
+        file,
+        compression.logMarker(),
+        result.sha256());
+  }
+
+  private void receiveDir(Socket client) throws IOException {
+    Path destination = config.transfer().receiveDir();
+    DirectoryTransfer.Result result =
+        DirectoryTransfer.receive(
+            client.getInputStream(), destination, config.transfer().compression());
+    LOG.info(
+        "Received {} bytes into {} ({}, {} files, {} dirs, sha256 {})",
+        result.bytes(),
+        destination,
+        DirectoryTransfer.archiveLabel(result.gzip()),
+        result.files(),
+        result.dirs(),
+        result.sha256());
   }
 
   private void serve(ClientConnection connection) throws IOException {

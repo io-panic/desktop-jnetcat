@@ -12,6 +12,12 @@
     <Bug pattern="EI_EXPOSE_REP2"/>
   </Match>
 
+  <!-- TarWriter streams into the socket/archive stream owned by the transfer call, never exposed. -->
+  <Match>
+    <Class name="com.ioleak.jnetcat.core.archive.TarWriter"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
   <!-- Help.usage is a text block: its line endings are literal newlines, not a %n format. -->
   <Match>
     <Class name="com.ioleak.jnetcat.cli.Help"/>

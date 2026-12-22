@@ -82,6 +82,9 @@ public record CliOptions(
     List<String> sslAlpn,
     String sendFile,
     String receiveFile,
+    List<String> sendDirs,
+    String receiveDir,
+    boolean gzip,
     boolean timestamp,
     boolean sslInfo,
     Integer scanThreads,
@@ -148,6 +151,7 @@ public record CliOptions(
     sslCiphers = sslCiphers == null ? null : List.copyOf(sslCiphers);
     sslAlpn = sslAlpn == null ? null : List.copyOf(sslAlpn);
     exclude = exclude == null ? null : List.copyOf(exclude);
+    sendDirs = sendDirs == null ? List.of() : List.copyOf(sendDirs);
     forwards = forwards == null ? List.of() : List.copyOf(forwards);
     positionals = positionals == null ? List.of() : List.copyOf(positionals);
     httpData = httpData == null ? null : List.copyOf(httpData);
@@ -279,6 +283,15 @@ public record CliOptions(
     }
     if (receiveFile != null) {
       builder.receiveFile(Path.of(receiveFile));
+    }
+    for (String dir : sendDirs) {
+      builder.sendDir(Path.of(dir));
+    }
+    if (receiveDir != null) {
+      builder.receiveDir(Path.of(receiveDir));
+    }
+    if (gzip) {
+      builder.gzip(true);
     }
     if (timestamp) {
       builder.timestamp(true);
@@ -670,6 +683,15 @@ public record CliOptions(
     if (receiveFile != null) {
       unsupported.add("--jn-receive");
     }
+    if (!sendDirs.isEmpty()) {
+      unsupported.add("--jn-send-dir");
+    }
+    if (receiveDir != null) {
+      unsupported.add("--jn-receive-dir");
+    }
+    if (gzip) {
+      unsupported.add("--jn-gzip");
+    }
     if (timestamp) {
       unsupported.add("--jn-timestamp");
     }
@@ -843,6 +865,15 @@ public record CliOptions(
     }
     if (receiveFile != null) {
       unsupported.add("--jn-receive");
+    }
+    if (!sendDirs.isEmpty()) {
+      unsupported.add("--jn-send-dir");
+    }
+    if (receiveDir != null) {
+      unsupported.add("--jn-receive-dir");
+    }
+    if (gzip) {
+      unsupported.add("--jn-gzip");
     }
     if (timestamp) {
       unsupported.add("--jn-timestamp");

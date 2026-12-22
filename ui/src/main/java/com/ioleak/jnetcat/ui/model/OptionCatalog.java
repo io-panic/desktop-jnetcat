@@ -419,6 +419,28 @@ public final class OptionCatalog {
             Section.IO,
             false,
             Workflow.LISTEN),
+        OptionSpec.dir(
+            "--jn-send-dir",
+            "Send directory (--jn-send-dir)",
+            "Client: send a directory as a tar stream (repeatable; add --jn-gzip to compress it).",
+            Section.IO,
+            false,
+            Workflow.CLIENT),
+        OptionSpec.dir(
+            "--jn-receive-dir",
+            "Receive directory (--jn-receive-dir)",
+            "Listen: extract a received tar or tar.gz archive into a directory (tar.gz is auto-detected).",
+            Section.IO,
+            false,
+            Workflow.LISTEN),
+        OptionSpec.toggle(
+            "--jn-gzip",
+            "Gzip transfer (--jn-gzip)",
+            "Compress the --jn-send/--jn-send-dir stream; on --jn-receive decompress it (on --jn-receive-dir: require a compressed stream).",
+            Section.IO,
+            false,
+            Workflow.CLIENT,
+            Workflow.LISTEN),
         OptionSpec.lines(
             "--jn-forward",
             "Forward rules (--jn-forward)",

@@ -77,6 +77,7 @@ public final class CliParser {
     flag("--head", "http-head");
     flag("--silent", "http-silent");
     flag("--jn-timestamp", "timestamp");
+    flag("--jn-gzip", "gzip");
     flag("--jn-tls-info", "ssl-info");
     flag("--jn-http", "jn-http");
     flag("--jn-nmap", "jn-nmap");
@@ -144,6 +145,8 @@ public final class CliParser {
     value("--ssl-alpn", "ssl-alpn");
     value("--jn-send", "jn-send");
     value("--jn-receive", "jn-receive");
+    value("--jn-send-dir", "jn-send-dir");
+    value("--jn-receive-dir", "jn-receive-dir");
     value("--jn-scan-threads", "scan-threads");
     value("--jn-ports", "jn-ports");
     value("--jn-top-ports", "top-ports");
@@ -265,6 +268,9 @@ public final class CliParser {
     List<String> sslAlpn;
     String sendFile;
     String receiveFile;
+    List<String> sendDirs = new ArrayList<>();
+    String receiveDir;
+    boolean gzip;
     Integer scanThreads;
     Integer receiveLimit;
     boolean timestamp;
@@ -477,6 +483,9 @@ public final class CliParser {
         state.sslAlpn,
         state.sendFile,
         state.receiveFile,
+        state.sendDirs,
+        state.receiveDir,
+        state.gzip,
         state.timestamp,
         state.sslInfo,
         state.scanThreads,
@@ -566,6 +575,7 @@ public final class CliParser {
       case "http-head" -> state.httpHead = true;
       case "http-silent" -> state.httpSilent = true;
       case "timestamp" -> state.timestamp = true;
+      case "gzip" -> state.gzip = true;
       case "ssl-info" -> state.sslInfo = true;
       case "jn-http" -> {
         setMode(state, Mode.SERVER, "--jn-http");
@@ -673,6 +683,8 @@ public final class CliParser {
       case "ssl-alpn" -> state.sslAlpn = splitList(value, "--ssl-alpn");
       case "jn-send" -> state.sendFile = requireText(value, "--jn-send");
       case "jn-receive" -> state.receiveFile = requireText(value, "--jn-receive");
+      case "jn-send-dir" -> state.sendDirs.add(requireText(value, "--jn-send-dir"));
+      case "jn-receive-dir" -> state.receiveDir = requireText(value, "--jn-receive-dir");
       case "scan-threads" -> state.scanThreads = parseInt(value, "--jn-scan-threads", 1, 1024);
       case "recv-limit" ->
           state.receiveLimit = parseInt(value, "-W/--recv-limit", 1, Integer.MAX_VALUE);
