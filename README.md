@@ -1374,7 +1374,11 @@ ui/                       optional JavaFX front-end (standalone Maven project, O
   * `--jn-gzip`: optional gzip layer (`java.util.zip`, `java.base`) for both files and directories;
     the sender compresses, the receiver decompresses (`--jn-receive-dir` auto-detects tar/tar.gz);
   * CLI, profile (`sendDir`, `receiveDir`, `gzip`), `Help`, UI catalog and README updated; new
-    `core/archive` (TarWriter/TarReader) and `core/transfer` (WireDigest, DirectoryTransfer) code.
+    `core/archive` (TarWriter/TarReader) and `core/transfer` (WireDigest, DirectoryTransfer) code;
+  * CI: actions updated to their Node 24 runtimes (`checkout@v7`, `setup-java@v6`,
+    `upload-artifact@v7`, `download-artifact@v8`), the MSVC dev prompt is set up inline with
+    `vcvars64.bat` (the `ilammy/msvc-dev-cmd@v1` action is Node 20 only) and the native builds are
+    retried up to three times so a transient Maven Central failure does not fail a release.
 * `v2.4.2` — optional JavaFX UI; the CLI, its distribution and the native executables are
   unchanged and stay dependency-free:
   * new standalone Maven project `ui/` (OpenJFX 21.0.13 classifier jars, jlink runtime with

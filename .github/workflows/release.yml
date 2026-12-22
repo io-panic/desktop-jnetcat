@@ -16,7 +16,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Resolve the release version
         id: version
         shell: bash
@@ -36,9 +36,9 @@ jobs:
     env:
       VERSION: ${{ needs.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up JDK 21 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -52,9 +52,36 @@ jobs:
           java-version: '21'
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Set up MSVC developer command prompt
-        uses: ilammy/msvc-dev-cmd@v1
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw 'vswhere.exe not found' }
+          $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1).Trim()
+          if (-not $vsPath) { throw 'Visual Studio with MSVC tools not found' }
+          $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
+          if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
+          $bat = Join-Path $env:RUNNER_TEMP 'vcvars-env.cmd'
+          Set-Content -Path $bat -Encoding ascii -Value "@call `"$vcvars`" >nul`r`n@set"
+          $lines = & cmd.exe /d /c "`"$bat`""
+          $count = 0
+          foreach ($line in $lines) {
+            $index = $line.IndexOf('=')
+            if ($index -le 0) { continue }
+            Add-Content -Path $env:GITHUB_ENV -Value ($line.Substring(0, $index) + '=' + $line.Substring($index + 1))
+            $count++
+          }
+          Write-Host "Exported $count environment variables from $vcvars"
       - name: Build the native executable
-        run: mvn -B -Pnative -DskipTests native:compile-no-fork
+        shell: pwsh
+        run: |
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            mvn -B -Pnative -DskipTests native:compile-no-fork
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 3) { throw "native build failed after $attempt attempts" }
+            Write-Host "::warning::native build attempt $attempt failed; retrying"
+            if (Test-Path target/native) { Remove-Item -Recurse -Force target/native }
+            Start-Sleep -Seconds 5
+          }
       - name: Smoke test the native executable
         shell: pwsh
         run: |
@@ -127,7 +154,7 @@ jobs:
           [System.IO.Compression.ZipFile]::CreateFromDirectory($uiDist, $uiZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
           Get-ChildItem "jnetcat-$env:VERSION.exe", "jnetcat-$env:VERSION.zip", "jnetcat-ui-$env:VERSION-windows-x64.zip" | Select-Object Name, Length
       - name: Upload the Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: |
@@ -142,9 +169,9 @@ jobs:
     env:
       VERSION: ${{ needs.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up JDK 21 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -176,12 +203,23 @@ jobs:
         env:
           CC: musl-gcc
         run: |
-          if mvn -B -Pnative-static -DskipTests native:compile-no-fork; then
+          build_native() {
+            for attempt in 1 2 3; do
+              if mvn -B "-P$1" -DskipTests native:compile-no-fork; then
+                return 0
+              fi
+              echo "::warning::native build ($1) attempt $attempt failed; retrying"
+              rm -rf target/native
+              sleep 5
+            done
+            return 1
+          }
+          if build_native native-static; then
             echo "mode=static" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::Fully static musl build failed; falling back to a dynamically linked executable"
             rm -rf target/native
-            mvn -B -Pnative -DskipTests native:compile-no-fork
+            build_native native
             echo "mode=dynamic" >> "$GITHUB_OUTPUT"
           fi
 
@@ -258,7 +296,7 @@ jobs:
           assert_ui
           ls -l "jnetcat-$VERSION-linux-x64" "jnetcat-$VERSION-linux-x64.zip" "jnetcat-$VERSION.jar" "jnetcat-ui-$VERSION-linux-x64.zip"
       - name: Upload the Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: |
@@ -274,7 +312,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download the Windows and Linux artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: assets
           merge-multiple: true
@@ -285,7 +323,7 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Upload the checksums as an artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: checksums
           path: assets/SHA256SUMS.txt
