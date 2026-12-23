@@ -5,16 +5,15 @@ import com.ioleak.jnetcat.core.AccessPolicyMatcher;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.handler.DatagramHandler;
 import com.ioleak.jnetcat.core.handler.Handlers;
+import com.ioleak.jnetcat.core.stdin.StdinPump;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
 import com.ioleak.jnetcat.util.Log;
 import com.ioleak.jnetcat.util.SocketTunings;
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -22,7 +21,6 @@ import java.net.InetSocketAddress;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 
@@ -192,28 +190,10 @@ public final class UdpServer implements NetworkTool {
   }
 
   private void pumpStdin() {
-    BufferedReader reader =
-        new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+    StdinPump pump = new StdinPump(stdin, config);
 
     try {
-      String line;
-      while (!closed && (line = reader.readLine()) != null) {
-        String ending = config.io().crlf() ? "\r\n" : "\n";
-        byte[] payload = (line + ending).getBytes(StandardCharsets.UTF_8);
-        pause(config.timing().delay());
-
-        InetSocketAddress peer = lastPeer;
-        if (peer == null) {
-          LOG.debug("No peer yet, stdin line dropped");
-          continue;
-        }
-        try {
-          send(payload, peer.getAddress(), peer.getPort());
-          sink.onData(Direction.OUT, payload, 0, payload.length);
-        } catch (IOException ex) {
-          LOG.debug("Cannot send stdin datagram: {}", ex.getMessage());
-        }
-      }
+      pump.pump(() -> closed, this::sendChunk);
     } catch (IOException ex) {
       if (!closed) {
         LOG.debug("stdin read stopped: {}", ex.getMessage());
@@ -225,6 +205,28 @@ public final class UdpServer implements NetworkTool {
       LOG.debug("End of stdin, quitting UDP server in {} ms", quitAfterEof.toMillis());
       pause(quitAfterEof);
       close();
+    }
+  }
+
+  private void sendChunk(byte[] payload) {
+    pause(config.timing().delay());
+    InetSocketAddress peer = lastPeer;
+    if (peer == null) {
+      LOG.debug("No peer yet, stdin data dropped");
+      return;
+    }
+    if (payload.length > MAX_PACKET_SIZE) {
+      LOG.warn(
+          "Stdin chunk ({} bytes) is larger than the maximum UDP datagram ({} bytes), dropped",
+          payload.length,
+          MAX_PACKET_SIZE);
+      return;
+    }
+    try {
+      send(payload, peer.getAddress(), peer.getPort());
+      sink.onData(Direction.OUT, payload, 0, payload.length);
+    } catch (IOException ex) {
+      LOG.debug("Cannot send stdin datagram: {}", ex.getMessage());
     }
   }
 

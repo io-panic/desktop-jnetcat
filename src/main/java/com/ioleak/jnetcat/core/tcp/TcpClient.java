@@ -5,6 +5,7 @@ import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
 import com.ioleak.jnetcat.core.proxy.ProxyConnector;
+import com.ioleak.jnetcat.core.stdin.StdinPump;
 import com.ioleak.jnetcat.core.tls.StartTls;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.core.tls.TlsInfo;
@@ -16,17 +17,14 @@ import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
 import com.ioleak.jnetcat.util.Log;
 import com.ioleak.jnetcat.util.SocketTunings;
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -328,14 +326,10 @@ public final class TcpClient implements NetworkTool {
   }
 
   private void pumpStdin() {
-    BufferedReader reader =
-        new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+    StdinPump pump = new StdinPump(stdin, config);
 
     try {
-      String line;
-      while (!closed && (line = reader.readLine()) != null) {
-        sendLine(line);
-      }
+      pump.pump(() -> closed, this::sendChunk);
     } catch (IOException ex) {
       if (!closed) {
         LOG.debug("stdin read stopped: {}", ex.getMessage());
@@ -368,10 +362,8 @@ public final class TcpClient implements NetworkTool {
     }
   }
 
-  private void sendLine(String line) throws IOException {
+  private void sendChunk(byte[] payload) throws IOException {
     pause(config.timing().delay());
-    String ending = config.io().crlf() ? "\r\n" : "\n";
-    byte[] payload = (line + ending).getBytes(StandardCharsets.UTF_8);
 
     synchronized (sendLock) {
       socket.getOutputStream().write(payload);

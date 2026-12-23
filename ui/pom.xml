@@ -6,7 +6,7 @@
 
   <groupId>com.ioleak</groupId>
   <artifactId>jnetcat-ui</artifactId>
-  <version>2.5.0</version>
+  <version>2.5.1</version>
   <packaging>jar</packaging>
 
   <name>JNetcat UI</name>
@@ -17,13 +17,13 @@
     <maven.compiler.release>21</maven.compiler.release>
     <junit.version>5.14.5</junit.version>
     <!-- Version of the CLI artifact installed in the local repository (mvn install at the root) -->
-    <jnetcat.version>2.5.0</jnetcat.version>
+    <jnetcat.version>2.5.1</jnetcat.version>
     <javafx.version>21.0.13</javafx.version>
     <!-- Overridden by the OS profiles below -->
     <javafx.platform>linux</javafx.platform>
     <!-- jlink modules of the UI runtime: javafx.controls pulls javafx.graphics, javafx.base,
          java.desktop and java.xml -->
-    <jnetcat.ui.jre.modules>java.base,java.net.http,javafx.controls</jnetcat.ui.jre.modules>
+    <jnetcat.ui.jre.modules>java.base,java.net.http,jdk.net,javafx.controls</jnetcat.ui.jre.modules>
     <dist.dir>${project.build.directory}/dist</dist.dir>
   </properties>
 

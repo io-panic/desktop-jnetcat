@@ -26,6 +26,8 @@ import com.ioleak.jnetcat.core.ping.report.PingCsvReport;
 import com.ioleak.jnetcat.core.ping.report.PingJsonReport;
 import com.ioleak.jnetcat.core.ping.report.PingTextReport;
 import com.ioleak.jnetcat.core.proxy.ProxyServer;
+import com.ioleak.jnetcat.core.retry.RetrySupport;
+import com.ioleak.jnetcat.core.retry.RetryingClient;
 import com.ioleak.jnetcat.core.scan.PortScanner;
 import com.ioleak.jnetcat.core.scan.ScanResult;
 import com.ioleak.jnetcat.core.scan.report.ScanCsvReport;
@@ -52,7 +54,7 @@ import java.util.List;
 public final class JNetcat {
 
   private static final Log LOG = Log.of(JNetcat.class);
-  private static final String DEV_VERSION = "2.5.0-dev";
+  private static final String DEV_VERSION = "2.5.1-dev";
 
   private JNetcat() {}
 
@@ -129,18 +131,24 @@ public final class JNetcat {
     try {
       tool =
           switch (config.mode()) {
-            case SERVER -> {
-              if (config.endpoint().unix()) {
-                yield UnixServer.bind(config, sink, stdin);
-              }
-              if (config.handler().kind() == ServerKind.HTTP) {
-                yield HttpFileServer.bind(config);
-              }
-              yield config.protocol() == Protocol.TCP
-                  ? TcpServer.bind(config, sink, stdin)
-                  : UdpServer.bind(config, sink, stdin);
-            }
+            case SERVER ->
+                RetrySupport.bindWithRetry(
+                    config.retry(),
+                    () -> {
+                      if (config.endpoint().unix()) {
+                        return UnixServer.bind(config, sink, stdin);
+                      }
+                      if (config.handler().kind() == ServerKind.HTTP) {
+                        return HttpFileServer.bind(config);
+                      }
+                      return config.protocol() == Protocol.TCP
+                          ? TcpServer.bind(config, sink, stdin)
+                          : UdpServer.bind(config, sink, stdin);
+                    });
             case CLIENT -> {
+              if (config.retry().enabled()) {
+                yield new RetryingClient(config, sink, stdin);
+              }
               if (config.endpoint().unix()) {
                 yield UnixClient.open(config, sink, stdin);
               }

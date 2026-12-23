@@ -285,7 +285,54 @@ public final class OptionCatalog {
             "65536",
             Section.ADDRESSING,
             true,
-            NETWORK));
+            NETWORK),
+        OptionSpec.toggle(
+            "--jn-nodelay",
+            "TCP_NODELAY (--jn-nodelay)",
+            "TCP: disable Nagle's algorithm (lower latency for small writes).",
+            Section.ADDRESSING,
+            true,
+            CLIENT_SERVER),
+        OptionSpec.toggle(
+            "--jn-keepalive",
+            "TCP keepalive (--jn-keepalive)",
+            "TCP: enable SO_KEEPALIVE; idle/interval/count override the OS keepalive settings.",
+            Section.ADDRESSING,
+            true,
+            CLIENT_SERVER),
+        OptionSpec.text(
+            "--jn-keepalive-idle",
+            "Keepalive idle (--jn-keepalive-idle)",
+            "Seconds before the first keepalive probe (requires --jn-keepalive).",
+            "30s",
+            Section.ADDRESSING,
+            true,
+            CLIENT_SERVER),
+        OptionSpec.text(
+            "--jn-keepalive-interval",
+            "Keepalive interval (--jn-keepalive-interval)",
+            "Seconds between keepalive probes (requires --jn-keepalive).",
+            "5s",
+            Section.ADDRESSING,
+            true,
+            CLIENT_SERVER),
+        OptionSpec.number(
+            "--jn-keepalive-count",
+            "Keepalive probe count (--jn-keepalive-count)",
+            "Failed keepalive probes before the connection is dropped (1-255, requires --jn-keepalive).",
+            "3",
+            Section.ADDRESSING,
+            true,
+            CLIENT_SERVER),
+        OptionSpec.toggle(
+            "--jn-reuseaddr",
+            "SO_REUSEADDR (--jn-reuseaddr)",
+            "Listen mode: set SO_REUSEADDR before bind so a restart can reuse a port in TIME_WAIT (on Windows this lets another socket bind the same port).",
+            Section.ADDRESSING,
+            true,
+            Workflow.LISTEN,
+            Workflow.FORWARD,
+            Workflow.PROXY));
   }
 
   private static List<OptionSpec> connectionOptions() {
@@ -374,6 +421,30 @@ public final class OptionCatalog {
             Section.IO,
             true,
             CONNECTION),
+        OptionSpec.choice(
+            "--jn-stdin",
+            "stdin mode (--jn-stdin)",
+            "How stdin is sent: auto (raw bytes when stdin is not a terminal, lines when it is), lines (UTF-8 + LF/CRLF) or raw (binary safe).",
+            List.of(Choice.of("auto"), Choice.of("lines"), Choice.of("raw")),
+            Section.IO,
+            true,
+            CLIENT_SERVER),
+        OptionSpec.text(
+            "--jn-retry",
+            "Retry attempts (--jn-retry)",
+            "Client/listen: total attempts on connect or bind failure (1 = no retry), a number or 'forever'; exec (-e/-c) and --recv-only clients also reconnect after a session ends.",
+            "3",
+            Section.TIMING,
+            true,
+            CLIENT_SERVER),
+        OptionSpec.text(
+            "--jn-retry-interval",
+            "Retry interval (--jn-retry-interval)",
+            "Fixed pause between two attempts (default 1s; requires --jn-retry).",
+            "1s",
+            Section.TIMING,
+            true,
+            CLIENT_SERVER),
         OptionSpec.number(
             "--recv-limit",
             "Receive limit (-W/--recv-limit)",

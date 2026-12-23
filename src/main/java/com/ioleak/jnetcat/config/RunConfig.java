@@ -29,7 +29,8 @@ public record RunConfig(
     ProxyConfig proxy,
     HttpClientOptions http,
     FilterOptions filter,
-    DnsOptions dns) {
+    DnsOptions dns,
+    RetryConfig retry) {
 
   public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   public static final Path DEFAULT_QUOTES_FILE = Path.of("conf", "quotes.txt");
@@ -59,9 +60,10 @@ public record RunConfig(
         || proxy == null
         || http == null
         || filter == null
-        || dns == null) {
+        || dns == null
+        || retry == null) {
       throw new IllegalArgumentException(
-          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, ping, forward, proxy, http, filter and dns configurations are required");
+          "endpoint, handler, io, timing, tuning, tls, transfer, output, scan, ping, forward, proxy, http, filter, dns and retry configurations are required");
     }
     if (endpoint.ports().isEmpty()
         && mode != Mode.FORWARD
@@ -275,6 +277,21 @@ public record RunConfig(
           "DNS options (--jn-dns, --jn-dns-servers, --jn-dns-server) require --jn-dns");
     }
 
+    if (retry.enabled()) {
+      if (mode != Mode.CLIENT && mode != Mode.SERVER) {
+        throw new IllegalArgumentException(
+            "--jn-retry is only valid in client mode or listen mode (-l)");
+      }
+      if (mode == Mode.CLIENT && protocol != Protocol.TCP) {
+        throw new IllegalArgumentException(
+            "--jn-retry is only supported over TCP and Unix sockets (not -u/--udp)");
+      }
+      if (transfer.isActive()) {
+        throw new IllegalArgumentException(
+            "--jn-retry cannot be combined with --jn-send, --jn-receive, --jn-send-dir or"
+                + " --jn-receive-dir");
+      }
+    }
     if (endpoint.unix()) {
       if (mode != Mode.CLIENT && mode != Mode.SERVER) {
         throw new IllegalArgumentException(
@@ -385,6 +402,14 @@ public record RunConfig(
       throw new IllegalArgumentException(
           "options --recv-only and --send-only are mutually exclusive");
     }
+    if (io.stdinMode() != StdinMode.AUTO && mode != Mode.CLIENT && mode != Mode.SERVER) {
+      throw new IllegalArgumentException(
+          "--jn-stdin is only valid in client mode or listen mode (-l)");
+    }
+    if (io.crlf() && io.stdinMode() == StdinMode.RAW) {
+      throw new IllegalArgumentException(
+          "-C/--crlf converts lines and cannot be combined with --jn-stdin raw");
+    }
     if (io.sourcePort() != null && (io.sourcePort() < 0 || io.sourcePort() > 65535)) {
       throw new IllegalArgumentException(
           "source port must be between 0 and 65535 (got " + io.sourcePort() + ")");
@@ -415,6 +440,25 @@ public record RunConfig(
     }
     if (tuning.broadcast() && protocol != Protocol.UDP) {
       throw new IllegalArgumentException("-b is only valid with -u (UDP)");
+    }
+    if (tuning.noDelay() || tuning.keepAlive() != null) {
+      if (protocol != Protocol.TCP) {
+        throw new IllegalArgumentException(
+            "--jn-nodelay and --jn-keepalive are only supported over TCP");
+      }
+      if (endpoint.unix()) {
+        throw new IllegalArgumentException(
+            "--jn-nodelay and --jn-keepalive are not supported with -U/--unixsock");
+      }
+      if (mode != Mode.CLIENT && mode != Mode.SERVER) {
+        throw new IllegalArgumentException(
+            "--jn-nodelay and --jn-keepalive are only valid in client mode or listen mode (-l)");
+      }
+    }
+    if (tuning.reuseAddress() && !mode.isListener()) {
+      throw new IllegalArgumentException(
+          "--jn-reuseaddr is only valid in listen mode (-l), forward mode (--jn-forward) or"
+              + " proxy mode (--jn-proxy-server)");
     }
     if (mode == Mode.HTTP_CLIENT) {
       validateHttpClient(mode, protocol, proxy, tls);
@@ -535,7 +579,8 @@ public record RunConfig(
             io.crlf(),
             io.quitAfterEof(),
             io.scanThreads(),
-            io.receiveLimit());
+            io.receiveLimit(),
+            io.stdinMode());
   }
 
   private static void requireBasicHandler(HandlerConfig handler, String option) {
@@ -663,6 +708,7 @@ public record RunConfig(
     private boolean readSocket = true;
     private boolean shutdownOnEof = true;
     private boolean crlf;
+    private StdinMode stdinMode = StdinMode.AUTO;
     private Duration quitAfterEof;
     private ServerKind serverKind = ServerKind.BASIC;
     private ExecMode execMode = ExecMode.NONE;
@@ -675,6 +721,12 @@ public record RunConfig(
     private Integer receiveBufferSize;
     private Integer sendBufferSize;
     private boolean broadcast;
+    private boolean noDelay;
+    private boolean keepAlive;
+    private Duration keepAliveIdle;
+    private Duration keepAliveInterval;
+    private Integer keepAliveCount;
+    private boolean reuseAddress;
     private boolean ssl;
     private Path sslCert;
     private Path sslKey;
@@ -731,6 +783,7 @@ public record RunConfig(
     private boolean unixSocket;
     private boolean pty;
     private DnsOptions dns = DnsOptions.defaults();
+    private RetryConfig retry = RetryConfig.NONE;
 
     private Builder() {}
 
@@ -815,6 +868,39 @@ public record RunConfig(
       return this;
     }
 
+    public Builder noDelay(boolean v) {
+      this.noDelay = v;
+      return this;
+    }
+
+    public Builder keepAlive(boolean v) {
+      this.keepAlive = v;
+      return this;
+    }
+
+    public Builder keepAliveIdle(Duration v) {
+      this.keepAlive = true;
+      this.keepAliveIdle = v;
+      return this;
+    }
+
+    public Builder keepAliveInterval(Duration v) {
+      this.keepAlive = true;
+      this.keepAliveInterval = v;
+      return this;
+    }
+
+    public Builder keepAliveCount(Integer v) {
+      this.keepAlive = true;
+      this.keepAliveCount = v;
+      return this;
+    }
+
+    public Builder reuseAddress(boolean v) {
+      this.reuseAddress = v;
+      return this;
+    }
+
     public Builder ssl(boolean v) {
       this.ssl = v;
       return this;
@@ -882,6 +968,11 @@ public record RunConfig(
 
     public Builder crlf(boolean v) {
       this.crlf = v;
+      return this;
+    }
+
+    public Builder stdinMode(StdinMode v) {
+      this.stdinMode = v == null ? StdinMode.AUTO : v;
       return this;
     }
 
@@ -1191,6 +1282,14 @@ public record RunConfig(
       return this;
     }
 
+    public Builder retry(Integer maxAttempts, Duration interval) {
+      this.retry =
+          new RetryConfig(
+              maxAttempts == null ? 1 : maxAttempts,
+              interval == null ? RetryConfig.DEFAULT_INTERVAL : interval);
+      return this;
+    }
+
     public RunConfig build() {
       TlsConfig tlsConfig =
           new TlsConfig(
@@ -1222,9 +1321,16 @@ public record RunConfig(
               crlf,
               quitAfterEof,
               scanThreads,
-              receiveLimit),
+              receiveLimit,
+              stdinMode),
           new Timing(connectTimeout, idleTimeout, delay),
-          new SocketTuning(receiveBufferSize, sendBufferSize, broadcast),
+          new SocketTuning(
+              receiveBufferSize,
+              sendBufferSize,
+              broadcast,
+              noDelay,
+              keepAliveTuning(),
+              reuseAddress),
           tlsConfig,
           new TransferConfig(
               sendFile,
@@ -1257,7 +1363,31 @@ public record RunConfig(
           new ProxyConfig(proxyType, proxyHost, proxyPort, proxyUsername, proxyPassword),
           httpClient,
           filterOptions(),
-          dns);
+          dns,
+          retry);
+    }
+
+    private SocketTuning.KeepAlive keepAliveTuning() {
+      if (!keepAlive
+          && keepAliveIdle == null
+          && keepAliveInterval == null
+          && keepAliveCount == null) {
+        return null;
+      }
+      return new SocketTuning.KeepAlive(
+          keepAliveSeconds("--jn-keepalive-idle", keepAliveIdle),
+          keepAliveSeconds("--jn-keepalive-interval", keepAliveInterval),
+          keepAliveCount);
+    }
+
+    private static Integer keepAliveSeconds(String option, Duration value) {
+      if (value == null) {
+        return null;
+      }
+      if (value.toMillis() < 1000) {
+        throw new IllegalArgumentException(option + " must be at least 1s (got " + value + ")");
+      }
+      return (int) Math.min(Integer.MAX_VALUE, value.getSeconds());
     }
 
     private FilterOptions filterOptions() {

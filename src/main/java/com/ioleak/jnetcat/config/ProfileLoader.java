@@ -52,6 +52,7 @@ public final class ProfileLoader {
           "readSocket",
           "shutdownOnEof",
           "crlf",
+          "stdin",
           "quitAfterEof",
           "connectTimeout",
           "idleTimeout",
@@ -59,6 +60,14 @@ public final class ProfileLoader {
           "receiveBufferSize",
           "sendBufferSize",
           "broadcast",
+          "noDelay",
+          "keepAlive",
+          "keepAliveIdle",
+          "keepAliveInterval",
+          "keepAliveCount",
+          "reuseAddress",
+          "retry",
+          "retryInterval",
           "ssl",
           "sslCert",
           "sslKey",
@@ -204,6 +213,14 @@ public final class ProfileLoader {
     if (has(properties, "crlf")) {
       builder.crlf(bool(properties, "crlf", profileFile));
     }
+    if (has(properties, "stdin")) {
+      try {
+        builder.stdinMode(StdinMode.parse(text(properties, "stdin", profileFile)));
+      } catch (IllegalArgumentException ex) {
+        throw new ProfileException(
+            "Invalid 'stdin' in profile " + profileFile + ": " + ex.getMessage());
+      }
+    }
     if (has(properties, "quitAfterEof")) {
       builder.quitAfterEof(duration(properties, "quitAfterEof", profileFile));
     }
@@ -224,6 +241,36 @@ public final class ProfileLoader {
     }
     if (has(properties, "broadcast")) {
       builder.broadcast(bool(properties, "broadcast", profileFile));
+    }
+    if (has(properties, "noDelay")) {
+      builder.noDelay(bool(properties, "noDelay", profileFile));
+    }
+    if (has(properties, "keepAlive")) {
+      builder.keepAlive(bool(properties, "keepAlive", profileFile));
+    }
+    if (has(properties, "keepAliveIdle")) {
+      builder.keepAliveIdle(duration(properties, "keepAliveIdle", profileFile));
+    }
+    if (has(properties, "keepAliveInterval")) {
+      builder.keepAliveInterval(duration(properties, "keepAliveInterval", profileFile));
+    }
+    if (has(properties, "keepAliveCount")) {
+      builder.keepAliveCount(integer(properties, "keepAliveCount", profileFile));
+    }
+    if (has(properties, "reuseAddress")) {
+      builder.reuseAddress(bool(properties, "reuseAddress", profileFile));
+    }
+    if (has(properties, "retry") || has(properties, "retryInterval")) {
+      Integer attempts =
+          has(properties, "retry")
+              ? retryAttempts(text(properties, "retry", profileFile), profileFile)
+              : null;
+      Duration interval =
+          has(properties, "retryInterval")
+              ? duration(properties, "retryInterval", profileFile)
+              : null;
+      Integer effectiveAttempts = attempts == null ? Integer.valueOf(1) : attempts;
+      builder.retry(effectiveAttempts, interval);
     }
     if (has(properties, "ssl")) {
       builder.ssl(bool(properties, "ssl", profileFile));
@@ -297,6 +344,27 @@ public final class ProfileLoader {
     applyPivot(properties, builder, profileFile);
     applyTransport(properties, builder, profileFile);
     applyDns(properties, builder, profileFile);
+  }
+
+  private static int retryAttempts(String value, Path profileFile) {
+    String text = value.trim();
+    if (text.equalsIgnoreCase("forever")) {
+      return RetryConfig.FOREVER;
+    }
+    try {
+      int parsed = Integer.parseInt(text);
+      if (parsed < 1) {
+        throw new NumberFormatException("not positive");
+      }
+      return parsed;
+    } catch (NumberFormatException ex) {
+      throw new ProfileException(
+          "Invalid 'retry' in profile "
+              + profileFile
+              + ": expected a number >= 1 or forever (got '"
+              + value
+              + "')");
+    }
   }
 
   private static void applyTransport(

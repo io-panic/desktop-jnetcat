@@ -6,7 +6,7 @@
 
   <groupId>com.ioleak</groupId>
   <artifactId>jnetcat</artifactId>
-  <version>2.5.0</version>
+  <version>2.5.1</version>
   <packaging>jar</packaging>
 
   <name>JNetcat</name>
@@ -18,7 +18,7 @@
     <junit.version>5.14.5</junit.version>
     <dist.dir>${project.build.directory}/dist</dist.dir>
     <!-- Minimal JDK module set for the bundled runtime (validated by SelfTest at build time) -->
-    <jnetcat.jre.modules>java.base,java.net.http</jnetcat.jre.modules>
+    <jnetcat.jre.modules>java.base,java.net.http,jdk.net</jnetcat.jre.modules>
   </properties>
 
   <dependencies>

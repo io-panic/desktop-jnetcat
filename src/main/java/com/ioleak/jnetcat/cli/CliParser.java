@@ -11,9 +11,11 @@ import com.ioleak.jnetcat.config.PingOptions;
 import com.ioleak.jnetcat.config.Protocol;
 import com.ioleak.jnetcat.config.ProxyConfig;
 import com.ioleak.jnetcat.config.ProxyType;
+import com.ioleak.jnetcat.config.RetryConfig;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.config.StartTlsProtocol;
+import com.ioleak.jnetcat.config.StdinMode;
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.DurationParser;
@@ -77,6 +79,9 @@ public final class CliParser {
     flag("--head", "http-head");
     flag("--silent", "http-silent");
     flag("--jn-timestamp", "timestamp");
+    flag("--jn-nodelay", "nodelay");
+    flag("--jn-keepalive", "keepalive");
+    flag("--jn-reuseaddr", "reuseaddr");
     flag("--jn-gzip", "gzip");
     flag("--jn-tls-info", "ssl-info");
     flag("--jn-http", "jn-http");
@@ -121,6 +126,12 @@ public final class CliParser {
     value("-x", "hex-dump");
     value("--hex-dump", "hex-dump");
     value("--jn-format", "jn-format");
+    value("--jn-stdin", "jn-stdin");
+    value("--jn-keepalive-idle", "keepalive-idle");
+    value("--jn-keepalive-interval", "keepalive-interval");
+    value("--jn-keepalive-count", "keepalive-count");
+    value("--jn-retry", "retry");
+    value("--jn-retry-interval", "retry-interval");
     value("--jn-handler", "jn-handler");
     value("--jn-quotes", "jn-quotes");
     value("--jn-root", "jn-root");
@@ -231,6 +242,15 @@ public final class CliParser {
     Boolean recvOnly;
     Boolean sendOnly;
     Boolean crlf;
+    StdinMode stdinMode;
+    boolean noDelay;
+    boolean keepAlive;
+    Duration keepAliveIdle;
+    Duration keepAliveInterval;
+    Integer keepAliveCount;
+    boolean reuseAddress;
+    Integer retry;
+    Duration retryInterval;
     Boolean appendOutput;
     Integer verbosity;
     String source;
@@ -541,7 +561,16 @@ public final class CliParser {
         state.httpUser,
         state.httpCookies.isEmpty() ? null : state.httpCookies,
         state.httpCookieJar,
-        state.httpForms.isEmpty() ? null : state.httpForms);
+        state.httpForms.isEmpty() ? null : state.httpForms,
+        state.stdinMode,
+        state.noDelay,
+        state.keepAlive,
+        state.keepAliveIdle,
+        state.keepAliveInterval,
+        state.keepAliveCount,
+        state.reuseAddress,
+        state.retry,
+        state.retryInterval);
   }
 
   private static boolean isBundleOfFlags(String body) {
@@ -575,6 +604,9 @@ public final class CliParser {
       case "http-head" -> state.httpHead = true;
       case "http-silent" -> state.httpSilent = true;
       case "timestamp" -> state.timestamp = true;
+      case "nodelay" -> state.noDelay = true;
+      case "keepalive" -> state.keepAlive = true;
+      case "reuseaddr" -> state.reuseAddress = true;
       case "gzip" -> state.gzip = true;
       case "ssl-info" -> state.sslInfo = true;
       case "jn-http" -> {
@@ -661,6 +693,14 @@ public final class CliParser {
       case "output-file" -> state.outputFile = requireText(value, "-o/--output");
       case "hex-dump" -> state.hexDumpFile = requireText(value, "-x/--hex-dump");
       case "jn-format" -> state.outputFormat = parseFormat(value);
+      case "jn-stdin" -> state.stdinMode = parseStdinMode(value);
+      case "keepalive-idle" -> state.keepAliveIdle = duration(value, "--jn-keepalive-idle");
+      case "keepalive-interval" ->
+          state.keepAliveInterval = duration(value, "--jn-keepalive-interval");
+      case "keepalive-count" ->
+          state.keepAliveCount = parseInt(value, "--jn-keepalive-count", 1, 255);
+      case "retry" -> state.retry = parseRetry(value);
+      case "retry-interval" -> state.retryInterval = duration(value, "--jn-retry-interval");
       case "jn-handler" -> state.handlerKind = parseHandler(value);
       case "jn-quotes" -> state.quotesFile = requireText(value, "--jn-quotes");
       case "jn-root" -> state.httpRoot = requireText(value, "--jn-root");
@@ -938,6 +978,33 @@ public final class CliParser {
       return OutputFormat.parse(value);
     } catch (IllegalArgumentException ex) {
       throw new CliException("Invalid format for --jn-format: " + ex.getMessage());
+    }
+  }
+
+  private static int parseRetry(String value) {
+    String text = value == null ? "" : value.trim();
+    if (text.equalsIgnoreCase("forever")) {
+      return RetryConfig.FOREVER;
+    }
+    int parsed;
+    try {
+      parsed = Integer.parseInt(text);
+    } catch (NumberFormatException ex) {
+      throw new CliException(
+          "Invalid value for --jn-retry: '" + value + "' (expected a number >= 1 or forever)");
+    }
+    if (parsed < 1) {
+      throw new CliException(
+          "Invalid value for --jn-retry: " + parsed + " (expected a number >= 1 or forever)");
+    }
+    return parsed;
+  }
+
+  private static StdinMode parseStdinMode(String value) {
+    try {
+      return StdinMode.parse(value);
+    } catch (IllegalArgumentException ex) {
+      throw new CliException("Invalid value for --jn-stdin: " + ex.getMessage());
     }
   }
 

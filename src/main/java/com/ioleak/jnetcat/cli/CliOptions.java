@@ -17,6 +17,7 @@ import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.config.ScanProfile;
 import com.ioleak.jnetcat.config.ServerKind;
 import com.ioleak.jnetcat.config.StartTlsProtocol;
+import com.ioleak.jnetcat.config.StdinMode;
 import com.ioleak.jnetcat.format.OutputFormat;
 import com.ioleak.jnetcat.format.ReportFormat;
 import com.ioleak.jnetcat.util.HostTemplate;
@@ -140,7 +141,16 @@ public record CliOptions(
     String httpUser,
     List<String> httpCookies,
     String httpCookieJar,
-    List<String> httpForms) {
+    List<String> httpForms,
+    StdinMode stdinMode,
+    boolean noDelay,
+    boolean keepAlive,
+    Duration keepAliveIdle,
+    Duration keepAliveInterval,
+    Integer keepAliveCount,
+    boolean reuseAddress,
+    Integer retry,
+    Duration retryInterval) {
 
   private static final int DEFAULT_NMAP_TOP_PORTS = 100;
 
@@ -191,6 +201,41 @@ public record CliOptions(
     }
     if (crlf != null) {
       builder.crlf(crlf);
+    }
+    if (stdinMode != null) {
+      builder.stdinMode(stdinMode);
+    }
+    if (noDelay) {
+      builder.noDelay(true);
+    }
+    boolean keepAliveTuning =
+        keepAliveIdle != null || keepAliveInterval != null || keepAliveCount != null;
+    if (keepAliveTuning && !keepAlive) {
+      throw new CliException(
+          "Options --jn-keepalive-idle, --jn-keepalive-interval and --jn-keepalive-count"
+              + " require --jn-keepalive");
+    }
+    if (keepAlive || keepAliveTuning) {
+      builder.keepAlive(true);
+    }
+    if (keepAliveIdle != null) {
+      builder.keepAliveIdle(keepAliveIdle);
+    }
+    if (keepAliveInterval != null) {
+      builder.keepAliveInterval(keepAliveInterval);
+    }
+    if (keepAliveCount != null) {
+      builder.keepAliveCount(keepAliveCount);
+    }
+    if (reuseAddress) {
+      builder.reuseAddress(true);
+    }
+    if (retryInterval != null && retry == null) {
+      throw new CliException("Option --jn-retry-interval requires --jn-retry");
+    }
+    if (retry != null || retryInterval != null) {
+      Integer attempts = retry == null ? Integer.valueOf(1) : retry;
+      builder.retry(attempts, retryInterval);
     }
     if (appendOutput != null) {
       builder.appendOutput(appendOutput);

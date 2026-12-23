@@ -7,6 +7,7 @@ import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.handler.Handlers;
 import com.ioleak.jnetcat.core.handler.SocketHandler;
 import com.ioleak.jnetcat.core.process.ProcessBridge;
+import com.ioleak.jnetcat.core.stdin.StdinPump;
 import com.ioleak.jnetcat.core.tls.TlsContexts;
 import com.ioleak.jnetcat.core.tls.TlsInfo;
 import com.ioleak.jnetcat.core.transfer.DirectoryTransfer;
@@ -17,10 +18,8 @@ import com.ioleak.jnetcat.util.AddressResolver;
 import com.ioleak.jnetcat.util.Io;
 import com.ioleak.jnetcat.util.Log;
 import com.ioleak.jnetcat.util.SocketTunings;
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -29,7 +28,6 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -371,17 +369,10 @@ public final class TcpServer implements NetworkTool {
   }
 
   private void pumpStdin() {
-    BufferedReader reader =
-        new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+    StdinPump pump = new StdinPump(stdin, config);
 
     try {
-      String line;
-      while (!closed && (line = reader.readLine()) != null) {
-        String ending = config.io().crlf() ? "\r\n" : "\n";
-        byte[] payload = (line + ending).getBytes(StandardCharsets.UTF_8);
-        pause(config.timing().delay());
-        broadcast(payload);
-      }
+      pump.pump(() -> closed, this::sendStdinChunk);
     } catch (IOException ex) {
       if (!closed) {
         LOG.debug("stdin read stopped: {}", ex.getMessage());
@@ -391,6 +382,11 @@ public final class TcpServer implements NetworkTool {
     if (!closed) {
       handleStdinEof();
     }
+  }
+
+  private void sendStdinChunk(byte[] payload) {
+    pause(config.timing().delay());
+    broadcast(payload);
   }
 
   private void broadcast(byte[] payload) {

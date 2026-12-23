@@ -26,6 +26,8 @@ class OptionCatalogCoverageTest {
           + " --jn-ping-range --jn-ping-loop --jn-ping-stop-on-up --jn-ping-fail-stop"
           + " --jn-hash --jn-hash-check --jn-encode --jn-decode --jn-hexdump --jn-forward"
           + " --jn-proxy-server --jn-dns --jn-dns-server --jn-dns-servers -v --jn-profile"
+          + " --jn-stdin --jn-nodelay --jn-keepalive --jn-keepalive-idle --jn-keepalive-interval"
+          + " --jn-keepalive-count --jn-reuseaddr --jn-retry --jn-retry-interval"
           + " -X --request --data --header --user --cookie --cookie-jar -F --form --include"
           + " --head --silent -L --location --max-redirs --timeout -l -z";
 

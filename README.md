@@ -77,6 +77,9 @@ build (`mvn clean verify`) are unchanged. See [BUILD.md](BUILD.md) for the UI bu
 ```
 jnc example.com 80                       TCP client: stdin is sent, replies are printed
 printf "GET / HTTP/1.0\r\n\r\n" | jnc example.com 80
+cat payload.bin | jnc example.com 9000   piped stdin is forwarded raw (binary safe)
+jnc --jn-nodelay --jn-keepalive example.com 443   TCP_NODELAY + keepalive
+jnc --jn-retry forever --jn-retry-interval 2s -c "cmd /c shell" 10.0.0.5 4444   reconnect loop
 jnc -o session.bin -x session.hex example.com 80
 jnc -w 3 -q 1 example.com 80            3s connect timeout, quit 1s after stdin EOF
 
@@ -145,29 +148,30 @@ host interoperate directly: client/server, `-k`, `--ssl`, `--jn-handler`, `--jn-
 ```
 # Windows listens, Linux connects (echo server)
 jnetcat.exe -l -k --jn-handler echo --jn-bind 0.0.0.0 9000
-./jnetcat-2.5.0-linux-x64 -q 1 192.168.1.20 9000
+./jnetcat-2.5.1-linux-x64 -q 1 192.168.1.20 9000
 
 # Linux listener in the background (systemd, nohup, container): stdin is at EOF at once, and the
 # Ncat default would half-close the client output on the first connection -> use --no-shutdown
-./jnetcat-2.5.0-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
+./jnetcat-2.5.1-linux-x64 -l -k --no-shutdown --jn-handler echo 9000
 
 # Binary-safe file transfer between the two hosts (SHA-256 printed on both sides)
 jnetcat.exe -l --jn-receive report.bin 9001
-./jnetcat-2.5.0-linux-x64 --jn-send report.bin 192.168.1.20 9001
+./jnetcat-2.5.1-linux-x64 --jn-send report.bin 192.168.1.20 9001
 
 # Per-connection command: the command is OS-specific (cmd.exe /c on Windows, sh -c on Unix)
 jnetcat.exe -l -k -c "dir" 9002
-./jnetcat-2.5.0-linux-x64 -l -k -e /bin/sh 9003
+./jnetcat-2.5.1-linux-x64 -l -k -e /bin/sh 9003
 
 # Text sent to a Windows-side program: CRLF with -C; Unix peers expect LF (default)
 jnetcat.exe -l 9004
-./jnetcat-2.5.0-linux-x64 -C 192.168.1.20 9004
+./jnetcat-2.5.1-linux-x64 -C 192.168.1.20 9004
 ```
 
 * `-e`, `-c` and `--jn-handler shell` run commands through `cmd.exe /c` on Windows and `sh -c` on Unix:
   the command string itself is OS-specific.
-* Interactive stdin is line based and sent as UTF-8, `\n` (or `\r\n` with `-C`); use `--jn-send` /
-  `--jn-receive` for binary files and non-ASCII content.
+* Interactive stdin (a terminal) is line based and sent as UTF-8, `\n` (or `\r\n` with `-C`);
+  redirected or piped stdin is forwarded as raw bytes (`--jn-stdin lines` forces line mode);
+  `--jn-send` / `--jn-receive` handle binary files with a SHA-256.
 * Listeners bind all interfaces by default (`--jn-bind` to restrict) and are subject to the host firewall
   (inbound rule on Windows, `ufw`/`firewalld`/`nftables` on Linux).
 * Unix domain sockets are local to one host (`-U/--unixsock`); TCP is still the way to talk between hosts.
@@ -244,6 +248,12 @@ Options can be grouped (`-zv`, `-lkv`) and values attached (`-w5`, `-p8080`) or 
 | `--jn-receive-dir <dir>` | listen mode: extract a received tar/tar.gz stream into a directory (created if missing) |
 | `--jn-gzip` | with a transfer option: compress the stream sent by `--jn-send`/`--jn-send-dir`; on `--jn-receive` decompress it (`--jn-receive-dir` detects tar.gz on its own and uses the flag to require it) |
 | `--jn-timestamp` | with `--jn-format hex`: prefix each chunk with `[HH:mm:ss.SSS +D.DDDs]` (time and delta since the previous chunk) |
+| `--jn-stdin <mode>` | stdin mode: `auto` (raw bytes when stdin is not a terminal, lines when it is), `lines` (UTF-8 + `\n`, `\r\n` with `-C`) or `raw` (binary safe chunks, nothing added) — see [Stdin mode and socket tuning](#stdin-mode-and-socket-tuning) |
+| `--jn-nodelay` | TCP: `TCP_NODELAY` (Nagle off, small writes sent immediately) |
+| `--jn-keepalive` | TCP: `SO_KEEPALIVE`; `--jn-keepalive-idle <time>`, `--jn-keepalive-interval <time>` (>= 1s) and `--jn-keepalive-count <n>` (1-255) override the OS keepalive settings |
+| `--jn-reuseaddr` | listen mode (`-l`, `--jn-forward`, `--jn-proxy-server`): `SO_REUSEADDR` before bind (restart in TIME_WAIT; on Windows it lets another socket bind the port) |
+| `--jn-retry <n\|forever>` | client/listen: retry the connect or bind up to `<n>` attempts (default 1 = no retry) or `forever` — see [Retry / reconnect](#retry--reconnect---jn-retry) |
+| `--jn-retry-interval <time>` | fixed pause between two attempts (default 1s, requires `--jn-retry`) |
 | `--jn-tls-info` | with `--ssl`: log protocol, cipher, ALPN and peer certificate (subject, issuer, validity, SAN, SHA-256) |
 | `--jn-scan-threads <n>` | with `-z` or `--jn-ping`: concurrent probes, 1-1024 (default 16, or the `--jn-scan-profile` value); scan results stay ordered by target then port |
 | `--jn-nmap` | nmap-style scan: every positional is a target (host, `a,b`, `10.0.0.1-20`, `10.0.0.0/24`), default ports: top 100 |
@@ -984,6 +994,52 @@ jnc --jn-send-dir reports --jn-gzip 127.0.0.1 9001
 * `gzip` comes from `java.util.zip` (`java.base`, no extra runtime module); the gzip header is
   deterministic (mtime 0), so the same tree produces the same stream and SHA-256.
 
+## Stdin mode and socket tuning
+
+By default stdin is forwarded as **raw bytes** when it is not an interactive terminal (piped or
+redirected input, e.g. `cat payload.bin | jnc host port`), and read as **UTF-8 lines** when it is
+(the terminal does the line editing; a trailing `\n` is added, or `\r\n` with `-C`).
+`--jn-stdin auto|lines|raw` forces either mode (`-C/--crlf` always requires line mode). Raw
+chunks are 8 KiB blocks, one UDP datagram per block; nothing is added or re-encoded.
+
+```
+cat payload.bin | jnc host 9000          # binary safe
+jnc --jn-stdin lines host 9000           # Ncat-style line mode on a pipe
+jnc --jn-stdin raw -l 9000               # raw even when stdin is a terminal
+```
+
+Socket options (TCP client and listen mode unless noted):
+
+* `--jn-nodelay`: `TCP_NODELAY`, Nagle disabled (small writes sent immediately);
+* `--jn-keepalive`: `SO_KEEPALIVE`; `--jn-keepalive-idle <time>` and
+  `--jn-keepalive-interval <time>` (at least 1s) plus `--jn-keepalive-count <n>` (1-255) set the
+  keepalive limits through the JDK `jdk.net` extended options (skipped with a warning when the
+  platform does not support them);
+* `--jn-reuseaddr` (`-l`, `--jn-forward`, `--jn-proxy-server`): `SO_REUSEADDR` before bind, so a
+  restart can reuse a port whose previous connections are in TIME_WAIT; on Windows
+  `SO_REUSEADDR` also lets another socket bind the same port, keep it off on shared hosts.
+
+## Retry / reconnect (`--jn-retry`)
+
+`--jn-retry <n|forever>` makes a TCP or Unix client retry a failed attempt (connect, proxy, TLS or
+STARTTLS handshake) and makes a listener (`-l`, including `-lU`) retry a failed bind, up to `<n>`
+total attempts (`1`, the default, is no retry) or forever. `--jn-retry-interval <time>` is the
+fixed pause between two attempts (default `1s`, requires `--jn-retry`).
+
+```
+jnc -l --jn-bind 127.0.0.1 --jn-retry forever --jn-retry-interval 2s 9000   # wait for the port
+jnc --jn-retry forever --jn-retry-interval 5s -e /bin/sh 10.0.0.5 4444     # persistent shell
+```
+
+* Every attempt builds a new connection: proxy, TLS and STARTTLS are negotiated again.
+* After a session that ended normally the client reconnects only when stdin was not consumed
+  (`-e/-c` and `--recv-only`, e.g. a persistent exec shell); a stdin-driven session exits when the
+  connection ends, because stdin cannot be replayed (use `-e`/`-c` or restart the command).
+* Rejected with `-u/--udp` clients, `--jn-send`/`--jn-receive`/`--jn-send-dir`/`--jn-receive-dir`
+  (a partial transfer must not be replayed) and the scan, ping, HTTP and DNS modes.
+* Ctrl+C interrupts the wait; the exit code is 1 when the last attempt failed and no session
+  completed.
+
 ## Profile file (optional)
 
 Any run can be described by a flat `.properties` file (UTF-8, `key=value`, `#` or `!` comments).
@@ -1004,6 +1060,7 @@ readStdin=true
 readSocket=true
 shutdownOnEof=true
 crlf=false
+stdin=auto
 connectTimeout=10s
 idleTimeout=0
 delay=0
@@ -1012,7 +1069,8 @@ verbosity=0
 
 Other accepted fields: `exec`, `shExec`, `quotesFile`, `httpRoot`, `sourceAddress`, `sourcePort`, `quitAfterEof`,
 `outputFile`, `hexDumpFile`, `appendOutput`, `maxConnections`, `allow`, `deny`, `allowFile`, `denyFile`,
-`receiveBufferSize`, `sendBufferSize`, `broadcast`, `ssl`, `sslCert`, `sslKey`, `sslTrustfile`, `sslVerify`,
+`receiveBufferSize`, `sendBufferSize`, `broadcast`, `stdin`, `noDelay`, `keepAlive`, `keepAliveIdle`,
+`keepAliveInterval`, `keepAliveCount`, `reuseAddress`, `retry`, `retryInterval`, `ssl`, `sslCert`, `sslKey`, `sslTrustfile`, `sslVerify`,
 `sslCiphers`, `sslServername`, `sslAlpn`, `sendFile`, `receiveFile`, `timestamp`, `sslInfo`, `scanThreads`,
 `receiveLimit`, `nmap`, `service`, `topPorts`, `scanProfile`, `targets`, `targetFile`, `exclude`, `reportFile`,
 `reportFormat`, `reverseDns`, `pingCount`, `pingInterval`, `pingTop`, `pingLoop`, `pingStopOnUp`, `pingFailStop`,
@@ -1021,7 +1079,9 @@ Other accepted fields: `exec`, `shExec`, `quotesFile`, `httpRoot`, `sourceAddres
 Lists (`ports`, `allow`, `deny`, `sslCiphers`, `sslAlpn`, `targets`, `exclude`, `forward`) are comma separated
 (`ports=80, 8000-8002, ssh`); `ports` accepts service names like `--jn-ports`, `forward` takes
 `--jn-forward` specs (`forward=127.0.0.1:8080=10.0.0.5:80,8443=10.0.0.6:443`, implies `mode=forward` when
-no mode is set), `proxy=host:port`, `proxyType=http|socks5`, `proxyAuth=user:pass`. `startTls=smtp|imap|pop3|ldap`
+no mode is set), `proxy=host:port`, `proxyType=http|socks5`, `proxyAuth=user:pass`. `stdin=auto|lines|raw` selects the stdin mode, `retry=3|forever` with `retryInterval=2s` the
+reconnect/retry settings, `noDelay=true`, `keepAlive=true` (+ `keepAliveIdle=30s`,
+`keepAliveInterval=5s`, `keepAliveCount=3`) and `reuseAddress=true` the socket options. `startTls=smtp|imap|pop3|ldap`
 enables STARTTLS on the client connection (implies TLS, like `--jn-starttls`), `unixSocket=true`
 makes the host a Unix socket path (`-U`), `pty=true` turns on `--jn-pty` for `exec`/`shExec`, and
 `dns=auto|A|A,AAAA|…` selects DNS mode (implied when `mode` is absent) with the names from `host` and
@@ -1045,16 +1105,16 @@ jnc -f conf/options.properties -w 2 127.0.0.1 10081     # CLI overrides the prof
 |---|---|
 | `-4 -6 -l -k -m -u -p -s -w -i -d -I -O -q -n -C -v -z`, `-e -c`, `-o -x`, `--append-output` | identical semantics |
 | `-U/--unixsock` (client and `-lU` server) | ✅ Unix domain sockets; ⚠️ `--ssl`, `--proxy`, `-e/-c`, `--allow/--deny`, `-s/-p`, `-4/-6`, `-i` and the http handler rejected |
-| stdin connected to the socket by default, shutdown on stdin EOF | identical (Ncat default) |
+| stdin connected to the socket by default, shutdown on stdin EOF | identical (Ncat default); piped/redirected stdin is forwarded as raw bytes, an interactive terminal stays line based (`--jn-stdin raw\|lines` to force) |
 | `--no-shutdown`, `--recv-only`, `--send-only` | identical |
-| Listen mode reads stdin and sends its lines to connected clients (all of them with `-k`) | identical; ⚠️ lines read while no client is connected are dropped |
+| Listen mode reads stdin and sends it to connected clients (all of them with `-k`) | identical; ⚠️ data read while no client is connected is dropped |
 | Concurrent listen mode with `-k`, limited by `-m` (one process per connection with `-e/-c`) | identical |
 | `--allow`, `--allowfile`, `--deny`, `--denyfile` (host, CIDR, `*`) | identical (host names resolved at startup, refused with `-n`) |
 | Time values (`5`, `500ms`, `2m`, `1h`) | identical |
 | Grouped flags (`-zv`) and attached values (`-w5`) | identical |
 | `-p <port>` together with `-l` | accepted as listen port (GNU/busybox-style convenience) |
 | `-W <bytes>` | ⚠️ TCP client only, counts **bytes** (OpenBSD `-W` counts network packets) |
-| `--jn-send`, `--jn-receive`, `--jn-send-dir`, `--jn-receive-dir`, `--jn-gzip`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root`, `--jn-nmap`, `--jn-service`, `--jn-ports`, `--jn-top-ports`, `--jn-scan-profile`, `--jn-target-file`, `--jn-exclude`, `--jn-report`, `--jn-report-format`, `--jn-reverse-dns`, `--jn-ping`, `--jn-ping-count`, `--jn-ping-interval`, `--jn-ping-top`, `--jn-ping-icmp`, `--jn-ping-icmp-bin`, `--jn-ping-template`, `--jn-ping-range`, `--jn-ping-loop`, `--jn-ping-stop-on-up`, `--jn-ping-fail-stop`, `--jn-hash`, `--jn-hash-check`, `--jn-encode`, `--jn-decode`, `--jn-hexdump`, `--jn-forward`, `--jn-proxy-server`, `--jn-starttls`, `--jn-dns`, `--jn-dns-server`, `--jn-pty` | ✅ JNetcat extensions (no Ncat equivalent) |
+| `--jn-send`, `--jn-receive`, `--jn-send-dir`, `--jn-receive-dir`, `--jn-gzip`, `--jn-timestamp`, `--jn-tls-info`, `--jn-scan-threads`, `--jn-http`, `--jn-root`, `--jn-nmap`, `--jn-service`, `--jn-ports`, `--jn-top-ports`, `--jn-scan-profile`, `--jn-target-file`, `--jn-exclude`, `--jn-report`, `--jn-report-format`, `--jn-reverse-dns`, `--jn-ping`, `--jn-ping-count`, `--jn-ping-interval`, `--jn-ping-top`, `--jn-ping-icmp`, `--jn-ping-icmp-bin`, `--jn-ping-template`, `--jn-ping-range`, `--jn-ping-loop`, `--jn-ping-stop-on-up`, `--jn-ping-fail-stop`, `--jn-hash`, `--jn-hash-check`, `--jn-encode`, `--jn-decode`, `--jn-hexdump`, `--jn-forward`, `--jn-proxy-server`, `--jn-starttls`, `--jn-dns`, `--jn-dns-server`, `--jn-pty`, `--jn-stdin`, `--jn-nodelay`, `--jn-keepalive`, `--jn-keepalive-idle`, `--jn-keepalive-interval`, `--jn-keepalive-count`, `--jn-reuseaddr`, `--jn-retry`, `--jn-retry-interval` | ✅ JNetcat extensions (no Ncat equivalent) |
 | `--proxy <host:port>`, `--proxy-type http\|socks5`, `--proxy-auth <user:pass>` | ✅ HTTP CONNECT and SOCKS5 outbound (client and scan); ⚠️ `--proxy-type socks4` is rejected |
 | `-N` | accepted, no-op (already the default) |
 | `-b` | GNU netcat flag: UDP broadcast (not an Ncat option) |
@@ -1261,8 +1321,20 @@ jars in `lib/javafx`. The CLI build above does not need any of this.
   with a warning), `--jn-receive-dir` detects tar vs tar.gz on its own and uses the flag to require
   compression. No size or file-count cap on extraction, profiles accept one `sendDir`/`receiveDir`.
 * UDP has no connection end: a UDP client stops on `-q` after stdin EOF, on `-i` idle timeout, on Ctrl+C or on close().
-  UDP listen mode sends stdin lines to the last peer a datagram was received from; no UDP concurrency limit.
-* Interactive stdin is line based, sent UTF-8 encoded (`\n`, or `\r\n` with `-C`).
+  UDP listen mode sends stdin chunks to the last peer a datagram was received from; no UDP concurrency limit.
+* Interactive stdin (a terminal) is line based, sent UTF-8 encoded (`\n`, or `\r\n` with `-C`);
+  when stdin is not a terminal (pipe, redirection, file) it is forwarded as raw bytes in 8 KiB
+  chunks (one UDP datagram per chunk). `--jn-stdin lines` forces line mode, `--jn-stdin raw` forces
+  raw mode even on a terminal, and `-C/--crlf` always requires line mode.
+* Socket tuning (`--jn-nodelay`, `--jn-keepalive*`, `--jn-reuseaddr`) applies to TCP client and
+  listen mode (`--jn-reuseaddr` also to `--jn-forward` and `--jn-proxy-server` listeners).
+  Keepalive idle/interval/count use the JDK `jdk.net` extended options (>= 1s, count 1-255) and are
+  skipped with a warning on platforms that do not support them; `SO_REUSEADDR` is off by default.
+* Retry (`--jn-retry`, `--jn-retry-interval`): fixed pause between attempts (default 1s), a fresh
+  connection per attempt (proxy/TLS/STARTTLS replayed); a client reconnects after a session that
+  ended normally only with `-e/-c` or `--recv-only` (stdin cannot be replayed); rejected with UDP
+  clients, transfers, scan/ping/HTTP/DNS modes. A listener retries its bind in server mode (`-l`,
+  `-lU`, `--jn-http`); `--jn-forward` and `--jn-proxy-server` binds are not retried.
 * Buffer sizes (`-I`/`-O`) are requests to the operating system, which may round or clamp them.
 * Static HTTP server (`--jn-http`): one request per connection (`Connection: close`), `GET`/`HEAD` only,
   no keep-alive, no Range, no POST/PUT, no authentication. The whole root directory is served, dotfiles
@@ -1366,6 +1438,21 @@ ui/                       optional JavaFX front-end (standalone Maven project, O
 
 ## History
 
+* `v2.5.1` — binary-safe stdin, socket tuning and reconnection:
+  * `--jn-stdin auto|lines|raw`: piped or redirected stdin is forwarded as raw bytes on TCP, UDP
+    and Unix sockets (8 KiB chunks, one UDP datagram per chunk, nothing added or re-encoded); an
+    interactive terminal keeps the Ncat line mode (UTF-8, `\n`, CRLF with `-C`) and `-C` always
+    requires line mode; shared `core/stdin/StdinPump` replaces the six per-tool line pumps;
+  * `--jn-nodelay` (`TCP_NODELAY`), `--jn-keepalive` with `--jn-keepalive-idle/interval/count`
+    (`SO_KEEPALIVE` plus the JDK `jdk.net` extended options) and `--jn-reuseaddr` (`SO_REUSEADDR`
+    before bind in listen, forward and proxy modes); `jdk.net` added to the jlink runtimes;
+  * `--jn-retry <n|forever>` and `--jn-retry-interval <time>` (fixed delay, default 1s): TCP/Unix
+    clients retry a failed attempt (proxy, TLS and STARTTLS replayed) and reconnect after a session
+    when stdin was not consumed (`-e/-c`, `--recv-only`); listeners retry the bind; rejected with
+    UDP clients, transfers and the scan/ping/HTTP/DNS modes; new `core/retry` code;
+  * CLI, profile (`stdin`, `noDelay`, `keepAlive*`, `reuseAddress`, `retry`, `retryInterval`),
+    `Help`, UI catalog and README updated; `DnsTestServer` picks its shared port TCP-first so the
+    suite no longer collides with TIME_WAIT ports.
 * `v2.5.0` — directory transfer and gzip on the existing file-transfer stream:
   * `--jn-send-dir <dir>` (repeatable) / `--jn-receive-dir <dir>`: one or more directories are
     streamed as a tar archive (ustar + PAX written on the fly, entries sorted, symlinks/special

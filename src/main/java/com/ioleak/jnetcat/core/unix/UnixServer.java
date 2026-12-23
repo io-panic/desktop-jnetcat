@@ -5,23 +5,21 @@ import com.ioleak.jnetcat.config.RunConfig;
 import com.ioleak.jnetcat.core.NetworkTool;
 import com.ioleak.jnetcat.core.handler.Handlers;
 import com.ioleak.jnetcat.core.handler.SocketHandler;
+import com.ioleak.jnetcat.core.stdin.StdinPump;
 import com.ioleak.jnetcat.core.transfer.DirectoryTransfer;
 import com.ioleak.jnetcat.core.transfer.FileTransfer;
 import com.ioleak.jnetcat.format.Direction;
 import com.ioleak.jnetcat.format.OutputSink;
 import com.ioleak.jnetcat.util.Io;
 import com.ioleak.jnetcat.util.Log;
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.Channels;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -265,16 +263,9 @@ public final class UnixServer implements NetworkTool {
   }
 
   private void pumpStdin() {
-    BufferedReader reader =
-        new BufferedReader(new InputStreamReader(stdin, StandardCharsets.UTF_8));
+    StdinPump pump = new StdinPump(stdin, config);
     try {
-      String line;
-      while (!closed && (line = reader.readLine()) != null) {
-        String ending = config.io().crlf() ? "\r\n" : "\n";
-        byte[] payload = (line + ending).getBytes(StandardCharsets.UTF_8);
-        pause(config.timing().delay());
-        broadcast(payload);
-      }
+      pump.pump(() -> closed, this::sendStdinChunk);
     } catch (IOException ex) {
       if (!closed) {
         LOG.debug("stdin read stopped: {}", ex.getMessage());
@@ -283,6 +274,11 @@ public final class UnixServer implements NetworkTool {
     if (!closed) {
       handleStdinEof();
     }
+  }
+
+  private void sendStdinChunk(byte[] payload) {
+    pause(config.timing().delay());
+    broadcast(payload);
   }
 
   private void broadcast(byte[] payload) {

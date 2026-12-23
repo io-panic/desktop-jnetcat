@@ -95,7 +95,7 @@ mvn -B -f ui/pom.xml spotless:apply        # formats the UI sources with google-
 ui/target/dist/
 ├── jnc-ui.bat              Windows launcher (bundled runtime, JavaFX modules baked in)
 ├── jnc-ui                  POSIX launcher (bundled runtime, else JAVA_HOME/java + lib/javafx)
-├── jre/                    jlink runtime: java.base, java.net.http, javafx.controls
+├── jre/                    jlink runtime: java.base, java.net.http, jdk.net, javafx.controls
 │                           (pulls javafx.graphics, javafx.base, java.desktop, java.xml)
 └── lib/
     ├── jnetcat.jar         the unchanged CLI jar
@@ -175,7 +175,7 @@ jlink --add-modules ${jnetcat.jre.modules} --module-path "$JAVA_HOME/jmods" \
       --output target/dist/jre --strip-debug --no-header-files --no-man-pages --compress zip-6
 ```
 
-The module list is the `jnetcat.jre.modules` property in `pom.xml`: `java.base,java.net.http`.
+The module list is the `jnetcat.jre.modules` property in `pom.xml`: `java.base,java.net.http,jdk.net`.
 JNetcat has no runtime dependency outside the JDK: logging is the small internal `util.Log` facade
 on `stderr`, the profile is read with `java.util.Properties`, TLS uses `javax.net.ssl` (all in
 `java.base`) and the HTTP request mode (`--jn-curl`) uses the JDK `java.net.http` client.

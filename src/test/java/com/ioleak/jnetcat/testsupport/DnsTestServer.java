@@ -38,13 +38,14 @@ public final class DnsTestServer implements AutoCloseable {
     InetAddress loopback = InetAddress.getByName("127.0.0.1");
     DatagramSocket createdUdp = null;
     ServerSocket createdTcp = null;
-    for (int attempt = 0; attempt < 20 && createdTcp == null; attempt++) {
-      createdUdp = new DatagramSocket(0, loopback);
+    for (int attempt = 0; attempt < 50 && createdUdp == null; attempt++) {
+      ServerSocket candidate = new ServerSocket(0, 20, loopback);
       try {
-        createdTcp = new ServerSocket(createdUdp.getLocalPort(), 20, loopback);
+        DatagramSocket udpCandidate = new DatagramSocket(candidate.getLocalPort(), loopback);
+        createdTcp = candidate;
+        createdUdp = udpCandidate;
       } catch (IOException ex) {
-        createdUdp.close();
-        createdUdp = null;
+        candidate.close();
       }
     }
     if (createdTcp == null || createdUdp == null) {

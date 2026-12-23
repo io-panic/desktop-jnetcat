@@ -96,6 +96,21 @@ public final class Help {
                                       on --jn-receive decompress the stream, on --jn-receive-dir
                                       require it (tar/tar.gz are auto-detected otherwise)
               --jn-timestamp          hex output: prefix each chunk with time and delta
+              --jn-stdin <mode>       stdin mode: auto (raw bytes when stdin is not a terminal,
+                                      lines when it is), lines (UTF-8 + LF, CRLF with -C) or
+                                      raw (binary safe chunks, nothing added)
+              --jn-nodelay            TCP: disable Nagle (TCP_NODELAY)
+              --jn-keepalive          TCP: enable keepalive; --jn-keepalive-idle <time>,
+                                      --jn-keepalive-interval <time> and --jn-keepalive-count <n>
+                                      override the OS idle, interval and probe count (>= 1s)
+              --jn-reuseaddr          listen mode: set SO_REUSEADDR before bind (a restart can
+                                      reuse a port in TIME_WAIT; on Windows it lets another
+                                      socket bind the same port)
+              --jn-retry <n|forever>  client/listen: retry the connect or bind up to <n> attempts
+                                      (default 1 = no retry) or forever; after a dropped session
+                                      only with -e/-c or --recv-only
+              --jn-retry-interval <t> fixed pause between two attempts (default 1s, requires
+                                      --jn-retry)
               --jn-scan-threads <n>   scan mode (-z): concurrent connections, 1-1024 (default 16)
               --jn-nmap               nmap-style scan: every argument is a target (host, a,b,
                                       10.0.0.1-20, 10.0.0.0/24); default ports: top 100
@@ -155,7 +170,7 @@ public final class Help {
                                       search domains) instead of querying; exit 1 when none is found
           -f, --jn-profile <file>     load defaults from a .properties profile
 
-        Listen mode reads stdin and sends its lines to connected clients (all of them with -k);
+        Listen mode reads stdin and sends it to connected clients (all of them with -k);
         EOF on stdin half-closes the clients unless --no-shutdown.
 
         Static web server: jnc --jn-http [port] serves the current directory (GET/HEAD only, index.html
@@ -250,6 +265,9 @@ public final class Help {
 
         Not supported: -t/--telnet, --sctp, source routing (-g/-G), -M (TTL), -T (TOS);
         SOCKS4 proxies, HTTP proxy non-CONNECT requests, reverse tunnels, TLS on forward legs;
+        --jn-retry with UDP clients or transfers (--jn-send/--jn-receive) and --jn-nodelay or
+        --jn-keepalive over UDP or Unix sockets; stdin lines are only used for terminals and
+        -C/--crlf (redirected stdin is forwarded as raw bytes);
         nmap SYN/FIN/Xmas/NULL scans, OS detection, NSE scripts and raw sockets. In HTTP request
         mode (--jn-curl): -4/-6, -n, -s/-p source binding, SOCKS5 proxies, gzip decoding
         (Accept-Encoding: identity is sent) and the Ncat options not listed above. Unix sockets

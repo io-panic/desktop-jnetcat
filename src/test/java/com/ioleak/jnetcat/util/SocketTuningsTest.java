@@ -1,6 +1,7 @@
 package com.ioleak.jnetcat.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ioleak.jnetcat.config.SocketTuning;
@@ -54,5 +55,58 @@ class SocketTuningsTest {
 
       assertEquals(before, socket.getReceiveBufferSize());
     }
+  }
+
+  @Test
+  void apply_socket_setsNoDelayAndKeepAlive() throws Exception {
+    try (ServerSocket server = new ServerSocket(0)) {
+      try (Socket client = new Socket("127.0.0.1", server.getLocalPort())) {
+        SocketTunings.apply(
+            client,
+            new SocketTuning(null, null, false, true, SocketTuning.KeepAlive.enabled(), false));
+
+        assertTrue(client.getTcpNoDelay());
+        assertTrue(client.getKeepAlive());
+      }
+    }
+  }
+
+  @Test
+  void apply_socket_keepAliveWithTuningOptions_doesNotThrow() throws Exception {
+    try (ServerSocket server = new ServerSocket(0)) {
+      try (Socket client = new Socket("127.0.0.1", server.getLocalPort())) {
+        SocketTunings.apply(
+            client,
+            new SocketTuning(
+                null, null, false, false, new SocketTuning.KeepAlive(30, 10, 3), false));
+
+        assertTrue(client.getKeepAlive());
+      }
+    }
+  }
+
+  @Test
+  void apply_serverSocket_setsReuseAddress() throws Exception {
+    try (ServerSocket socket = new ServerSocket()) {
+      SocketTunings.apply(socket, new SocketTuning(null, null, false, false, null, true));
+
+      assertTrue(socket.getReuseAddress());
+    }
+  }
+
+  @Test
+  void apply_datagramSocket_setsReuseAddress() throws Exception {
+    try (DatagramSocket socket = new DatagramSocket(null)) {
+      SocketTunings.apply(socket, new SocketTuning(null, null, false, false, null, true));
+
+      assertTrue(socket.getReuseAddress());
+    }
+  }
+
+  @Test
+  void socketTuning_rejectsInvalidKeepAliveValues() {
+    assertThrows(IllegalArgumentException.class, () -> new SocketTuning.KeepAlive(0, null, null));
+    assertThrows(IllegalArgumentException.class, () -> new SocketTuning.KeepAlive(null, 0, null));
+    assertThrows(IllegalArgumentException.class, () -> new SocketTuning.KeepAlive(null, null, 300));
   }
 }

@@ -4,7 +4,7 @@ import java.time.Duration;
 
 /**
  * Input/output behaviour: listening concurrency and access control, local binding, stdin/socket
- * activity and EOF handling.
+ * activity, stdin mode ({@code --jn-stdin}) and EOF handling.
  */
 public record IoOptions(
     boolean keepListening,
@@ -18,9 +18,11 @@ public record IoOptions(
     boolean crlf,
     Duration quitAfterEof,
     Integer scanThreads,
-    Integer receiveLimit) {
+    Integer receiveLimit,
+    StdinMode stdinMode) {
 
   public IoOptions {
     access = access == null ? AccessPolicy.none() : access;
+    stdinMode = stdinMode == null ? StdinMode.AUTO : stdinMode;
   }
 }
